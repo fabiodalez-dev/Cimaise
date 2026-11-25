@@ -369,7 +369,7 @@
 
                 <!-- Right Side Actions -->
                 <div class="flex items-center gap-4">
-                    {% if is_admin %}
+                    {% if is_admin and not (layout_preview ?? false) %}
                     <!-- Admin Dashboard Button -->
                     <a href="{{ base_path }}/admin" class="flex items-center gap-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 transition-colors duration-200 py-2 px-4 rounded-md">
                         <i class="fas fa-cog text-xs"></i>
@@ -449,7 +449,7 @@
 
                     {{ hook('frontend_nav_after_about', {'base_path': base_path, 'location': 'mobile', 'csp_nonce': csp_nonce()}) }}
 
-                    {% if is_admin %}
+                    {% if is_admin and not (layout_preview ?? false) %}
                     <a href="{{ base_path }}/admin" class="block text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 rounded-md p-3 transition-colors duration-200">
                         <i class="fas fa-cog mr-2"></i>Admin Dashboard
                     </a>

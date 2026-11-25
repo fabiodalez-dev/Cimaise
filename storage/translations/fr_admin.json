@@ -2712,5 +2712,13 @@
     "admin.updates.docker_title": "Mettre à jour via Docker",
     "admin.updates.docker_description": "Cette installation utilise Docker. Les mises à jour directes sont désactivées. Téléchargez l’image Cimaise souhaitée et recréez le conteneur en conservant vos volumes persistants. Sélectionnez d’abord le tag souhaité dans votre configuration de déploiement.",
     "admin.updates.docker_compose": "Si vous utilisez Docker Compose, exécutez ces commandes depuis votre répertoire de déploiement :"
-  }
+  },
+    "admin.layout.template_notice": "Une mise en page publiée remplace le modèle sélectionné pour cet album et masque le sélecteur de modèles.",
+    "admin.layout.photos_removed": "Les photos retirées de cet album ont été ignorées dans la mise en page.",
+    "admin.layout.session_error": "La session a expiré. Rechargez la page et reconnectez-vous.",
+    "admin.layout.save_error": "Impossible d’enregistrer la mise en page.",
+    "admin.layout.server_error": "Le serveur n’a pas renvoyé de réponse valide.",
+    "admin.layout.invalid_request": "Demande d’enregistrement invalide.",
+    "admin.layout.invalid_layout": "La mise en page est absente, invalide ou trop volumineuse.",
+    "admin.layout.stale": "Cette mise en page a changé dans un autre onglet. Rechargez la page avant d’enregistrer."
 }

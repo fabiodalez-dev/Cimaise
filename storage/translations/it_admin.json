@@ -2726,5 +2726,13 @@
     "admin.updates.docker_title": "Aggiorna tramite Docker",
     "admin.updates.docker_description": "Questa installazione usa Docker. Gli aggiornamenti diretti sono disabilitati. Scarica l’immagine Cimaise desiderata e ricrea il container mantenendo i volumi persistenti. Seleziona prima il tag desiderato nella configurazione di distribuzione.",
     "admin.updates.docker_compose": "Se usi Docker Compose, esegui questi comandi dalla directory di distribuzione:"
-  }
+  },
+    "admin.layout.template_notice": "Un layout pubblicato sostituisce il modello selezionato per l’album e nasconde il selettore dei modelli.",
+    "admin.layout.photos_removed": "Le foto rimosse da questo album sono state ignorate nel layout.",
+    "admin.layout.session_error": "Sessione scaduta. Ricarica la pagina e accedi di nuovo.",
+    "admin.layout.save_error": "Impossibile salvare il layout.",
+    "admin.layout.server_error": "Il server non ha restituito una risposta valida.",
+    "admin.layout.invalid_request": "Richiesta di salvataggio non valida.",
+    "admin.layout.invalid_layout": "Il layout è mancante, non valido o troppo grande.",
+    "admin.layout.stale": "Il layout è cambiato in un’altra scheda. Ricarica la pagina prima di salvare."
 }

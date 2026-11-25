@@ -2712,5 +2712,13 @@
     "admin.updates.docker_title": "Update through Docker",
     "admin.updates.docker_description": "This installation runs in Docker. Direct application updates are disabled. Pull the desired Cimaise image and recreate the container, preserving your persistent volumes. Select the desired image tag in your deployment configuration first.",
     "admin.updates.docker_compose": "If you use Docker Compose, run these commands from your deployment directory:"
-  }
+  },
+    "admin.layout.template_notice": "A published layout replaces the album’s selected template and hides the template switcher.",
+    "admin.layout.photos_removed": "Photos removed from this album were skipped in the layout.",
+    "admin.layout.session_error": "Session expired. Reload and sign in again.",
+    "admin.layout.save_error": "Unable to save the layout.",
+    "admin.layout.server_error": "The server did not return a valid response.",
+    "admin.layout.invalid_request": "Invalid save request.",
+    "admin.layout.invalid_layout": "The layout is missing, invalid or too large.",
+    "admin.layout.stale": "This layout changed in another tab. Reload before saving."
 }

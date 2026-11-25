@@ -1331,6 +1331,13 @@ return function (App $app, array $container) {
         $resp->getBody()->write('Service Unavailable');
         return $resp;
     });
+    $app->get('/admin/albums/{id:[0-9]+}/layout', function (Request $request, Response $response, array $args) use ($container) {
+        return (new \App\Controllers\Admin\AlbumLayoutController($container['db']))
+            ->edit($response, Twig::fromRequest($request), (int) $args['id']);
+    })->add($container['db'] ? new AuthMiddleware($container['db']) : function ($request, $handler) {
+        return new \Slim\Psr7\Response(503);
+    });
+
     $app->post('/admin/albums/{id:[0-9]+}/layout', function (Request $request, Response $response, array $args) use ($container) {
         return (new \App\Controllers\Admin\AlbumLayoutController($container['db']))
             ->save($request, $response, $args);
