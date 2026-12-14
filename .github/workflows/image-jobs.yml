@@ -4,7 +4,27 @@ on:
   push:
     branches: ['main']
   pull_request:
-    paths: ['app/**', 'plugins/**', 'resources/**', 'public/**', 'docker/**', 'Dockerfile', 'tests/integration/**']
+    paths:
+      - '.github/workflows/image-jobs.yml'
+      - '.dockerignore'
+      - 'app/**'
+      - 'bin/**'
+      - 'database/**'
+      - 'docker/**'
+      - 'plugins/**'
+      - 'public/**'
+      - 'resources/**'
+      - 'scripts/**'
+      - 'storage/translations/**'
+      - 'tests/**'
+      - 'Dockerfile'
+      - 'composer.*'
+      - 'package*.json'
+      - 'phpunit.xml'
+      - 'postcss.config.js'
+      - 'tailwind*.js'
+      - 'version.json'
+      - 'vite.config.js'
 permissions:
   contents: read
 concurrency:
@@ -51,17 +71,6 @@ jobs:
         run: |
           docker run -d --name cimaise-apache -p 8080:80 -v "$PWD/tests/integration:/tests:ro" cimaise:test
           bash tests/integration/web-upload.sh cimaise-apache 8080
-      - name: Build PHP-FPM test host
-        # Production Apache browser checks also exercise all combined admin controls.
-        run: |
-          docker create --name fpm-source cimaise:test
-          mkdir -p /tmp/fpm-source
-          docker cp fpm-source:/var/www/html/. /tmp/fpm-source/
-          # The production context excludes vendor because Composer rebuilds it.
-          # This test host must retain the already-built production dependencies.
-          rm /tmp/fpm-source/.dockerignore
-          docker build -f tests/integration/Dockerfile.fpm -t cimaise:fpm /tmp/fpm-source
-          docker run --rm --entrypoint php cimaise:fpm -r 'echo "PHP-FPM host ", PHP_VERSION, "\n"; exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 2 && version_compare(PHP_VERSION, "8.2.35", ">=") ? 0 : 1);'
       - name: Verify admin gallery, visibility controls and progress in Chromium
         run: |
           npm install --prefix /tmp/cimaise-browser-tests --no-audit --no-fund playwright
@@ -75,6 +84,46 @@ jobs:
           name: admin-gallery-preview
           path: /tmp/cimaise-admin-gallery.png
           if-no-files-found: ignore
+      - name: Apache and upgrade diagnostics
+        if: always()
+        run: |
+          docker logs cimaise-baseline-upgrade || true
+          docker logs cimaise-apache || true
+          docker exec cimaise-apache sh -c 'tail -n 30 /var/www/html/storage/logs/app-*.log 2>/dev/null' || true
+
+  verify-fpm:
+    name: Verify PHP-FPM uploads
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build production image for test host files
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: cimaise:test
+          cache-from: type=gha,scope=image-jobs
+      - name: Prepare PHP-FPM test host context
+        run: |
+          docker create --name fpm-source cimaise:test
+          mkdir -p /tmp/fpm-source
+          docker cp fpm-source:/var/www/html/. /tmp/fpm-source/
+          docker rm -v fpm-source
+          # Retain the production dependencies copied from the built image.
+          rm /tmp/fpm-source/.dockerignore
+      - name: Build PHP-FPM test host
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: /tmp/fpm-source
+          file: tests/integration/Dockerfile.fpm
+          load: true
+          tags: cimaise:fpm
+          cache-from: type=gha,scope=image-jobs-fpm
+          cache-to: type=gha,mode=max,scope=image-jobs-fpm
+      - name: Verify patched PHP-FPM test runtime
+        run: |
+          docker run --rm --entrypoint php cimaise:fpm -r 'echo "PHP-FPM host ", PHP_VERSION, "\n"; exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 2 && version_compare(PHP_VERSION, "8.2.35", ">=") ? 0 : 1);'
       - name: Verify PHP-FPM HTTP upload and restart recovery
         run: |
           docker run -d --name cimaise-fpm -p 8081:80 -v "$PWD/tests/integration:/tests:ro" cimaise:fpm
@@ -83,9 +132,8 @@ jobs:
         run: |
           docker run -d --name cimaise-fpm-restricted -p 8082:80 -v "$PWD/tests/integration:/tests:ro" cimaise:fpm sh -c 'nginx && exec php-fpm -d disable_functions=exec -F'
           bash tests/integration/web-upload.sh cimaise-fpm-restricted 8082 fpm
-      - name: Container diagnostics
+      - name: PHP-FPM diagnostics
         if: always()
         run: |
-          docker logs cimaise-apache || true
           docker logs cimaise-fpm || true
           docker logs cimaise-fpm-restricted || true
