@@ -10,6 +10,17 @@ release notes, so keep one section per released tag.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-14
+The second part of optional visual album layouts (#158), contributed by @MiranoVerhoef: the admin side can now save, publish and preview a layout (#161). The editor itself arrives in a following release; until then nothing changes for existing albums.
+
+### Added
+- **Visual album layouts: save endpoint.** `POST /admin/albums/{id}/layout` saves a draft, publishes it or switches the album back to its gallery. It checks the CSRF token and the admin session, drops photos that are no longer in the album, and returns the exact layout it stored. An invalid layout gets a 422 and a save from an outdated editor tab a 409, with messages in English, Italian and French (#161, thanks @MiranoVerhoef).
+- **Visual album layouts: admin preview.** `GET /admin/albums/{id}/layout/preview` renders the draft on the real album page, also for albums that are not published yet, password-protected or NSFW. It is admin-only, never stored by any cache, not indexable, and can be framed only by the site itself. Photos load as authenticated variants, never as the original file (#161).
+- The preview shows the page as visitors get it, without the admin bar or the cookie banner, also while "View as visitor" is on. Analytics never count it as a visit.
+
+### Upgrade notes
+- No database migration and no settings to change.
+
 ## [1.5.0] - 2026-11-24
 The first part of optional visual album layouts (#158), contributed by @MiranoVerhoef: albums can now store a layout of photo, photo-grid and text blocks and the public album page renders it (#159, #160). The admin editor to build layouts arrives in a following release; until then nothing changes for existing albums, which keep their gallery template.
 
