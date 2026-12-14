@@ -345,6 +345,13 @@ test('album layout endpoints validate saves and keep unpublished previews privat
         // URLs, never the original file (heavy, possibly undecodable HEIC).
         expect(previewHtml).toContain('/admin/media/images/' + imageId + '/variants/');
         expect(previewHtml).not.toContain('/admin/media/images/' + imageId + '/original');
+        // No cookie banner over the page being edited, nor the scripts it loads.
+        expect(previewHtml).not.toContain('silktide-consent-manager');
+        expect(previewHtml).toContain('CimaiseAnalyticsEnabled = false');
+        const tracked = [];
+        page.on('request', request => {
+            if (request.url().includes('/api/analytics/track')) tracked.push(request.postData() || '');
+        });
         await page.evaluate(url => {
             const frame = document.createElement('iframe');
             frame.id = 'layout-preview-test';
@@ -353,6 +360,21 @@ test('album layout endpoints validate saves and keep unpublished previews privat
         }, endpoint + '/preview');
         await expect(page.frameLocator('#layout-preview-test').getByText('Private draft text', { exact: true }))
             .toBeVisible();
+        // The preview looks like the visitors' page and is never a visit.
+        await expect(page.frameLocator('#layout-preview-test').locator('.cm-adminbar')).toHaveCount(0);
+        await page.waitForTimeout(1000);
+        expect(tracked.filter(body => body.includes('/layout/preview'))).toEqual([]);
+
+        // "View as visitor" must not blank the editor preview.
+        const guestOn = await page.request.post(BASE + '/admin/view-as-guest', { form: { csrf }, maxRedirects: 0 });
+        expect(guestOn.status()).toBe(302);
+        try {
+            const guestPreview = await page.request.get(endpoint + '/preview');
+            expect(guestPreview.status()).toBe(200);
+            expect(await guestPreview.text()).toContain('Private draft text');
+        } finally {
+            await page.request.post(BASE + '/admin/exit-guest-view', { form: { csrf }, maxRedirects: 0 });
+        }
         const unpublished = await visitor.request.get(BASE + '/album/' + slug + '?layout_preview=draft');
         expect(unpublished.status()).toBe(404);
 

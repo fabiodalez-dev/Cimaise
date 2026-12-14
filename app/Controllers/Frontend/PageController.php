@@ -959,7 +959,10 @@ class PageController extends BaseController
 
     public function previewAlbumLayout(Request $request, Response $response, int $albumId): Response
     {
-        if (!$this->isAdmin()) {
+        // Not isAdmin(): it is false while the admin browses the site "as a
+        // visitor", and the editor preview must keep working in that mode.
+        $this->ensureSession();
+        if (empty($_SESSION['admin_id']) || !\App\Support\AdminSession::isCurrent()) {
             return $response->withStatus(403)->withHeader('Cache-Control', 'private, no-store');
         }
 
@@ -1882,6 +1885,7 @@ class PageController extends BaseController
             'is_admin' => $isAdmin,
             'nsfw_consent' => $this->hasNsfwConsent(),
             'csrf' => $_SESSION['csrf'] ?? '',
+            'layout_preview' => $layoutPreview,
         ]));
 
         // A password/NSFW album is only ever rendered for a visitor whose SESSION
