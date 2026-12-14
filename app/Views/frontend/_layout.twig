@@ -244,10 +244,11 @@
     {% include 'frontend/_page_transitions.twig' %}
     {% block styles %}{% endblock %}
 </head>
-<body class="min-h-full bg-white text-black font-sans antialiased{% if admin_logged_in|default(false) %} has-admin-bar{% endif %}">
+<body class="min-h-full bg-white text-black font-sans antialiased{% if admin_logged_in|default(false) and not (layout_preview ?? false) %} has-admin-bar{% endif %}">
     {# Keyboard/screen-reader users: jump past header + nav straight to content #}
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[10000] focus:bg-white focus:text-black focus:px-4 focus:py-2 focus:rounded-md focus:shadow-lg">{{ trans('nav.skip_to_content', {}, 'Skip to content') }}</a>
-    {% include 'frontend/_admin_topbar.twig' %}
+    {# The layout editor preview shows the page as visitors see it, and never counts as a visit. #}
+    {% if not (layout_preview ?? false) %}{% include 'frontend/_admin_topbar.twig' %}{% endif %}
     <div id="pswp-open-overlay" aria-hidden="true"></div>
 
     {# Centralized category filtering logic - used in desktop mega-menu, mobile menu, and JS data #}
@@ -689,7 +690,7 @@
     <script nonce="{{ csp_nonce() }}">
         // Initialize analytics with site configuration
         // Enable by default; JS guard will self-disable if endpoint fails
-        window.CimaiseAnalyticsEnabled = true;
+        window.CimaiseAnalyticsEnabled = {{ (layout_preview ?? false) ? 'false' : 'true' }};
         window.CimaiseAnalyticsConfig = {
             endpoint: '{{ base_path }}/api/analytics/track',
             debug: {{ app_debug|default(false) ? 'true' : 'false' }}
@@ -785,10 +786,10 @@
     {% endif %}
 
 
-    {% include 'frontend/_analytics_tags.twig' %}
+    {% if not (layout_preview ?? false) %}{% include 'frontend/_analytics_tags.twig' %}{% endif %}
 
     {# Cookie Banner with conditional script loader #}
-    {% include 'partials/cookie-banner.twig' %}
+    {% if not (layout_preview ?? false) %}{% include 'partials/cookie-banner.twig' %}{% endif %}
 
     {# Global NSFW Warning Gate #}
     {% include 'frontend/_nsfw_global_gate.twig' %}
