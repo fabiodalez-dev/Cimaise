@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ trans('admin.login.title') }} — {{ site_title|default('Cimaise') }}</title>
+  {% include 'frontend/_tab_favicon.twig' %}
   <link href="{{ vite_asset('app.css') }}" rel="stylesheet">
   {# admin-app.css carries the admin-purged Tailwind utilities (app.css is purged against frontend views only) #}
   <link href="{{ vite_asset('admin-app.css') }}" rel="stylesheet">

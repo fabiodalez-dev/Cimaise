@@ -14,12 +14,7 @@
     <meta name="keywords" content="{{ site_keywords|e('html_attr') }}">
     {% endif %}
 
-    <!-- Favicon & App Icons -->
-    {# FaviconService writes /favicon.ico as a PNG (GD imagepng, .ico extension for
-       legacy compatibility), so declare the accurate MIME to satisfy validators. #}
-    <link rel="icon" type="image/png" href="{{ base_path }}/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ base_path }}/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="{{ base_path }}/favicon-16x16.png">
+    {% include 'frontend/_tab_favicon.twig' %}
     <link rel="apple-touch-icon" sizes="180x180" href="{{ base_path }}/apple-touch-icon.png">
 
     <!-- PWA Manifest & Meta Tags -->

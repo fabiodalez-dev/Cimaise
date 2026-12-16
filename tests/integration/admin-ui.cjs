@@ -490,6 +490,94 @@ const assert = require('node:assert/strict');
   assert.equal(await page.locator('#site_logo').inputValue(), lightLogoPath);
   assert.deepEqual(await (await context.request.get('/favicon.ico')).body(), faviconBefore);
   await saveForm('#branding-form');
+  await page.goto('/admin/branding');
+  const customFavicon = page.locator('#custom-favicon-heading').locator('..');
+  await customFavicon.waitFor();
+  await page.locator('[name="logo_type"][value="text"]').check();
+  assert.equal(await customFavicon.isVisible(), true);
+  await page.locator('[name="logo_type"][value="image"]').check();
+  const uploadPairs = [['#logo-uppy', '#logo-uppy-dark'], ['#favicon-uppy', '#favicon-uppy-dark']];
+  for (const [light, dark] of uploadPairs) {
+    const [left, right] = await Promise.all([page.locator(light).boundingBox(), page.locator(dark).boundingBox()]);
+    assert.equal(right.y, left.y);
+    assert.ok(right.x >= left.x + left.width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [light, dark] of uploadPairs) {
+    const [top, bottom] = await Promise.all([page.locator(light).boundingBox(), page.locator(dark).boundingBox()]);
+    assert.equal(bottom.x, top.x);
+    assert.ok(bottom.y >= top.y + top.height);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const faviconUploadResponse = page.waitForResponse(response =>
+    response.url().endsWith('/admin/settings/favicon-source-upload') && response.request().method() === 'POST');
+  await customFavicon.locator('#favicon-uppy input[type="file"]').setInputFiles({
+    name: 'custom-favicon.jpg', mimeType: 'image/jpeg', buffer: await image.body(),
+  });
+  const faviconSource = await (await faviconUploadResponse).json();
+  assert.equal(faviconSource.ok, true);
+  await page.waitForFunction(path => document.getElementById('favicon_source').value === path, faviconSource.path);
+  const replaceFaviconResponse = page.waitForResponse(response =>
+    response.url().endsWith('/admin/settings/favicon-source-upload') && response.request().method() === 'POST');
+  await customFavicon.locator('#favicon-uppy input[type="file"]').setInputFiles({
+    name: 'custom-favicon.jpg', mimeType: 'image/jpeg', buffer: await image.body(),
+  });
+  assert.equal((await (await replaceFaviconResponse).json()).ok, true);
+  const darkFaviconResponse = page.waitForResponse(response =>
+    response.url().endsWith('/admin/settings/favicon-source-upload?theme=dark') && response.request().method() === 'POST');
+  const darkFaviconImage = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ff8800';
+    context.fillRect(0, 0, 64, 64);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await customFavicon.locator('#favicon-uppy-dark input[type="file"]').setInputFiles({
+    name: 'dark-favicon.png', mimeType: 'image/png', buffer: Buffer.from(darkFaviconImage, 'base64'),
+  });
+  const darkFavicon = await (await darkFaviconResponse).json();
+  assert.equal(darkFavicon.ok, true);
+  await page.waitForFunction(path => document.getElementById('favicon_source-dark')?.value === path, darkFavicon.path);
+  let releaseBrandingSave;
+  const brandingSaveGate = new Promise(resolve => { releaseBrandingSave = resolve; });
+  await page.route('**/admin/branding', async route => {
+    if (route.request().method() === 'POST') await brandingSaveGate;
+    await route.continue();
+  });
+  try {
+    await page.locator('#branding-save').click({ noWaitAfter: true });
+    await page.locator('#branding-generation progress').waitFor();
+    assert.equal(await page.locator('#branding-save').isDisabled(), true);
+  } finally {
+    releaseBrandingSave();
+  }
+  await page.waitForURL(/\/admin\/branding\?saved=1$/);
+  await page.unroute('**/admin/branding');
+  assert.equal(await page.locator('#branding-generation').isVisible(), false);
+  assert.equal(await page.locator('#branding-save').isEnabled(), true);
+  const customIcon = await context.request.get('/favicon.ico');
+  assert.equal(customIcon.status(), 200);
+  assert.notDeepEqual(await customIcon.body(), faviconBefore);
+  assert.equal(await page.locator('#site_logo').inputValue(), lightLogoPath);
+
+  const faviconLight = page.locator('#cimaise-tab-icon');
+  const lightIcon = await faviconLight.getAttribute('data-light-icon');
+  const darkIcon = await faviconLight.getAttribute('data-dark-icon');
+  assert.match(lightIcon, /favicon-light\.png\?v=/);
+  assert.match(darkIcon, /favicon-dark\.png\?v=/);
+  const darkIconResponse = await context.request.get(darkIcon);
+  assert.equal(darkIconResponse.status(), 200);
+  assert.notDeepEqual(await darkIconResponse.body(), await (await context.request.get(lightIcon)).body());
+  const previousIcon = await faviconLight.getAttribute('href');
+  await page.locator('#admin-theme-toggle').click();
+  await page.waitForFunction(href => document.getElementById('cimaise-tab-icon').getAttribute('href') !== href, previousIcon);
+  await page.locator('#admin-theme-toggle').click();
+  await customFavicon.locator('#favicon-source-clear-dark').click();
+  await saveForm('#branding-form');
+  await page.reload();
+  assert.equal(await faviconLight.getAttribute('data-dark-icon'), lightIcon);
+
   await page.goto('/admin/pages/about');
   await page.locator('[name="about_menu_label"]').fill('Contact');
   await page.locator('[name="about_title"]').fill('Contact');

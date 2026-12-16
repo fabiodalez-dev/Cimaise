@@ -682,7 +682,7 @@ window.AdminInit = function() {
   initUppyAreaUpload();
   initLogoUpload();
   initLogoUpload('dark');
-  initFaviconSourceUpload();
+  initFaviconSourceUploads();
   initSortableGrid();
   bindGridButtons();
   initTinyMCE();
@@ -895,21 +895,24 @@ function initLogoUpload(theme = 'light'){
   }
 }
 
-// Favicon source upload in Settings page (for text logo mode)
-function initFaviconSourceUpload(){
-  const area = document.getElementById('favicon-uppy');
-  const hidden = document.getElementById('favicon_source');
-  const preview = document.getElementById('favicon-source-preview');
-  const placeholder = document.getElementById('favicon-source-placeholder');
-  const clearBtn = document.getElementById('favicon-source-clear');
-  const generateBtn = document.getElementById('generate-favicons-text-btn');
+// Initialize each tab icon upload independently.
+function initFaviconSourceUploads() {
+  for (const suffix of ['', '-dark']) initFaviconSourceUpload(suffix);
+}
+
+function initFaviconSourceUpload(suffix){
+  const area = document.getElementById('favicon-uppy' + suffix);
+  const hidden = document.getElementById('favicon_source' + suffix);
+  const preview = document.getElementById('favicon-source-preview' + suffix);
+  const placeholder = document.getElementById('favicon-source-placeholder' + suffix);
+  const clearBtn = document.getElementById('favicon-source-clear' + suffix);
   if (!area || !hidden) return;
   if (area._uppyInitialized) return; area._uppyInitialized = true;
   const endpoint = area.dataset.endpoint;
   const csrf = area.dataset.csrf;
   const uppy = new Uppy({
     autoProceed: true,
-    restrictions: { allowedFileTypes: ['image/png','image/jpeg','image/webp'] }
+    restrictions: { maxNumberOfFiles: 1, allowedFileTypes: ['image/png', 'image/jpeg', 'image/webp'] }
   }).use(XHRUpload, {
     endpoint,
     fieldName: 'file',
@@ -924,30 +927,50 @@ function initFaviconSourceUpload(){
     input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp'; input.style.display='none'; input.classList.add('uppy-input');
     area.appendChild(input);
   }
-  area.addEventListener('click', ()=> input.click());
-  input.addEventListener('change', ()=>{ if (input.files && input.files[0]) { try{ uppy.addFile({ name: input.files[0].name, type: input.files[0].type, data: input.files[0] }); }catch{} input.value=''; } });
+  const addFile = file => {
+    if (!file) return;
+    try {
+      uppy.addFile({ name: file.name, type: file.type, data: file });
+    } catch (error) {
+      window.showToast?.(error.message || t('admin.settings.favicon_source_upload_failed'), 'error');
+    }
+  };
+  area.addEventListener('click', event => { if (event.target !== input) input.click(); });
+  area.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    input.click();
+  });
+  input.addEventListener('change', () => {
+    addFile(input.files?.[0]);
+    input.value = '';
+  });
   area.addEventListener('dragover', e=>{ e.preventDefault(); area.classList.add('bg-gray-100'); });
   area.addEventListener('dragleave', ()=> area.classList.remove('bg-gray-100'));
-  area.addEventListener('drop', e=>{ e.preventDefault(); area.classList.remove('bg-gray-100'); const f=e.dataTransfer?.files?.[0]; if (f) { try{ uppy.addFile({ name:f.name, type:f.type, data:f }); }catch{} } });
+  area.addEventListener('drop', event => {
+    event.preventDefault();
+    area.classList.remove('bg-gray-100');
+    addFile(event.dataTransfer?.files?.[0]);
+  });
 
   uppy.on('complete', (res)=>{
-    const first = res.successful && res.successful[0];
+    const first = res.successful?.[0];
+    // Completed uploads must not block selecting the same icon file again.
+    for (const file of [...(res.successful || []), ...(res.failed || [])]) uppy.removeFile(file.id);
     const body = first && first.response && (first.response.body || {});
     if (body && body.ok && body.path) {
       hidden.value = body.path;
-      if (preview) { preview.src = (window.basePath || '') + body.path; preview.classList.remove('hidden'); }
+      if (preview) { preview.src = (window.basePath || '') + body.path + '?v=' + Date.now(); preview.classList.remove('hidden'); }
       if (placeholder) placeholder.classList.add('hidden');
       if (clearBtn) clearBtn.classList.remove('hidden');
-      if (generateBtn) { generateBtn.disabled = false; generateBtn.classList.remove('opacity-50', 'cursor-not-allowed'); }
       if (window.showToast) window.showToast(t('admin.settings.favicon_source_uploaded') || 'Image uploaded', 'success');
-    } else {
+    } else if (first) {
       if (window.showToast) window.showToast(t('admin.settings.favicon_source_upload_failed') || 'Upload failed', 'error');
     }
   });
   uppy.on('upload-error', (file, err, resp)=>{
     const candidate = (resp && resp.body && (resp.body.error || resp.body.message)) || (err && err.message) || '';
-    try { if (candidate) console.warn('[Favicon source upload error]', candidate); } catch (e) {}
-    if (window.showToast) window.showToast(t('admin.settings.favicon_source_upload_error') || 'Upload error', 'error');
+    window.showToast?.(candidate || t('admin.settings.favicon_source_upload_error'), 'error');
   });
 
   if (clearBtn) {
@@ -957,7 +980,6 @@ function initFaviconSourceUpload(){
       if (preview) preview.classList.add('hidden');
       if (placeholder) placeholder.classList.remove('hidden');
       clearBtn.classList.add('hidden');
-      if (generateBtn) { generateBtn.disabled = true; generateBtn.classList.add('opacity-50', 'cursor-not-allowed'); }
       if (window.showToast) window.showToast(t('admin.settings.favicon_source_removed') || 'Image removed (save to apply)', 'info');
     });
   }
