@@ -33,9 +33,7 @@ class SecurityHeadersMiddleware implements MiddlewareInterface
         $request = $request->withAttribute('csp_nonce', $nonce);
 
         $response = $handler->handle($request);
-
         $layoutPreview = $response->getHeaderLine('X-Cimaise-Layout-Preview') === '1';
-        $response = $response->withoutHeader('X-Cimaise-Layout-Preview');
 
         // Check if this is an admin route
         $path = $request->getUri()->getPath();
@@ -80,6 +78,8 @@ class SecurityHeadersMiddleware implements MiddlewareInterface
                  . "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
         }
 
+        // The controller marks only an authenticated, non-cacheable draft preview.
+        // Allow that document inside the same site's admin editor.
         if ($layoutPreview) {
             $csp = str_replace("frame-ancestors 'none'", "frame-ancestors 'self'", $csp);
         }
