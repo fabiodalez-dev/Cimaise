@@ -6,6 +6,9 @@
     "version": "1.0.0"
   },
   "admin": {
+    "admin.settings.admin_language_hint": "Language used in the administration panel.",
+    "admin.settings.admin_language": "Admin language",
+    "admin.settings.language": "Language",
     "admin.sidebar.home": "Home",
     "admin.sidebar.website": "Website",
     "admin.sidebar.appearance": "Appearance",

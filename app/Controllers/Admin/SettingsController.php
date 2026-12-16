@@ -68,6 +68,41 @@ class SettingsController extends BaseController
         ]);
     }
 
+    public function language(Request $request, Response $response): Response
+    {
+        $settings = new SettingsService($this->db);
+        $translations = new \App\Services\TranslationService($this->db);
+        $siteLanguages = $translations->getAvailableLanguages('frontend');
+        $adminLanguages = $translations->getAvailableLanguages('admin');
+
+        if ($request->getMethod() === 'POST') {
+            if (!$this->validateCsrf($request)) {
+                $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
+                return $response->withHeader('Location', $this->redirect('/admin/settings/language'))->withStatus(302);
+            }
+
+            $data = (array) $request->getParsedBody();
+            $changes = [];
+            foreach (['site' => $siteLanguages, 'admin' => $adminLanguages] as $scope => $languages) {
+                $language = $data[$scope . '_language'] ?? null;
+                if (in_array($language, array_column($languages, 'code'), true)) {
+                    $changes[$scope . '.language'] = $language;
+                }
+            }
+            $settings->setMany($changes);
+            $this->clearPageCache($settings);
+            $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.settings_saved')];
+            return $response->withHeader('Location', $this->redirect('/admin/settings/language') . '?saved=1')->withStatus(302);
+        }
+
+        return $this->view->render($response, 'admin/settings/language.twig', [
+            'settings' => $settings->all(),
+            'siteLanguages' => $siteLanguages,
+            'adminLanguages' => $adminLanguages,
+            'csrf' => $_SESSION['csrf'] ?? '',
+        ]);
+    }
+
     public function showBranding(Request $request, Response $response): Response
     {
         return $this->view->render($response, 'admin/branding.twig', [
@@ -232,8 +267,10 @@ class SettingsController extends BaseController
         $changes['date.format'] = $dateFormat;
 
         // Site language setting
-        $siteLanguage = preg_replace('/[^a-z0-9_-]/i', '', (string)($data['site_language'] ?? 'en')) ?: 'en';
-        $changes['site.language'] = $siteLanguage;
+        if (isset($data['site_language'])) {
+            $siteLanguage = preg_replace('/[^a-z0-9_-]/i', '', (string) $data['site_language']) ?: 'en';
+            $changes['site.language'] = $siteLanguage;
+        }
 
         // reCAPTCHA settings
         $recaptchaSiteKey = trim((string)($data['recaptcha_site_key'] ?? ''));

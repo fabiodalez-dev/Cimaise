@@ -335,17 +335,25 @@ class GalleriesController extends BaseController
     {
         $svc = new SettingsService($this->db);
 
-        return [
-            'title' => (string)($svc->get('galleries.title', 'All Galleries') ?? 'All Galleries'),
-            'subtitle' => (string)($svc->get('galleries.subtitle', 'Explore our complete collection of photography galleries') ?? 'Explore our complete collection of photography galleries'),
-            'description' => (string)($svc->get('galleries.description', 'Browse all photography galleries with advanced filtering options') ?? 'Browse all photography galleries with advanced filtering options'),
-            'filter_button_text' => (string)($svc->get('galleries.filter_button_text', 'Filters') ?? 'Filters'),
-            'clear_filters_text' => (string)($svc->get('galleries.clear_filters_text', 'Clear filters') ?? 'Clear filters'),
-            'results_text' => (string)($svc->get('galleries.results_text', 'galleries') ?? 'galleries'),
-            'no_results_title' => (string)($svc->get('galleries.no_results_title', 'No galleries found') ?? 'No galleries found'),
-            'no_results_text' => (string)($svc->get('galleries.no_results_text', 'We couldn\'t find any galleries matching your current filters. Try adjusting your search criteria or clearing all filters.') ?? 'We couldn\'t find any galleries matching your current filters. Try adjusting your search criteria or clearing all filters.'),
-            'view_button_text' => (string)($svc->get('galleries.view_button_text', 'View') ?? 'View'),
-        ];
+        $dutchSite = $svc->get('site.language', 'en') === 'nl';
+        $texts = [];
+        foreach ([
+            'title' => ['All Galleries', 'galleries.title'],
+            'subtitle' => ['Explore our complete collection of photography galleries', 'galleries.subtitle'],
+            'description' => ['Browse all photography galleries with advanced filtering options', 'galleries.subtitle'],
+            'filter_button_text' => ['Filters', 'filter.filters'],
+            'clear_filters_text' => ['Clear filters', 'filter.clear'],
+            'results_text' => ['galleries', 'galleries.results_text'],
+            'no_results_title' => ['No galleries found', 'filter.no_galleries_title'],
+            'no_results_text' => ['We couldn\'t find any galleries matching your current filters. Try adjusting your search criteria or clearing all filters.', 'filter.no_galleries_text'],
+            'view_button_text' => ['View', 'general.view'],
+        ] as $key => [$defaultText, $translation]) {
+            $saved = (string) ($svc->get('galleries.' . $key, $defaultText) ?? $defaultText);
+            $texts[$key] = $dutchSite && $saved === $defaultText
+                ? trans($translation, [], $defaultText)
+                : $saved;
+        }
+        return $texts;
     }
 
     private function buildFilters(array $params, array $settings): array

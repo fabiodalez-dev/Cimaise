@@ -581,7 +581,7 @@ class Installer
     {
         // Validate and sanitize language and date format
         $rawLanguage = (string)($data['site_language'] ?? 'en');
-        $language = in_array($rawLanguage, ['en', 'fr', 'it'], true) ? $rawLanguage : 'en';
+        $language = in_array($rawLanguage, ['en', 'fr', 'it', 'nl'], true) ? $rawLanguage : 'en';
 
         $rawAdminLanguage = (string)($data['admin_language'] ?? 'en');
         $adminLanguage = \in_array($rawAdminLanguage, ['en', 'fr', 'it'], true) ? $rawAdminLanguage : 'en';

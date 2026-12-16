@@ -1,0 +1,17 @@
+<div class="card">
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6 p-6">
+    {% for scope, languages in {'site': siteLanguages, 'admin': adminLanguages} %}
+      {% set label = scope == 'site' ? 'admin.settings.frontend_language' : 'admin.settings.admin_language' %}
+      {% set active = settings[scope ~ '.language']|default('en') %}
+      <div>
+        <label for="{{ scope }}-language" class="block text-sm font-medium text-gray-700 mb-2">{{ trans(label) }}</label>
+        <select id="{{ scope }}-language" name="{{ scope }}_language" class="form-input" aria-describedby="{{ scope }}-language-hint">
+          {% for language in languages %}
+            <option value="{{ language.code }}" {{ language.code == active ? 'selected' }}>{{ language.name }}</option>
+          {% endfor %}
+        </select>
+        <p id="{{ scope }}-language-hint" class="text-xs text-gray-500 mt-1">{{ trans(label ~ '_hint') }}</p>
+      </div>
+    {% endfor %}
+  </div>
+</div>
