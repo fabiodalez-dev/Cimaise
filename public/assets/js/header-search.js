@@ -41,6 +41,7 @@
       const brand = navigation.matches('a') ? navigation : navigation.firstElementChild;
       const actions = row.children[1].getBoundingClientRect();
       const toggle = toggles.find(element => element.closest('.site-search-row') === row && element.getClientRects().length);
+      if (!toggle) return;
       const visibleNav = [...navigation.querySelectorAll('nav')].filter(element => element.getClientRects().length);
       const navigationEnd = Math.max(brand.getBoundingClientRect().right, ...visibleNav.map(element => element.getBoundingClientRect().right));
       const available = actions.left - navigationEnd - 24;
