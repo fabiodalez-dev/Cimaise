@@ -554,7 +554,8 @@ $(document).ready(function() {
 
     // Page texts from translations
     window.pageTexts = {
-        resultsText: '{{ trans('nav.galleries')|e('js') }}',
+        singleResultText: '{{ trans('filter.gallery_count')|e('js') }}',
+        resultsText: '{{ trans('filter.galleries_count')|e('js') }}',
         clearFiltersText: '{{ trans('filter.clear')|e('js') }}',
         noResultsTitle: '{{ trans('filter.no_galleries_title')|e('js') }}',
         noResultsText: '{{ trans('filter.no_galleries_text')|e('js') }}',
@@ -1072,7 +1073,8 @@ function updateActiveFilters(filters) {
 }
 
 function updateResultsCount(count) {
-    $('#results-count').text(`${count} ${window.pageTexts.resultsText}`);
+    const { singleResultText, resultsText } = window.pageTexts;
+    $('#results-count').text(count === 1 ? singleResultText : resultsText.replace('{count}', count));
 }
 
 function clearAllFilters() {

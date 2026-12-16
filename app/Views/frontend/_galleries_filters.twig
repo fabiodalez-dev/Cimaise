@@ -336,7 +336,8 @@
 
         // Page texts from translations (page_texts overrides honored for the empty state)
         window.pageTexts = {
-            resultsText: '{{ trans('nav.galleries')|e('js') }}',
+            singleResultText: '{{ trans('filter.gallery_count')|e('js') }}',
+            resultsText: '{{ trans('filter.galleries_count')|e('js') }}',
             clearFiltersText: '{{ trans('filter.clear')|e('js') }}',
             noResultsTitle: '{{ page_texts.no_results_title|default(trans('filter.no_galleries_title'))|e('js') }}',
             noResultsText: '{{ page_texts.no_results_text|default(trans('filter.no_galleries_text'))|e('js') }}',
@@ -930,7 +931,8 @@
     }
 
     function updateResultsCount(count) {
-        $('#results-count').text(`${count} ${window.pageTexts.resultsText}`);
+        const { singleResultText, resultsText } = window.pageTexts;
+        $('#results-count').text(count === 1 ? singleResultText : resultsText.replace('{count}', count));
     }
 
     function clearAllFilters() {
