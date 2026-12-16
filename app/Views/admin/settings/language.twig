@@ -2,7 +2,7 @@
 {% block title %}{{ trans('admin.settings.language') }} — Cimaise{% endblock %}
 {% block content %}
   <h1 class="text-2xl font-bold text-gray-900 mb-6">{{ trans('admin.settings.language') }}</h1>
-  <form method="post" action="{{ base_path }}/admin/settings/language" class="space-y-6">
+  <form id="language-settings-form" method="post" action="{{ base_path }}/admin/settings/language" class="space-y-6">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% include 'admin/settings/_language.twig' %}
     <button type="submit" class="btn-primary">{{ trans('admin.common.save') }}</button>
