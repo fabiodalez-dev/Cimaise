@@ -62,7 +62,7 @@
     </div>
 
     <!-- Filters Grid with proper spacing -->
-    <div id="filters-grid" class="flex flex-wrap gap-3 opacity-0 max-h-0 overflow-hidden">
+    <div id="filters-grid" class="flex flex-wrap gap-3 opacity-0 max-h-0 overflow-hidden" inert>
 
       <!-- Categories Filter -->
       {% if filter_settings.show_categories and filter_options.categories|length > 0 %}
@@ -395,7 +395,14 @@
         $('#toggle-filters').click(function() {
             const filtersGrid = $('#filters-grid');
             const chevron = $('#filter-chevron');
-            const isOpen = filtersGrid.hasClass('filters-open');
+            const grid = filtersGrid[0];
+            if (!grid) return;
+            const isOpen = $(this).attr('aria-expanded') === 'true';
+            safeGsap.killTweensOf(filtersGrid);
+            safeGsap.killTweensOf(chevron);
+            grid.style.maxHeight = grid.offsetHeight + 'px';
+            grid.style.overflow = 'hidden';
+            grid.inert = isOpen;
 
             // Reflect the open/closed state for assistive technology
             $(this).attr('aria-expanded', isOpen ? 'false' : 'true');
@@ -405,7 +412,7 @@
                 safeGsap.to(filtersGrid, {
                     opacity: 0,
                     maxHeight: 0,
-                    duration: {{ filter_settings.animation_duration|default(300) }},
+                    duration: {{ filter_settings.animation_duration|default(0.6) }},
                     ease: 'power2.inOut',
                     onComplete: function() {
                         filtersGrid.removeClass('filters-open');
@@ -413,24 +420,27 @@
                 });
                 safeGsap.to(chevron, {
                     rotation: 0,
-                    duration: {{ filter_settings.animation_duration|default(300) }},
+                    duration: {{ filter_settings.animation_duration|default(0.6) }},
                     ease: 'power2.inOut'
                 });
             } else {
                 // Open filters
                 filtersGrid.addClass('filters-open');
-                const targetHeight = filtersGrid[0]
-                    ? (filtersGrid[0].scrollHeight + 16)
-                    : Math.min(window.innerHeight * 0.6, 800);
+                const targetHeight = grid.scrollHeight + 16;
                 safeGsap.to(filtersGrid, {
                     opacity: 1,
                     maxHeight: targetHeight,
-                    duration: {{ filter_settings.animation_duration|default(300) }},
-                    ease: 'power2.inOut'
+                    duration: {{ filter_settings.animation_duration|default(0.6) }},
+                    ease: 'power2.inOut',
+                    onComplete: function() {
+                        if (grid.inert) return;
+                        grid.style.maxHeight = 'none';
+                        grid.style.overflow = 'visible';
+                    }
                 });
                 safeGsap.to(chevron, {
                     rotation: 180,
-                    duration: {{ filter_settings.animation_duration|default(300) }},
+                    duration: {{ filter_settings.animation_duration|default(0.6) }},
                     ease: 'power2.inOut'
                 });
 
@@ -441,7 +451,7 @@
                         safeGsap.from('.filter-group', {
                             y: 15,
                             opacity: 0,
-                            duration: {{ filter_settings.animation_duration|default(300) }},
+                            duration: {{ filter_settings.animation_duration|default(0.6) }},
                             stagger: 0.05,
                             ease: 'power2.out'
                         });
@@ -646,7 +656,7 @@
         safeGsap.to('#galleries-grid .gallery-card', {
             y: -20,
             opacity: 0,
-            duration: {{ filter_settings.animation_duration|default(300) }},
+            duration: {{ filter_settings.animation_duration|default(0.6) }},
             stagger: 0.05,
             ease: 'power3.in',
             onComplete: function() {
@@ -667,7 +677,7 @@
                     safeGsap.from('#galleries-grid .gallery-card', {
                         y: 40,
                         opacity: 0,
-                        duration: {{ filter_settings.animation_duration|default(300) }},
+                        duration: {{ filter_settings.animation_duration|default(0.6) }},
                         stagger: 0.1,
                         ease: 'power3.out',
                         onComplete: function() {
