@@ -489,6 +489,13 @@ return function (App $app, array $container) {
         return $resp;
     });
 
+    $app->map(['GET', 'POST'], '/admin/settings/language', function (Request $request, Response $response) use ($container) {
+        $controller = new \App\Controllers\Admin\SettingsController($container['db'], Twig::fromRequest($request));
+        return $controller->language($request, $response);
+    })->add($container['db'] ? new AuthMiddleware($container['db']) : function (Request $request, Response $response) {
+        return $response->withStatus(503);
+    });
+
     $app->get('/admin/branding', function (Request $request, Response $response) use ($container) {
         $controller = new \App\Controllers\Admin\SettingsController($container['db'], Twig::fromRequest($request));
         return $controller->showBranding($request, $response);

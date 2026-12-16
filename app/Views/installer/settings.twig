@@ -75,6 +75,7 @@
                     <option value="en" {{ site_language|default('en') == 'en' ? 'selected' }}>{{ trans('installer.english') }}</option>
                     <option value="fr" {{ site_language == 'fr' ? 'selected' }}>{{ trans('installer.french') }}</option>
                     <option value="it" {{ site_language == 'it' ? 'selected' }}>{{ trans('installer.italian') }}</option>
+                    <option value="nl" {{ site_language == 'nl' ? 'selected' }}>Nederlands</option>
                 </select>
                 <div class="form-text">{{ trans('installer.site_language_help') }}</div>
             </div>

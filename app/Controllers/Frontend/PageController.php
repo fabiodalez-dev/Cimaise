@@ -585,12 +585,6 @@ class PageController extends BaseController
             'hero_enabled' => \App\Services\SettingsService::boolean($svc->get('home.hero_enabled', true), true),
             'hero_show_title' => \App\Services\SettingsService::boolean($svc->get('home.hero_show_title', true), true),
             'hero_show_text' => \App\Services\SettingsService::boolean($svc->get('home.hero_show_text', true), true),
-            'hero_title' => (string) ($svc->get('home.hero_title', 'Portfolio') ?? 'Portfolio'),
-            'hero_subtitle' => (string) ($svc->get('home.hero_subtitle', 'A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.') ?? 'A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.'),
-            'albums_title' => (string) ($svc->get('home.albums_title', 'Latest Albums') ?? 'Latest Albums'),
-            'albums_subtitle' => (string) ($svc->get('home.albums_subtitle', 'Discover my recent photographic work, from analog experiments to digital explorations.') ?? 'Discover my recent photographic work, from analog experiments to digital explorations.'),
-            'empty_title' => (string) ($svc->get('home.empty_title', 'No albums yet') ?? 'No albums yet'),
-            'empty_text' => (string) ($svc->get('home.empty_text', 'Check back soon for new work.') ?? 'Check back soon for new work.'),
             'gallery_scroll_direction' => (string) ($svc->get('home.gallery_scroll_direction', 'vertical') ?? 'vertical'),
             'gallery_text_title' => (string) ($svc->get('home.gallery_text_title', '') ?? ''),
             'gallery_text_content' => (string) ($svc->get('home.gallery_text_content', '') ?? ''),
@@ -606,6 +600,22 @@ class PageController extends BaseController
             // still describe 0 as unlimited; explicit values are honoured up to 5000.
             'masonry_max_images' => max(0, min(5000, (int) ($svc->get('home.masonry_max_images', 0) ?? 0))),
         ];
+
+        // Translate the shipped home copy without rewriting saved settings.
+        $dutchSite = $svc->get('site.language', 'en') === 'nl';
+        foreach ([
+            'hero_title' => 'Portfolio',
+            'hero_subtitle' => 'A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.',
+            'albums_title' => 'Latest Albums',
+            'albums_subtitle' => 'Discover my recent photographic work, from analog experiments to digital explorations.',
+            'empty_title' => 'No albums yet',
+            'empty_text' => 'Check back soon for new work.',
+        ] as $key => $defaultText) {
+            $saved = (string) ($svc->get('home.' . $key, $defaultText) ?? $defaultText);
+            $homeSettings[$key] = $dutchSite && $saved === $defaultText
+                ? trans('home.' . $key, [], $defaultText)
+                : $saved;
+        }
 
         // Pagination parameters (from settings)
         $perPage = (int) $svc->get('pagination.limit', 12);
@@ -2719,6 +2729,9 @@ class PageController extends BaseController
         $aboutFooter = (string) ($settings->get('about.footer_text', '') ?? '');
         $aboutSocials = (array) ($settings->get('about.socials', []) ?? []);
         $aboutTitle = (string) ($settings->get('about.title', 'About') ?? 'About');
+        if ($aboutTitle === 'About' && $settings->get('site.language', 'en') === 'nl') {
+            $aboutTitle = trans('nav.about', [], $aboutTitle);
+        }
         $aboutSubtitle = (string) ($settings->get('about.subtitle', '') ?? '');
         $contactTitle = (string) ($settings->get('about.contact_title', 'Contatti') ?? 'Contatti');
         $contactIntro = (string) ($settings->get('about.contact_intro', '') ?? '');
