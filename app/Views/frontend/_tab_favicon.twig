@@ -1,0 +1,27 @@
+{% set light_revision = favicon_light_revision|default('') %}
+{% set dark_revision = favicon_dark_revision|default('') %}
+{% if light_revision or dark_revision %}
+  {% set light_icon = base_path ~ (light_revision ? '/media/favicon-light.png?v=' ~ light_revision : '/favicon-32x32.png') %}
+  {% set dark_icon = dark_revision ? base_path ~ '/media/favicon-dark.png?v=' ~ dark_revision : light_icon %}
+  <link id="cimaise-tab-icon" rel="icon" type="image/png" sizes="32x32"
+        href="{{ dark_mode|default(false) ? dark_icon : light_icon }}"
+        data-light-icon="{{ light_icon }}" data-dark-icon="{{ dark_icon }}">
+  {% if light_icon != dark_icon %}
+  <script nonce="{{ csp_nonce() }}">
+    (() => {
+      const icon = document.getElementById('cimaise-tab-icon');
+      const root = document.documentElement;
+      const sync = () => {
+        const href = root.classList.contains('dark') ? icon.dataset.darkIcon : icon.dataset.lightIcon;
+        if (icon.getAttribute('href') !== href) icon.setAttribute('href', href);
+      };
+      sync();
+      new MutationObserver(sync).observe(root, {attributes: true, attributeFilter: ['class']});
+    })();
+  </script>
+  {% endif %}
+{% else %}
+  <link rel="icon" type="image/png" href="{{ base_path }}/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ base_path }}/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="{{ base_path }}/favicon-16x16.png">
+{% endif %}

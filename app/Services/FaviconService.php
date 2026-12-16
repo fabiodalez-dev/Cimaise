@@ -23,7 +23,7 @@ class FaviconService
      * @param string $sourceImagePath Absolute path to source image (PNG, JPG, WebP)
      * @return array Array of generated favicon paths or error info
      */
-    public function generateFavicons(string $sourceImagePath): array
+    public function generateFavicons(string $sourceImagePath, ?string $theme = null): array
     {
         if (!file_exists($sourceImagePath) || !is_readable($sourceImagePath)) {
             return ['success' => false, 'error' => 'Source image not found or not readable'];
@@ -62,6 +62,12 @@ class FaviconService
             'icon-152x152.png' => 152,
             'icon-384x384.png' => 384,
         ];
+
+        if ($theme === 'dark') {
+            $sizes = ['media/favicon-dark.png' => 32];
+        } elseif ($theme === 'light') {
+            $sizes['media/favicon-light.png'] = 32;
+        }
 
         $generated = [];
         $errors = [];
@@ -118,6 +124,16 @@ class FaviconService
                         $generated[] = $filename;
                     }
                 } else {
+                    $errors[] = "Failed to save {$filename}";
+                }
+            } elseif (str_starts_with($filename, 'media/')) {
+                $temporary = $destPath . '.' . bin2hex(random_bytes(8)) . '.tmp';
+                if (imagepng($resized, $temporary, 9) && rename($temporary, $destPath)) {
+                    $generated[] = $filename;
+                } else {
+                    if (is_file($temporary)) {
+                        unlink($temporary);
+                    }
                     $errors[] = "Failed to save {$filename}";
                 }
             } elseif (imagepng($resized, $destPath, 9)) {

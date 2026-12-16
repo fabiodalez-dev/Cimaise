@@ -6,6 +6,10 @@
     "version": "1.0.0"
   },
   "admin": {
+    "admin.settings.branding_save_failed": "Impossible d’enregistrer l’identité visuelle. Réessayez.",
+    "admin.settings.branding_generation": "Enregistrement et génération des logos et des favicons…",
+    "admin.settings.favicon_dark": "Mode sombre",
+    "admin.settings.favicon_light": "Mode clair",
     "admin.sidebar.home": "Accueil",
     "admin.sidebar.website": "Site web",
     "admin.sidebar.appearance": "Apparence",
@@ -1915,8 +1919,8 @@
     "admin.settings.enable_zoom": "Activer le zoom",
     "admin.settings.european": "Européenne",
     "admin.settings.favicon_generation_failed": "Échec de la génération du favicon : {error}",
-    "admin.settings.favicon_source": "Image source du favicon",
-    "admin.settings.favicon_source_desc": "Téléchargez une image pour générer des favicons pour votre site. Ceci est indépendant du logo texte.",
+    "admin.settings.favicon_source": "Favicon personnalisée",
+    "admin.settings.favicon_source_desc": "Importez une icône pour chaque thème. L’enregistrement génère automatiquement les favicons. Le thème clair utilise le logo du site en l’absence d’icône personnalisée.",
     "admin.settings.favicon_source_formats": "PNG, JPG, WebP (carré recommandé)",
     "admin.settings.favicons_dont_save_note": "Cette action ne sauvegarde pas les autres paramètres. Enregistrez d'abord vos modifications si nécessaire.",
     "admin.settings.favicons_generated": "Logo mis à jour et {count} favicons générés",

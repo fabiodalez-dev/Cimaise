@@ -6,6 +6,10 @@
     "version": "1.0.0"
   },
   "admin": {
+    "admin.settings.branding_save_failed": "Could not save branding. Please try again.",
+    "admin.settings.branding_generation": "Saving and generating branding images…",
+    "admin.settings.favicon_dark": "Dark mode",
+    "admin.settings.favicon_light": "Light mode",
     "admin.sidebar.home": "Home",
     "admin.sidebar.website": "Website",
     "admin.sidebar.appearance": "Appearance",
@@ -1976,8 +1980,8 @@
     "admin.settings.enable_zoom": "Enable Zoom",
     "admin.settings.european": "European",
     "admin.settings.favicon_generation_failed": "Favicon generation failed: {error}",
-    "admin.settings.favicon_source": "Favicon Source Image",
-    "admin.settings.favicon_source_desc": "Upload an image to generate favicons for your site. This is independent from the text logo.",
+    "admin.settings.favicon_source": "Custom Favicon",
+    "admin.settings.favicon_source_desc": "Upload an icon for each theme. Save generates the favicons automatically. The light theme uses the site logo when no custom icon is set.",
     "admin.settings.favicon_source_formats": "PNG, JPG, WebP (square recommended)",
     "admin.settings.favicons_dont_save_note": "This action does not save other settings. Save your changes first if needed.",
     "admin.settings.favicons_generated": "Logo updated + {count} favicons generated",

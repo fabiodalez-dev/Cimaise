@@ -6,10 +6,7 @@
   {# No-flash dark-mode init: apply the saved admin theme to <html> before first paint. #}
   <script nonce="{{ csp_nonce() }}">(function(){try{if(localStorage.getItem('cimaise-admin-theme')==='dark'){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
   <title>{% block title %}Admin — Cimaise{% endblock %}</title>
-  <!-- Favicon & App Icons -->
-  <link rel="icon" type="image/x-icon" href="{{ base_path }}/favicon.ico">
-  <link rel="icon" type="image/png" sizes="32x32" href="{{ base_path }}/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="{{ base_path }}/favicon-16x16.png">
+  {% include 'frontend/_tab_favicon.twig' %}
   <link rel="apple-touch-icon" sizes="180x180" href="{{ base_path }}/apple-touch-icon.png">
 
   <link href="{{ vite_asset('app.css') }}" rel="stylesheet">

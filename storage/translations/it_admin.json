@@ -6,6 +6,10 @@
     "version": "1.0.0"
   },
   "admin": {
+    "admin.settings.branding_save_failed": "Impossibile salvare il logo e le favicon. Riprova.",
+    "admin.settings.branding_generation": "Salvataggio e generazione di loghi e favicon…",
+    "admin.settings.favicon_dark": "Modalità scura",
+    "admin.settings.favicon_light": "Modalità chiara",
     "admin.sidebar.home": "Home",
     "admin.sidebar.website": "Sito web",
     "admin.sidebar.appearance": "Aspetto",
@@ -1990,8 +1994,8 @@
     "admin.settings.enable_zoom": "Abilita Zoom",
     "admin.settings.european": "Europeo",
     "admin.settings.favicon_generation_failed": "Generazione favicon fallita: {error}",
-    "admin.settings.favicon_source": "Immagine sorgente favicon",
-    "admin.settings.favicon_source_desc": "Carica un'immagine per generare le favicon del sito. Questa è indipendente dal logo testuale.",
+    "admin.settings.favicon_source": "Favicon personalizzata",
+    "admin.settings.favicon_source_desc": "Carica un’icona per ogni tema. Il salvataggio genera automaticamente le favicon. Il tema chiaro usa il logo del sito se non è impostata un’icona personalizzata.",
     "admin.settings.favicon_source_formats": "PNG, JPG, WebP (formato quadrato consigliato)",
     "admin.settings.favicons_dont_save_note": "Questa azione non salva le altre impostazioni. Se necessario, salva prima le modifiche.",
     "admin.settings.favicons_generated": "Logo aggiornato + {count} favicon generate",
