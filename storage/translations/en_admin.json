@@ -6,6 +6,13 @@
     "version": "1.0.0"
   },
   "admin": {
+    "admin.settings.general_description": "Manage site details, contact information, language and date format.",
+    "admin.settings.general": "General",
+    "admin.settings.maintenance_inactive": "Activate the Maintenance Mode plugin to configure this page.",
+    "admin.settings.protection": "Content Protection",
+    "admin.settings.gallery_settings": "Gallery Settings",
+    "admin.settings.display": "Display",
+    "admin.settings.image_processing": "Image Processing",
     "admin.sidebar.home": "Home",
     "admin.sidebar.website": "Website",
     "admin.sidebar.appearance": "Appearance",

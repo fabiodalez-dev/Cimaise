@@ -6,6 +6,13 @@
     "version": "1.0.0"
   },
   "admin": {
+    "admin.settings.general_description": "Gérez les informations du site, les coordonnées, la langue et le format de date.",
+    "admin.settings.general": "Général",
+    "admin.settings.maintenance_inactive": "Activez le plugin Mode maintenance pour configurer cette page.",
+    "admin.settings.protection": "Protection du contenu",
+    "admin.settings.gallery_settings": "Paramètres des galeries",
+    "admin.settings.display": "Affichage",
+    "admin.settings.image_processing": "Traitement des images",
     "admin.sidebar.home": "Accueil",
     "admin.sidebar.website": "Site web",
     "admin.sidebar.appearance": "Apparence",

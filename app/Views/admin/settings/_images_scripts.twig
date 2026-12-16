@@ -1,0 +1,173 @@
+// Image generation form handler - attached via addEventListener for CSP compliance
+// Use IIFE for immediate execution (SPA navigation doesn't fire DOMContentLoaded again)
+(function initSettingsPage() {
+  const btn = document.getElementById('generate-btn');
+  if (btn && !btn._bound) {
+    btn._bound = true;
+    btn.addEventListener('click', function() {
+
+      const replaceExisting = document.getElementById('replace-existing-variants')?.checked;
+      const confirmMessage = replaceExisting
+        ? '{{ trans('admin.settings.confirm_replace_variants')|e('js') }}'
+        : '{{ trans('admin.settings.confirm_generate')|e('js') }}';
+      if (!confirm(confirmMessage)) {
+        return;
+      }
+
+      // Show loading state
+      const icon = document.getElementById('generate-icon');
+      const text = document.getElementById('generate-text');
+      const status = document.getElementById('generate-status');
+      const result = document.getElementById('generate-result');
+
+      btn.disabled = true;
+      icon.className = 'fas fa-spinner fa-spin mr-2';
+      text.textContent = '{{ trans('admin.settings.generating')|e('js') }}';
+      status.classList.remove('hidden');
+      result.classList.add('hidden');
+
+      // Submit request via fetch (no nested form; reuse CSRF from settings-form)
+      const csrf = document.querySelector('#settings-form input[name=\"csrf\"]')?.value || '';
+      const endpoint = btn.getAttribute('data-endpoint') || '{{ base_path }}/admin/settings/generate-images';
+      const formData = new FormData();
+      formData.append('csrf', csrf);
+      if (replaceExisting) formData.append('replace_existing', '1');
+
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: formData
+      })
+      .then(response => {
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return response.json();
+      })
+      .then(data => {
+        // Reset button state
+        btn.disabled = false;
+        icon.className = 'fas fa-images mr-2';
+        text.textContent = '{{ trans('admin.settings.generate_variants')|e('js') }}';
+        status.classList.add('hidden');
+
+        // Validate backend response
+        if (data.error || data.success === false) {
+          throw new Error(data.message || data.error || '{{ trans('admin.settings.generation_failed')|e('js') }}');
+        }
+
+        const message = data.message || '{{ trans('admin.settings.generate_started')|e('js') }}';
+        result.innerHTML = '<div class="text-xs text-accent-600 flex items-center"><i class="fas fa-info-circle mr-2"></i><span></span></div>';
+        const msgSpan = result.querySelector('span');
+        if (msgSpan) msgSpan.textContent = message;
+        result.classList.remove('hidden');
+
+        // Hide result after 10 seconds
+        setTimeout(() => {
+          result.classList.add('hidden');
+        }, 10000);
+      })
+      .catch(error => {
+        // Reset button state
+        btn.disabled = false;
+        icon.className = 'fas fa-images mr-2';
+        text.textContent = '{{ trans('admin.settings.generate_variants')|e('js') }}';
+        status.classList.add('hidden');
+
+        // Show error result (using textContent to avoid XSS)
+        result.textContent = '';
+        const errDiv = document.createElement('div');
+        errDiv.className = 'text-xs text-red-600 flex items-center';
+        const errIcon = document.createElement('i');
+        errIcon.className = 'fas fa-exclamation-circle mr-2';
+        const errSpan = document.createElement('span');
+        errSpan.textContent = '{{ trans('admin.settings.generate_error')|e('js') }}: ' + error.message;
+        errDiv.appendChild(errIcon);
+        errDiv.appendChild(errSpan);
+        result.appendChild(errDiv);
+        result.classList.remove('hidden');
+      });
+    });
+  }
+
+  // Lensfun database update handler
+  const lensfunBtn = document.getElementById('lensfun-btn');
+  if (lensfunBtn) {
+    lensfunBtn.addEventListener('click', function() {
+      const icon = document.getElementById('lensfun-icon');
+      const text = document.getElementById('lensfun-text');
+      const status = document.getElementById('lensfun-status');
+      const result = document.getElementById('lensfun-result');
+
+      // Show loading state
+      lensfunBtn.disabled = true;
+      icon.className = 'fas fa-spinner fa-spin mr-2';
+      text.textContent = '{{ trans('admin.settings.updating_lensfun')|default('Updating...')|e('js') }}';
+      status.classList.remove('hidden');
+      result.classList.add('hidden');
+
+      // Submit request via fetch
+      const csrf = document.querySelector('#settings-form input[name="csrf"]')?.value || '';
+      const formData = new FormData();
+      formData.append('csrf', csrf);
+
+      fetch('{{ base_path }}/admin/settings/update-lensfun', {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: formData
+      })
+      .then(response => {
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return response.json();
+      })
+      .then(data => {
+        // Reset button state
+        lensfunBtn.disabled = false;
+        icon.className = 'fas fa-download mr-2';
+        text.textContent = '{{ trans('admin.settings.update_lensfun')|default('Update Database')|e('js') }}';
+        status.classList.add('hidden');
+
+        if (data.error || data.success === false) {
+          throw new Error(data.message || data.error || 'Update failed');
+        }
+
+        // Show success result
+        const cameras = data.cameras || 0;
+        const lenses = data.lenses || 0;
+        const files = data.files || 0;
+        const message = `{{ trans('admin.settings.lensfun_updated')|default('Database updated:')|e('js') }} ${cameras} {{ trans('admin.settings.cameras')|default('cameras')|e('js') }}, ${lenses} {{ trans('admin.settings.lenses')|default('lenses')|e('js') }} (${files} {{ trans('admin.settings.files')|default('files')|e('js') }})`;
+
+        result.innerHTML = '<div class="text-xs text-green-600 flex items-center"><i class="fas fa-check-circle mr-2"></i><span></span></div>';
+        const msgSpan = result.querySelector('span');
+        if (msgSpan) msgSpan.textContent = message;
+        result.classList.remove('hidden');
+
+        // Hide result after 15 seconds
+        setTimeout(() => {
+          result.classList.add('hidden');
+        }, 15000);
+      })
+      .catch(error => {
+        // Reset button state
+        lensfunBtn.disabled = false;
+        icon.className = 'fas fa-download mr-2';
+        text.textContent = '{{ trans('admin.settings.update_lensfun')|default('Update Database')|e('js') }}';
+        status.classList.add('hidden');
+
+        // Show error result
+        result.innerHTML = '<div class="text-xs text-red-600 flex items-center"><i class="fas fa-exclamation-circle mr-2"></i><span></span></div>';
+        const errSpan = result.querySelector('span');
+        if (errSpan) errSpan.textContent = `{{ trans('admin.settings.lensfun_error')|default('Update failed')|e('js') }}: ${error.message}`;
+        result.classList.remove('hidden');
+      });
+    });
+  }
+});
