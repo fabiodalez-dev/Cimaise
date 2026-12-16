@@ -187,6 +187,8 @@ const assert = require('node:assert/strict');
   console.log('PASS: gallery click/keyboard, SPA re-entry, variant views and retry progress');
 
   await page.goto('/admin/settings');
+  assert.equal(await page.locator('#admin-primary-navigation .active').innerText(), 'Website');
+  assert.equal(await page.locator('[name="bp_sm"], [name="dark_mode"], [name="maintenance_enabled"], [name="compression_type"], [name="recaptcha_site_key"], [name="pagination_limit"]').count(), 0);
   const csrf = await page.locator('#settings-form input[name="csrf"]').inputValue();
   const uploadedLogo = await context.request.post('/admin/settings/logo-upload', {
     headers: { 'X-CSRF-Token': csrf },
@@ -194,10 +196,42 @@ const assert = require('node:assert/strict');
   });
   assert.equal(uploadedLogo.status(), 200, await uploadedLogo.text());
   await page.reload();
-  // The upload fixture uses tiny breakpoints for speed; settings require >=100.
+  // Processing settings own a separate page and must preserve other settings.
+  assert.equal(await page.locator('[name="bp_sm"]').count(), 0);
+  const siteTitleBeforeProcessing = await page.locator('[name="site_title"]').inputValue();
+  await page.goto('/admin/settings/images');
+  assert.equal(await page.locator('[name="site_title"], [name="maintenance_enabled"]').count(), 0);
   for (const [index, size] of ['sm', 'md', 'lg', 'xl', 'xxl'].entries()) {
     await page.locator(`[name="bp_${size}"]`).fill(String((index + 1) * 100));
   }
+  await saveForm('#settings-form');
+  await page.goto('/admin/settings');
+  assert.equal(await page.locator('[name="site_title"]').inputValue(), siteTitleBeforeProcessing);
+  console.log('PASS: Image Processing has independent controls and preserves general settings');
+  await page.goto('/admin/pages/galleries');
+  assert.equal(await page.locator('[name="page_template"]').count(), 0);
+  assert.equal(await page.locator('#galleries-form a[href$="/admin/settings/gallery"]').count(), 1);
+  await saveForm('#galleries-form');
+
+  await page.goto('/admin/settings/gallery');
+  assert.equal(await page.locator('[name="pagination_limit"]').count(), 1);
+  assert.equal(await page.locator('[name="site_title"], [name="bp_sm"]').count(), 0);
+  await saveForm('#settings-form');
+  await page.goto('/admin/settings');
+
+  await page.goto('/admin/settings/protection');
+  assert.equal(await page.locator('[name="recaptcha_site_key"]').count(), 1);
+  assert.equal(await page.locator('[name="site_title"], [name="dark_mode"]').count(), 0);
+  await saveForm('#settings-form');
+  await page.goto('/admin/settings');
+  await page.goto('/admin/settings/performance');
+  assert.equal(await page.locator('[name="compression_type"]').count(), 1);
+  assert.equal(await page.locator('[name="site_title"], [name="bp_sm"]').count(), 0);
+  await saveForm('#settings-form');
+  await page.goto('/admin/settings');
+  await page.goto('/admin/privacy');
+  assert.equal(await page.locator('[name="nsfw_global_warning"]').count(), 0);
+  await page.goto('/admin/settings/maintenance');
   const visitor = await browser.newContext({ baseURL: 'http://localhost:8080' });
   const maintenance = await visitor.newPage();
   assert.equal((await maintenance.goto('/')).status(), 200);
@@ -224,7 +258,7 @@ const assert = require('node:assert/strict');
   assert.match(await logo.getAttribute('src'), /^\/media\/logo-/);
   await logo.evaluate(element => element.decode());
   assert.equal((await visitor.request.get(await logo.getAttribute('src'))).status(), 200);
-  await page.goto('/admin/settings');
+  await page.goto('/admin/settings/maintenance');
   assert.equal(await page.locator('[name="maintenance_show_logo"]').isChecked(), true);
   await page.locator('[name="maintenance_show_logo"]').uncheck();
   await page.locator('[name="maintenance_show_admin_login"]').uncheck();
@@ -233,12 +267,12 @@ const assert = require('node:assert/strict');
   assert.equal(await maintenance.locator('.logo img').count(), 0);
   assert.equal(await maintenance.locator('.login-link').count(), 0);
   assert.equal((await visitor.request.get('/admin/login')).status(), 200);
-  await page.goto('/admin/settings');
+  await page.goto('/admin/settings/maintenance');
   await page.locator('[name="maintenance_show_admin_login"]').check();
   await saveForm('#settings-form');
   assert.equal((await maintenance.reload()).status(), 503);
   assert.equal(await maintenance.locator('.login-link').count(), 1);
-  await page.goto('/admin/settings');
+  await page.goto('/admin/settings/maintenance');
   await page.locator('label').filter({ has: page.locator('[name="maintenance_enabled"]') }).click();
   assert.equal(await page.locator('[name="maintenance_enabled"]').isChecked(), false);
   await saveForm('#settings-form');
@@ -475,7 +509,8 @@ const assert = require('node:assert/strict');
     return image.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   }), false);
   await mobile.close();
-  await page.goto('/admin/settings');
+  await page.goto('/admin/settings/display');
+  assert.equal(await page.locator('[name="bp_sm"], [name="site_title"]').count(), 0);
   await page.locator('[name="allow_theme_toggle"]').check();
   await saveForm('#settings-form');
   await page.goto('/admin/branding');
@@ -612,5 +647,10 @@ const assert = require('node:assert/strict');
   console.log('PASS: deleting an album removes its warmed listing and preserves surviving preview bytes');
   await anonymous.close();
   console.log('PASS: uploaded fonts are selectable and served unchanged with refreshed CSS URLs; mobile callouts suppressed');
+  for (const [path, group] of [['/admin/settings', 'Website'], ['/admin/settings/images', 'System'], ['/admin/settings/display', 'Appearance'], ['/admin/settings/gallery', 'Gallery'], ['/admin/settings/protection', 'Website'], ['/admin/settings/performance', 'System'], ['/admin/settings/maintenance', 'System']]) {
+    await page.goto(path);
+    assert.equal(await page.locator('#admin-primary-navigation .active').innerText(), group);
+    await page.screenshot({ path: '/tmp/cimaise-settings-' + path.split('/').pop() + '.png', fullPage: true });
+  }
   await browser.close();
 })().catch(error => { console.error(error); process.exit(1); });
