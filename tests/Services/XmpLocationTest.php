@@ -72,6 +72,25 @@ final class XmpLocationTest extends TestCase
         self::assertSame([$newGuid, $newGuid], [substr($first, strlen(self::EXTENSION), 32), substr($second, strlen(self::EXTENSION), 32)]);
     }
 
+    public function testAnExtensionThatCanBeReadInTwoWaysIsRefused(): void
+    {
+        $dirty = self::rdf('', '<e:GPSLatitude>11.1</e:GPSLatitude>');
+        $harmless = str_pad(self::rdf('', ''), strlen($dirty));
+        $chunk = static fn (int $at, string $data): string => self::EXTENSION . str_repeat('A', 32) . pack('NN', strlen($dirty), $at) . $data;
+        foreach ([
+            'repeated' => [$chunk(0, $dirty), $chunk(0, $harmless)],
+            'overlapping' => [$chunk(0, $harmless), $chunk(10, substr($dirty, 10))],
+            'missing' => [$chunk(10, substr($harmless, 10))],
+        ] as $case => $chunks) {
+            try {
+                XmpLocation::remove(self::jpeg(self::PACKET . self::rdf('', ''), ...$chunks));
+                self::fail($case);
+            } catch (RuntimeException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     public function testWhatCannotBeCheckedIsRefused(): void
     {
         $entity = '<!DOCTYPE a [<!ENTITY p "<e:GPSLatitude>11.1</e:GPSLatitude>">]><a>&p;</a>';

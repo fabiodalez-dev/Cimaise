@@ -161,6 +161,18 @@ final class AnalyticsProTest extends TestCase
         self::assertEqualsWithDelta(time() + 600, (int) file_get_contents($marker), 5);
     }
 
+    public function testAMissingTableDoesNotPostponeTheCleanupForADay(): void
+    {
+        $this->oldVisit('old', 400, 400);
+        $this->retention('365');
+        $analytics = new AnalyticsPro($this->db);
+        $this->db->pdo()->exec('DROP TABLE analytics_pro_dimensions');
+        $marker = $this->dir . '/cleanup.next';
+        $analytics->cleanupIfDue($marker);
+        self::assertSame(1, $this->rows('events'));
+        self::assertEqualsWithDelta(time() + 600, (int) file_get_contents($marker), 5);
+    }
+
     public function testCleanupDoesNotWaitForALockBeyondItsBudget(): void
     {
         $this->oldVisit('old', 400, 400);

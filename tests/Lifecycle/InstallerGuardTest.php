@@ -177,6 +177,41 @@ final class InstallerGuardTest extends TestCase
         self::assertStringContainsString('In Turn', $this->site->request('/')['body']);
     }
 
+    public function testInstallationsWaitForEachOtherWithoutFileLocks(): void
+    {
+        $root = $this->site->root;
+        stream_wrapper_register('nolocks', get_class(new class {
+            public $context;
+            private $handle;
+            private static function real(string $path): string { return substr($path, strlen('nolocks://')); }
+            public function stream_open(string $path, string $mode): bool { return ($this->handle = fopen(self::real($path), $mode)) !== false; }
+            public function stream_lock(int $operation): bool { return false; }
+            public function stream_close(): void { fclose($this->handle); }
+            public function mkdir(string $path, int $mode): bool { return @mkdir(self::real($path), $mode); }
+            public function rmdir(string $path): bool { return rmdir(self::real($path)); }
+            public function url_stat(string $path): array|false { return @stat(self::real($path)); }
+        }));
+        try {
+            $lock = InstallGuard::acquireLock('nolocks://' . $root);
+            self::assertDirectoryExists($root . '/database/.install.lock.d');
+            try {
+                InstallGuard::acquireLock('nolocks://' . $root);
+                self::fail('two installations at once');
+            } catch (RuntimeException $e) {
+                self::assertStringContainsString('.install.lock.d', $e->getMessage());
+            }
+            InstallGuard::releaseLock($lock);
+            self::assertDirectoryDoesNotExist($root . '/database/.install.lock.d');
+
+            // The lock of the next installation is not ours to release.
+            mkdir($root . '/database/.install.lock.d');
+            InstallGuard::releaseLock($lock);
+            self::assertDirectoryExists($root . '/database/.install.lock.d');
+        } finally {
+            stream_wrapper_unregister('nolocks');
+        }
+    }
+
     public function testAnEmptyDatabaseFileIsPutBackAfterAFailure(): void
     {
         $database = $this->site->root . '/database/database.sqlite';

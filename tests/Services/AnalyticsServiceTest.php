@@ -118,6 +118,25 @@ final class AnalyticsServiceTest extends TestCase
         self::assertTrue($complete);
     }
 
+    public function testAMissingTableIsACompleteCleanupOnlyWithoutVisits(): void
+    {
+        $this->setting('data_retention_days', '30');
+        $this->visit('old', '-31 days');
+        $pdo = $this->db->pdo();
+        $pdo->exec('DROP TABLE analytics_events');
+        $complete = true;
+        self::assertSame(0, $this->service()->cleanupOldData(complete: $complete));
+        self::assertFalse($complete);
+        self::assertSame(1, $this->rows('analytics_sessions'));
+        $this->service()->cleanupIfDue($this->marker);
+        self::assertEqualsWithDelta(time() + 600, (int) file_get_contents($this->marker), 5);
+
+        $pdo->exec('DROP TABLE analytics_pageviews');
+        $pdo->exec('DROP TABLE analytics_sessions');
+        $this->service()->cleanupOldData(complete: $complete);
+        self::assertTrue($complete);
+    }
+
     public function testSavingNeverDeleteStopsACleanupAlreadyPlanned(): void
     {
         $this->setting('data_retention_days', '30');
@@ -231,6 +250,25 @@ final class AnalyticsServiceTest extends TestCase
         self::assertSame([1 => 200, 2 => 99, 3 => 0], $times());
         $beacon(['time_on_page' => 1]);
         self::assertSame([1 => 200, 2 => 99, 3 => 1], $times());
+    }
+
+    public function testALateBeaconDoesNotEndUpOnAReload(): void
+    {
+        $controller = new AnalyticsController($this->db, Twig::create(dirname(__DIR__, 2) . '/app/Views'));
+        $send = function (array $data) use ($controller): void {
+            $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/analytics/track')->withHeader('User-Agent', self::BROWSER);
+            $request->getBody()->write((string) json_encode($data + ['session_id' => 's', 'page_url' => '/a', 'user_agent' => self::BROWSER]));
+            $request->getBody()->rewind();
+            $controller->track($request, new Response());
+        };
+        $send(['type' => 'pageview', 'view_id' => 'view_1']);
+        $send(['type' => 'pageview', 'view_id' => 'view_2']);
+        $send(['type' => 'page_end', 'view_id' => 'view_1', 'time_on_page' => 3]);
+        $send(['type' => 'heartbeat', 'view_id' => 'unknown', 'time_on_page' => 9]);
+        self::assertSame(
+            ['view_1' => 3, 'view_2' => 0],
+            array_map(intval(...), $this->db->pdo()->query('SELECT view_id, time_on_page FROM analytics_pageviews ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR))
+        );
     }
 
     public function testEngagementListsDownloadedPhotos(): void
