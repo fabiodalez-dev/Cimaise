@@ -9,7 +9,9 @@ use App\Support\Logger;
 /**
  * Per-key attempt counter behind both rate limiters. Every read-modify-write
  * runs under one exclusive lock, and an attempt whose outcome is not known yet
- * holds a slot ("pending") so that parallel attempts count while they run.
+ * holds a slot ("pending") so that parallel attempts count while they run. A
+ * pending slot is released by settle(); one left behind by a process that died
+ * expires after PENDING_MAX_SEC, or after the window when that is longer.
  *
  * Reads the formats written by earlier versions: {"attempts": [ts, ...]} and a
  * plain [ts, ...] list.
@@ -18,6 +20,9 @@ use App\Support\Logger;
  */
 final class AttemptLedger
 {
+    /** Longer than any handler may run (public/index.php allows 600 seconds). */
+    public const PENDING_MAX_SEC = 900;
+
     public function __construct(private readonly int $maxAttempts, private readonly int $windowSec)
     {
     }
@@ -52,8 +57,8 @@ final class AttemptLedger
     /** Seconds until a slot frees, or null while there is room. Records nothing. */
     public function retryAfter(string $file, int $now): ?int
     {
-        $raw = is_file($file) ? @file_get_contents($file) : false;
-        return $raw === false ? null : $this->wait($this->decode($raw, $now), $now);
+        $raw = $this->read($file);
+        return $raw === '' ? null : $this->wait($this->decode($raw, $now), $now);
     }
 
     /**
@@ -80,9 +85,9 @@ final class AttemptLedger
     private function admit(string $file, int $now, callable $take): ?int
     {
         $retryAfter = null;
-        $this->update($file, $now, function (array $state) use ($now, $take, &$retryAfter): array {
+        $this->update($file, $now, function (array $state) use ($now, $take, &$retryAfter): ?array {
             $retryAfter = $this->wait($state, $now);
-            return $retryAfter === null ? $take($state) : $state;
+            return $retryAfter === null ? $take($state) : null;
         });
 
         return $retryAfter;
@@ -91,40 +96,88 @@ final class AttemptLedger
     /** @param LedgerState $state */
     private function wait(array $state, int $now): ?int
     {
-        $slots = [...$state['attempts'], ...array_values($state['pending'])];
-        if (count($slots) < $this->maxAttempts) {
+        $expiries = [
+            ...array_map(fn (int $ts): int => $ts + $this->windowSec, $state['attempts']),
+            ...array_map(fn (int $ts): int => $ts + $this->pendingSec(), array_values($state['pending'])),
+        ];
+        if (count($expiries) < $this->maxAttempts) {
             return null;
         }
 
-        return $slots === [] ? $this->windowSec : max(1, $this->windowSec - $now + min($slots));
+        return $expiries === [] ? $this->windowSec : max(1, min($expiries) - $now);
     }
 
-    /** @param callable(LedgerState): LedgerState $modifier */
+    private function pendingSec(): int
+    {
+        return max($this->windowSec, self::PENDING_MAX_SEC);
+    }
+
+    /** @param callable(LedgerState): ?LedgerState $modifier null = leave the counter as it is */
     private function update(string $file, int $now, callable $modifier): void
     {
         $fp = $this->open($file);
         if ($fp === null) {
-            // Unwritable storage must not take the site down.
+            // Unwritable storage must not take the site down, but a full
+            // counter that can still be read keeps rejecting.
             Logger::warning('Rate limiter: cannot write the attempt counter', ['file' => $file], 'security');
-            $modifier(['attempts' => [], 'pending' => []]);
+            $modifier($this->decode($this->read($file), $now));
             return;
         }
 
         try {
-            $state = $modifier($this->decode((string) stream_get_contents($fp), $now));
+            $raw = (string) stream_get_contents($fp);
+            $state = $modifier($this->decode($raw, $now));
+            if ($state === null) {
+                return;
+            }
             if ($state['attempts'] === [] && $state['pending'] === []) {
                 // Removed while still locked; open() makes the waiters notice.
                 @unlink($file);
                 return;
             }
-            rewind($fp);
-            ftruncate($fp, 0);
-            fwrite($fp, (string) json_encode($state + ['last_updated' => $now]));
-            fflush($fp);
+            if (!$this->overwrite($fp, (string) json_encode($state + ['last_updated' => $now]), $raw)) {
+                Logger::warning('Rate limiter: cannot write the attempt counter', ['file' => $file], 'security');
+            }
         } finally {
             flock($fp, LOCK_UN);
             fclose($fp);
         }
+    }
+
+    /**
+     * Replace $old with $new without ever emptying the file first. When the
+     * disk takes only part of $new, $old goes back: its blocks are already
+     * allocated, so it fits.
+     *
+     * @param resource $fp
+     */
+    private function overwrite($fp, string $new, string $old): bool
+    {
+        rewind($fp);
+        // Trailing spaces hide the rest of a longer old value until the truncate.
+        $padded = str_pad($new, strlen($old));
+        $written = @fwrite($fp, $padded) === strlen($padded) && fflush($fp);
+        if (!$written) {
+            rewind($fp);
+            @fwrite($fp, $old);
+            fflush($fp);
+        }
+        ftruncate($fp, strlen($written ? $new : $old));
+
+        return $written;
+    }
+
+    private function read(string $file): string
+    {
+        $fp = is_file($file) ? @fopen($file, 'r') : false;
+        if ($fp === false) {
+            return '';
+        }
+        flock($fp, LOCK_SH);
+        $raw = (string) stream_get_contents($fp);
+        fclose($fp);
+
+        return $raw;
     }
 
     /** @return resource|null */
@@ -157,11 +210,14 @@ final class AttemptLedger
         $data = is_array($data) ? $data : [];
         $attempts = array_is_list($data) ? $data : ($data['attempts'] ?? []);
         $pending = array_is_list($data) ? [] : ($data['pending'] ?? []);
-        $live = fn (mixed $ts): bool => is_numeric($ts) && $now - (int) $ts < $this->windowSec;
+        $live = static fn (mixed $entries, int $maxAge): array => array_map(intval(...), array_filter(
+            is_array($entries) ? $entries : [],
+            static fn (mixed $ts): bool => is_numeric($ts) && $now - (int) $ts < $maxAge
+        ));
 
         return [
-            'attempts' => array_values(array_map(intval(...), array_filter(is_array($attempts) ? $attempts : [], $live))),
-            'pending' => array_map(intval(...), array_filter(is_array($pending) ? $pending : [], $live)),
+            'attempts' => array_values($live($attempts, $this->windowSec)),
+            'pending' => $live($pending, $this->pendingSec()),
         ];
     }
 }

@@ -716,6 +716,8 @@ class TemplateUploadService
             if ($started && $pdo->inTransaction()) {
                 $pdo->commit();
             }
+            // The admin list shows the preview; pages publish again if this fails.
+            (new TemplateAssetPublisher($this->pluginDir))->publish(str_replace($this->pluginDir . '/', '', $extractPath));
 
             return $templateId;
         } catch (\Throwable $e) {
@@ -788,21 +790,34 @@ class TemplateUploadService
             return false;
         }
 
-        // Elimina file fisici
+        // Elimina file fisici. Il record resta finché non sono spariti tutti,
+        // così l'eliminazione si può ripetere (la directory può già mancare).
         $extractPath = $this->pluginDir . '/' . dirname((string) $template['twig_path']);
         $realExtractPath = realpath($extractPath);
         $uploadsDir = realpath($this->pluginDir . '/uploads');
 
         // Append the separator so a sibling like "…/uploads-evil" can't pass the
         // prefix check (str_starts_with("…/uploads-evil", "…/uploads") is true).
-        if (!$realExtractPath || !$uploadsDir
+        if ($realExtractPath && (!$uploadsDir
             || ($realExtractPath !== $uploadsDir
-                && !str_starts_with($realExtractPath, $uploadsDir . DIRECTORY_SEPARATOR))) {
+                && !str_starts_with($realExtractPath, $uploadsDir . DIRECTORY_SEPARATOR)))) {
             return false;
         }
 
-        $this->cleanup($realExtractPath);
-        (new TemplateAssetPublisher($this->pluginDir))->unpublish(dirname((string) $template['twig_path']));
+        $assets = new TemplateAssetPublisher($this->pluginDir);
+        $assetPath = dirname((string) $template['twig_path']);
+        if (!$assets->unpublish($assetPath)) {
+            return false;
+        }
+        if ($realExtractPath) {
+            $this->cleanup($realExtractPath);
+        }
+        // Again: a page rendered meanwhile may have published the files.
+        clearstatcache();
+        if (is_dir($extractPath) || !$assets->unpublish($assetPath)) {
+            $this->clearPageCache();
+            return false;
+        }
 
         // Elimina dal database
         $stmt = $this->db->pdo()->prepare(
@@ -810,6 +825,8 @@ class TemplateUploadService
         );
 
         $deleted = $stmt->execute([':id' => $id]);
+        // A template uploaded later under the same name has the same paths.
+        \App\Support\TwigCache::clear(dirname($this->pluginDir, 2));
         $this->clearPageCache();
 
         return $deleted;

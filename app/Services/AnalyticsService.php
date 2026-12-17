@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\Database;
 use App\Support\Logger;
 use PDO;
 use GeoIp2\Database\Reader;
@@ -26,8 +27,6 @@ class AnalyticsService
     private const CLEANUP_RESUME = 600;
 
     private array $settings;
-    /** False when the settings could not be read: the values are then only defaults. */
-    private bool $settingsLoaded = false;
     private ?Reader $geoReader = null;
     private string $driver = 'mysql';
     /** F043: cached IP-pseudonymization salt resolved lazily on first hashIp() call. */
@@ -91,6 +90,10 @@ class AnalyticsService
 
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $value = $row['setting_value'];
+                if ($row['setting_key'] === 'data_retention_days') {
+                    $this->settings['data_retention_days'] = self::retentionFrom($value);
+                    continue;
+                }
                 // Convert string booleans to actual booleans
                 if ($value === 'true') {
                     $value = true;
@@ -102,7 +105,6 @@ class AnalyticsService
 
                 $this->settings[$row['setting_key']] = $value;
             }
-            $this->settingsLoaded = true;
         } catch (\PDOException $e) {
             // Analytics tables don't exist yet - use default settings
             // This happens with existing installations that predate the analytics system
@@ -118,6 +120,16 @@ class AnalyticsService
                 'export_enabled' => true
             ];
         }
+    }
+
+    /**
+     * Days of retention in a stored value. Older versions could save values
+     * such as "1.5": anything the form would refuse means "never delete".
+     */
+    private static function retentionFrom(mixed $value): int
+    {
+        [$min, $max] = self::INTEGER_SETTINGS['data_retention_days'];
+        return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]) ?: 0;
     }
 
     /**
@@ -655,9 +667,12 @@ class AnalyticsService
      * Heartbeat / page end. The browser only knows the time spent on the
      * current page, so the length of the visit is measured from its start.
      * A visit silent for longer than the session timeout is over: a tab woken
-     * up hours later must not stretch it.
+     * up hours later must change neither the visit nor its pages.
+     *
+     * @param string|null $pageUrl Page the beacon comes from; null for trackers
+     *                             cached before they sent it.
      */
-    public function recordActivity(string $sessionId, int $timeOnPage): void
+    public function recordActivity(string $sessionId, int $timeOnPage, ?string $pageUrl = null): void
     {
         if (!$this->isEnabled()) {
             return;
@@ -670,18 +685,34 @@ class AnalyticsService
             ? "datetime('now', '-" . $timeout . " minutes')"
             : 'DATE_SUB(NOW(), INTERVAL ' . $timeout . ' MINUTE)';
         try {
-            $this->db->prepare(
-                "UPDATE analytics_sessions SET duration = {$elapsed}, last_activity = CURRENT_TIMESTAMP
-                 WHERE session_id = ? AND last_activity >= {$cutoff}"
-            )->execute([$sessionId]);
+            $active = $this->db->prepare("SELECT 1 FROM analytics_sessions WHERE session_id = ? AND last_activity >= {$cutoff}");
+            $active->execute([$sessionId]);
+            $isActive = $active->fetchColumn() !== false;
+            $active->closeCursor();
+            if (!$isActive) {
+                return;
+            }
+            $this->db->prepare("UPDATE analytics_sessions SET duration = {$elapsed}, last_activity = CURRENT_TIMESTAMP WHERE session_id = ?")
+                ->execute([$sessionId]);
 
-            $last = $this->db->prepare('SELECT MAX(id) FROM analytics_pageviews WHERE session_id = ?');
-            $last->execute([$sessionId]);
-            $pageviewId = (int) $last->fetchColumn();
-            $last->closeCursor();
+            // The beacon of a page can arrive after the next page view. Among
+            // the views of its page, prefer the newest one that is old enough
+            // for the time reported (a reload), allowing for network delays.
+            $timeOnPage = min(max(0, $timeOnPage), 86400);
+            $age = max(0, $timeOnPage - 5);
+            $viewedBefore = $this->isSqlite()
+                ? "datetime('now', '-{$age} seconds')"
+                : "DATE_SUB(NOW(), INTERVAL {$age} SECOND)";
+            $view = $this->db->prepare(
+                'SELECT id FROM analytics_pageviews WHERE session_id = ?' . ($pageUrl === null ? '' : ' AND page_url = ?')
+                . " ORDER BY CASE WHEN viewed_at <= {$viewedBefore} THEN 0 ELSE 1 END, id DESC LIMIT 1"
+            );
+            $view->execute($pageUrl === null ? [$sessionId] : [$sessionId, $pageUrl]);
+            $pageviewId = (int) $view->fetchColumn();
+            $view->closeCursor();
             if ($pageviewId > 0) {
                 $this->db->prepare('UPDATE analytics_pageviews SET time_on_page = ? WHERE id = ?')
-                    ->execute([min(max(0, $timeOnPage), 86400), $pageviewId]);
+                    ->execute([$timeOnPage, $pageviewId]);
             }
         } catch (\PDOException $e) {
             if (!$this->isMissingTableError($e)) {
@@ -1083,62 +1114,82 @@ class AnalyticsService
      * Works in short batches so a large backlog never holds a long write lock.
      *
      * @param int $timeBudget Seconds after which no further batch starts (0: until done).
+     * @param bool $complete Set to false when expired visits may be left (error, no time).
      * @return int Deleted sessions.
      */
-    public function cleanupOldData(int $timeBudget = 0): int
+    public function cleanupOldData(int $timeBudget = 0, bool &$complete = true): int
     {
         $deleted = 0;
-        $this->purgeExpired($timeBudget, $deleted);
+        $complete = $this->purgeExpired($timeBudget, $deleted);
         return $deleted;
     }
 
     /** @return bool True when nothing older than the retention period is left. */
     private function purgeExpired(int $timeBudget, int &$deleted): bool
     {
-        // Defaults used after a failed read must never decide a deletion.
-        $retentionDays = $this->settingsLoaded ? $this->getSetting('data_retention_days', 365) : 0;
-        if (!is_int($retentionDays) || $retentionDays <= 0) {
-            return true;
-        }
         $deadline = $timeBudget > 0 ? microtime(true) + $timeBudget : null;
-        $expr = $this->isSqlite()
-            ? "datetime('now', '-" . $retentionDays . " days')"
-            : 'DATE_SUB(NOW(), INTERVAL ' . $retentionDays . ' DAY)';
         try {
-            $select = $this->db->prepare('SELECT session_id FROM analytics_sessions WHERE started_at < ' . $expr . ' LIMIT ' . self::CLEANUP_BATCH);
             do {
-                $select->execute();
-                $ids = $select->fetchAll(PDO::FETCH_COLUMN) ?: [];
-                $select->closeCursor();
-                if ($ids === []) {
+                $count = $deadline === null
+                    ? $this->purgeBatch()
+                    : Database::withLockTimeout($this->db, (int) (($deadline - microtime(true)) * 1000), $this->purgeBatch(...));
+                if ($count === null) {
                     return true;
                 }
-                $in = implode(',', array_fill(0, count($ids), '?'));
-                $this->db->beginTransaction();
-                try {
-                    // Children first: not every older install has the cascades.
-                    $this->db->prepare("DELETE FROM analytics_events WHERE session_id IN ({$in})")->execute($ids);
-                    $this->db->prepare("DELETE FROM analytics_pageviews WHERE session_id IN ({$in})")->execute($ids);
-                    $stmt = $this->db->prepare("DELETE FROM analytics_sessions WHERE session_id IN ({$in})");
-                    $stmt->execute($ids);
-                    $this->db->commit();
-                } catch (\Throwable $e) {
-                    if ($this->db->inTransaction()) {
-                        $this->db->rollBack();
-                    }
-                    throw $e;
-                }
-                if ($stmt->rowCount() === 0) {
-                    return true;
-                }
-                $deleted += $stmt->rowCount();
+                $deleted += $count;
             } while ($deadline === null || microtime(true) < $deadline);
             return false;
         } catch (\PDOException $e) {
-            if (!$this->isMissingTableError($e)) {
-                Logger::warning('Analytics cleanup failed', ['error' => $e->getMessage()], 'analytics');
+            if ($this->isMissingTableError($e)) {
+                return true;
             }
-            return true;
+            Logger::warning('Analytics cleanup failed', ['error' => $e->getMessage()], 'analytics');
+            return false;
+        }
+    }
+
+    /**
+     * One batch in its own transaction. The period is read under the same lock
+     * that saving the settings needs: once "never delete" is saved, nothing
+     * more goes away.
+     *
+     * @return int|null Deleted sessions, null when there is nothing to delete.
+     */
+    private function purgeBatch(): ?int
+    {
+        $this->db->beginTransaction();
+        try {
+            $setting = $this->db->query("SELECT setting_value FROM analytics_settings WHERE setting_key = 'data_retention_days'"
+                . ($this->isSqlite() ? '' : ' FOR UPDATE'));
+            $value = $setting->fetchColumn();
+            $setting->closeCursor();
+            $days = $value === false ? 365 : self::retentionFrom($value);
+
+            $ids = [];
+            if ($days > 0) {
+                $expired = $this->isSqlite()
+                    ? "datetime('now', '-{$days} days')"
+                    : "DATE_SUB(NOW(), INTERVAL {$days} DAY)";
+                $ids = $this->db->query("SELECT session_id FROM analytics_sessions WHERE started_at < {$expired} LIMIT " . self::CLEANUP_BATCH)
+                    ->fetchAll(PDO::FETCH_COLUMN);
+            }
+            $deleted = null;
+            if ($ids !== []) {
+                $in = implode(',', array_fill(0, count($ids), '?'));
+                // Children first: not every older install has the cascades.
+                foreach (['analytics_events', 'analytics_pageviews', 'analytics_sessions'] as $table) {
+                    $stmt = $this->db->prepare("DELETE FROM {$table} WHERE session_id IN ({$in})");
+                    $stmt->execute($ids);
+                    $deleted = $stmt->rowCount();
+                }
+            }
+            $this->db->commit();
+            return $deleted;
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
         }
     }
 

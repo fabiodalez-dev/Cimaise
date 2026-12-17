@@ -449,7 +449,7 @@ class AnalyticsController extends BaseController
                 case 'heartbeat':
                 case 'page_end':
                     if (isset($data['session_id'], $data['time_on_page'])) {
-                        $this->analytics->recordActivity($data['session_id'], $data['time_on_page']);
+                        $this->analytics->recordActivity($data['session_id'], $data['time_on_page'], $data['page_url'] ?? null);
                     }
                     break;
             }
@@ -521,8 +521,13 @@ class AnalyticsController extends BaseController
                 return $response->withHeader('Location', $this->redirect('/admin/analytics/settings'))->withStatus(302);
             }
 
-            $deleted = $this->analytics->cleanupOldData();
-            $this->flash('success', trans('admin.analytics.settings.cleanup_done', ['count' => $deleted]));
+            $complete = true;
+            $deleted = $this->analytics->cleanupOldData(complete: $complete);
+            if ($complete) {
+                $this->flash('success', trans('admin.analytics.settings.cleanup_done', ['count' => $deleted]));
+            } else {
+                $this->flash('warning', trans('admin.analytics.settings.cleanup_partial', ['count' => $deleted], 'The clean-up stopped before the end. Old visits deleted: {count}'));
+            }
 
             return $response->withHeader('Location', $this->redirect('/admin/analytics/settings'))->withStatus(302);
         }

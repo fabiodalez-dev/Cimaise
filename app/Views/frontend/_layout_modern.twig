@@ -168,7 +168,7 @@
     {% if custom_css|default('') is not empty %}
     <style nonce="{{ csp_nonce() }}">
         /* ===== Custom CSS ===== */
-        {{ custom_css|raw }}
+        {{ custom_css|style_text }}
     </style>
     {% endif %}
 

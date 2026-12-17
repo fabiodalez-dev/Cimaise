@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Imaging\JpegStructure;
 use App\Support\Database;
 use App\Support\Logger;
 use App\Traits\RegistersImageVariants;
@@ -129,18 +130,20 @@ class UploadService
      *
      * Call AFTER the owning images row(s) have been deleted from the DB.
      * Returns true when the file is gone or intentionally kept (still
-     * referenced), false only on an actual failed unlink.
+     * referenced), false when it is still on disk: the unlink failed, or the
+     * file was in use and the image job queue will try again.
      */
-    public static function deleteOriginalIfUnreferenced(Database $db, string $originalPath): bool
+    public static function deleteOriginalIfUnreferenced(Database $db, string $originalPath, float $wait = 5.0): bool
     {
         $originalPath = trim($originalPath);
         if ($originalPath === '') {
             return true; // legacy blank row — nothing on disk to clean up
         }
 
-        $lock = self::lockOriginal(basename($originalPath), 5.0);
+        $lock = self::lockOriginal(basename($originalPath), $wait);
         if ($lock === null) {
-            Logger::warning('UploadService: original is in use, kept on disk', ['path' => $originalPath], 'upload');
+            Logger::warning('UploadService: original is in use, deletion postponed', ['path' => $originalPath], 'upload');
+            (new ImageJobQueue($db))->postponeOriginalCleanup($originalPath);
             return false;
         }
         try {
@@ -469,41 +472,17 @@ class UploadService
         if (is_file($dest)) {
             try {
                 $this->validateImageFile($dest);
-                $reused = true;
+                $reused = self::isIntactCopy($dest, $tmp, $hash, $mime);
             } catch (RuntimeException) {
                 // damaged copy: replace it
             }
         }
         $uploadedExif = $reused ? (new \App\Services\ExifService($this->db))->extract($tmp) : [];
 
-        // Fallback for CLI env
         if ($reused) {
             self::safeUnlink($tmp);
-        } elseif (!@move_uploaded_file($tmp, $dest) && !@rename($tmp, $dest)) {
-            // Final fallback: copy+unlink (works across filesystems)
-            if (!@copy($tmp, $dest)) {
-                throw new RuntimeException('Failed to move uploaded file');
-            }
-            if (!self::safeUnlink($tmp)) {
-                Logger::warning('UploadService: Failed to cleanup temp file after copy', [
-                    'tmp' => $tmp,
-                    'dest' => $dest,
-                ], 'upload');
-            }
-        }
-
-        // Verify file was moved successfully and re-validate
-        if (!is_file($dest)) {
-            throw new RuntimeException('File upload verification failed');
-        }
-
-        // Re-validate the moved file for additional security
-        try {
-            $this->validateImageFile($dest);
-        } catch (RuntimeException $e) {
-            // Clean up the invalid file
-            self::safeUnlink($dest);
-            throw new RuntimeException('File validation failed after upload: ' . $e->getMessage(), $e->getCode(), $e);
+        } else {
+            $this->publishOriginal($tmp, $dest);
         }
 
         // HEIC-aware: getimagesize() can't read HEIC, so use the helper that
@@ -512,10 +491,11 @@ class UploadService
         // Extract EXIF and map lookups (best effort)
         $exifSvc = new \App\Services\ExifService($this->db);
         $exif = $exifSvc->extract($dest);
-        if ($reused && !isset($exif['Make'], $exif['Model']) && empty($exif['DateTimeOriginal'])) {
-            // Rotating with GD drops the EXIF of the stored copy: read the new
-            // upload instead. The stored pixels are already upright.
-            $exif = ['Orientation' => $exif['Orientation'] ?? 1] + $uploadedExif;
+        if ($reused && (int)($uploadedExif['Orientation'] ?? 1) > 1 && !$exifSvc->hasExifBlock($dest)) {
+            // Rotating with GD dropped the EXIF of the stored copy: read the new
+            // upload instead. The stored pixels are already upright. A copy that
+            // still has a block may hold edits, removed values included.
+            $exif = ['Orientation' => 1] + $uploadedExif;
         }
         $map = $exifSvc->mapToLookups($exif);
 
@@ -579,6 +559,62 @@ class UploadService
         }
 
         return [(int)$this->db->pdo()->lastInsertId(), $width, $height];
+    }
+
+    /**
+     * Whether the stored original may stand for an upload with the same hash.
+     * Only JPEGs are edited after storing (EXIF); any other difference is damage,
+     * or a rotation that is done again on the new file.
+     */
+    private static function isIntactCopy(string $stored, string $uploaded, string $hash, string $mime): bool
+    {
+        if (sha1_file($stored) === $hash) {
+            return true;
+        }
+        // An upload that itself lacks its end cannot repair anything
+        return $mime === 'image/jpeg'
+            && (JpegStructure::isComplete($stored) || !JpegStructure::isComplete($uploaded));
+    }
+
+    /**
+     * Move the upload beside the original and rename: other photos may share
+     * this original, so it is never seen, or left, half written.
+     */
+    private function publishOriginal(string $tmp, string $dest): void
+    {
+        $staged = $dest . '.tmp-' . bin2hex(random_bytes(6));
+        $size = filesize($tmp);
+        try {
+            // Fallback for CLI env, then copy (works across filesystems)
+            if (!@move_uploaded_file($tmp, $staged) && !@rename($tmp, $staged)) {
+                if (!@copy($tmp, $staged)) {
+                    throw new RuntimeException('Failed to move uploaded file');
+                }
+                if (!self::safeUnlink($tmp)) {
+                    Logger::warning('UploadService: Failed to cleanup temp file after copy', [
+                        'tmp' => $tmp,
+                        'dest' => $dest,
+                    ], 'upload');
+                }
+            }
+            clearstatcache();
+            if (!is_file($staged) || filesize($staged) !== $size) {
+                throw new RuntimeException('File upload verification failed');
+            }
+            // Re-validate the moved file for additional security
+            try {
+                $this->validateImageFile($staged);
+            } catch (RuntimeException $e) {
+                throw new RuntimeException('File validation failed after upload: ' . $e->getMessage(), $e->getCode(), $e);
+            }
+            if (!@rename($staged, $dest)) {
+                throw new RuntimeException('Failed to store uploaded file');
+            }
+        } finally {
+            if (is_file($staged)) {
+                self::safeUnlink($staged);
+            }
+        }
     }
 
     /**

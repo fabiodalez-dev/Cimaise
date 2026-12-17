@@ -12,9 +12,9 @@ use CustomTemplatesPro\Services\PluginTranslationService;
 
 return function (Database $db): array {
     $translator = null;
-    $trans = static function (string $key, string $fallback) use (&$translator): string {
+    $trans = static function (string $key, string $fallback, array $params = []) use (&$translator): string {
         if ($translator instanceof PluginTranslationService) {
-            return $translator->get($key, [], $fallback);
+            return $translator->get($key, $params, $fallback);
         }
         return $fallback;
     };
@@ -39,9 +39,9 @@ return function (Database $db): array {
             foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $entry) {
                 $remove($path . '/' . $entry);
             }
-            rmdir($path);
+            @rmdir($path);
         } elseif (is_file($path) || is_link($path)) {
-            unlink($path);
+            @unlink($path);
         }
     };
 
@@ -53,16 +53,29 @@ return function (Database $db): array {
         // custom_templates is a table of the core schema: albums refer to it
         // and the admin reads it, so only its content goes. The templates
         // shipped with the plugin are switched off and kept for a reinstall.
+        // A template whose files cannot be deleted keeps its record: the
+        // plugin stays installed and uninstalling again completes the job.
+        $left = [];
         foreach ($db->query('SELECT * FROM custom_templates')->fetchAll(\PDO::FETCH_ASSOC) as $template) {
             if (($template['plugin_slug'] ?? null) === 'custom-templates-pro') {
                 continue;
             }
             $path = dirname((string) $template['twig_path']);
             if (preg_match('#^uploads/(galleries|albums|homepages)/[a-z0-9-]+$#D', $path) === 1) {
-                $assets->unpublish($path);
-                $remove(__DIR__ . '/' . $path);
+                $unpublished = $assets->unpublish($path);
+                if ($unpublished) {
+                    $remove(__DIR__ . '/' . $path);
+                    clearstatcache();
+                }
+                if (!$unpublished || file_exists(__DIR__ . '/' . $path)) {
+                    $left[] = (string) $template['slug'];
+                    continue;
+                }
             }
             $delete->execute([$template['id']]);
+        }
+        if ($left !== []) {
+            throw new \RuntimeException('files not deleted: ' . implode(', ', $left));
         }
         $db->execute("UPDATE custom_templates SET is_active = 0 WHERE plugin_slug = 'custom-templates-pro'");
 
@@ -83,7 +96,8 @@ return function (Database $db): array {
             'success' => false,
             'message' => $trans(
                 'ctp.uninstall.error',
-                'Errore durante la disinstallazione: ' . $e->getMessage()
+                'Errore durante la disinstallazione: ' . $e->getMessage(),
+                ['error' => $e->getMessage()]
             )
         ];
     }

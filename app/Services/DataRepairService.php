@@ -37,9 +37,10 @@ final class DataRepairService
                 return;
             }
             $count = $this->repairRichText($settings) + $this->repairCustomFields() + $this->repairEmptySlugs();
+            // Always: an earlier attempt may have changed rows and failed later.
+            (new PageCacheService($settings, $this->db))->clearAll();
             $settings->set(self::DONE_KEY, 'done');
             if ($count > 0) {
-                (new PageCacheService($settings, $this->db))->clearAll();
                 Logger::info('Repaired data saved by older versions', ['rows' => $count], 'admin');
             }
         } catch (\Throwable $e) {
@@ -68,7 +69,11 @@ final class DataRepairService
         foreach (['categories' => 'category', 'tags' => 'tag'] as $table => $prefix) {
             $rows = $this->db->pdo()->query("SELECT id FROM {$table} WHERE slug = ''");
             foreach ($rows === false ? [] : $rows->fetchAll(\PDO::FETCH_COLUMN) as $id) {
-                $count += $this->db->execute("UPDATE {$table} SET slug = ? WHERE id = ? AND slug = ''", [$prefix . '-' . (int)$id, (int)$id]);
+                $base = $slug = $prefix . '-' . (int)$id;
+                for ($suffix = 2; $this->db->query("SELECT COUNT(*) FROM {$table} WHERE slug = ?", [$slug])->fetchColumn() > 0; $suffix++) {
+                    $slug = $base . '-' . $suffix;
+                }
+                $count += $this->db->execute("UPDATE {$table} SET slug = ? WHERE id = ? AND slug = ''", [$slug, (int)$id]);
             }
         }
         return $count;

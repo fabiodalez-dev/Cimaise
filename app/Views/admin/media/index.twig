@@ -779,6 +779,7 @@
         
         const csrf = '{{ csrf }}';
         let success = 0;
+        let warning = '';
         
         for (const id of ids) { 
           const fd = new URLSearchParams(); 
@@ -790,7 +791,11 @@
               headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' }, 
               body: fd.toString() 
             });
-            if (response.ok) success++;
+            if (response.ok) {
+              success++;
+              const data = await response.json().catch(() => ({}));
+              warning = data.warning || warning;
+            }
           } catch (e) {
             console.error('Failed to attach image', id, e);
           }
@@ -801,6 +806,7 @@
             ? window.adminTf('admin.media.images_added_to_album', { count: success })
             : '{{ trans('admin.media.images_added_to_album')|e('js') }}'.replace('{count}', success);
           window.showToast(msg, 'success');
+          if (warning) window.showToast(warning, 'warning');
         }
         
         // Clear selection
@@ -943,8 +949,8 @@
         document.getElementById('exif-focal-length').value = data.focal_length || '';
         document.getElementById('exif-exposure-bias').value = data.exposure_bias || '';
         document.getElementById('exif-date-original').value = data.date_original || '';
-        document.getElementById('exif-gps-lat').value = data.gps_lat || '';
-        document.getElementById('exif-gps-lng').value = data.gps_lng || '';
+        document.getElementById('exif-gps-lat').value = data.gps_lat ?? '';
+        document.getElementById('exif-gps-lng').value = data.gps_lng ?? '';
         document.getElementById('exif-artist').value = data.artist || '';
         document.getElementById('exif-copyright').value = data.copyright || '';
 

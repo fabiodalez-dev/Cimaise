@@ -106,6 +106,19 @@ class ExifService
     }
 
     /**
+     * Whether a JPEG has an EXIF block, even one without any value left in it.
+     * Assumed when the file cannot be parsed.
+     */
+    public function hasExifBlock(string $path): bool
+    {
+        try {
+            return (new PelJpeg($path))->getExif() !== null;
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
+    /**
      * Extract EXIF using PEL library (pure PHP, no external dependencies).
      */
     private function extractWithPel(string $path): array
@@ -465,7 +478,8 @@ class ExifService
         }
         $value = trim((string)$value, " \t\r\n\0");
         if (preg_match('/^-?\d{5,11}$/D', $value)) {
-            return gmdate('Y:m:d H:i:s', (int)$value);
+            // Checked below like any other date: years outside 1-9999 are refused
+            $value = gmdate('Y:m:d H:i:s', (int)$value);
         }
         if (!preg_match('/^(\d{4})[:\/.-](\d{1,2})[:\/.-](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/D', $value, $m)) {
             return null;
@@ -585,7 +599,8 @@ class ExifService
         }
 
         $imagick->setImageOrientation(\Imagick::ORIENTATION_TOPLEFT);
-        return $imagick->writeImage($path);
+        $this->replaceFile($path, $imagick->getImageBlob());
+        return true;
     }
 
     private function normalizeWithGD(string $path, int $orientation): bool
@@ -639,18 +654,18 @@ class ExifService
 
     private function saveRotatedJpeg(\GdImage $image, string $path): bool
     {
-        $temporary = $path . '.tmp-' . bin2hex(random_bytes(6));
+        // Through memory: GD does not report a write cut short by a full disk
+        ob_start();
         try {
-            if (!imagejpeg($image, $temporary, 92)) {
-                return false;
-            }
-            Imaging\ColorProfile::copyJpegProfile($path, $temporary);
-            return rename($temporary, $path);
+            $encoded = imagejpeg($image, null, 92);
         } finally {
-            if (is_file($temporary)) {
-                UploadService::safeUnlink($temporary);
-            }
+            $jpeg = (string)ob_get_clean();
         }
+        if (!$encoded || $jpeg === '') {
+            return false;
+        }
+        $this->replaceFile($path, Imaging\ColorProfile::withJpegProfile($path, $jpeg));
+        return true;
     }
 
     /**
@@ -1209,7 +1224,7 @@ class ExifService
             $bytes = $jpeg->getBytes();
             if ($hasGpsFields) {
                 // XMP keeps its own copy, stale after any change of position
-                $bytes = self::blankXmpGps($bytes);
+                $bytes = Imaging\XmpLocation::remove($bytes);
             }
             $this->replaceFile($path, $bytes);
 
@@ -1242,32 +1257,6 @@ class ExifService
     }
 
     /**
-     * Blank the GPS properties of XMP packets. Same length, so no segment
-     * size or offset changes.
-     */
-    private static function blankXmpGps(string $bytes): string
-    {
-        $offset = 0;
-        while (($start = strpos($bytes, '<x:xmpmeta', $offset)) !== false) {
-            $end = strpos($bytes, '</x:xmpmeta>', $start);
-            if ($end === false) {
-                break;
-            }
-            $packet = substr($bytes, $start, $end - $start);
-            $clean = preg_replace_callback(
-                '~\sexif:GPS\w+\s*=\s*(?:"[^"]*"|\'[^\']*\')|<(exif:GPS\w+)\b[^>]*(?:/>|>.*?</\1\s*>)~s',
-                static fn (array $m): string => str_repeat(' ', strlen($m[0])),
-                $packet
-            );
-            if (is_string($clean) && strlen($clean) === strlen($packet)) {
-                $bytes = substr_replace($bytes, $clean, $start, strlen($packet));
-            }
-            $offset = $end;
-        }
-        return $bytes;
-    }
-
-    /**
      * Originals exist once: write beside the file and rename, so a full disk or
      * a crash cannot leave a truncated photo.
      */
@@ -1275,7 +1264,9 @@ class ExifService
     {
         $temporary = $path . '.tmp-' . bin2hex(random_bytes(6));
         try {
-            if (@file_put_contents($temporary, $bytes) !== strlen($bytes) || @getimagesize($temporary) === false) {
+            if ($bytes === '' || @file_put_contents($temporary, $bytes) !== strlen($bytes)
+                // PHP cannot read HEIC: expect only what it could read before
+                || (@getimagesize($temporary) === false && @getimagesize($path) !== false)) {
                 throw new \RuntimeException('Could not write the updated image');
             }
             $mode = @fileperms($path);
@@ -1713,6 +1704,38 @@ class ExifService
     }
 
     /**
+     * Save edited fields in their columns and in the raw EXIF JSON. One
+     * transaction: otherwise two editors saving the same photo could each
+     * write back the JSON value the other has just changed.
+     *
+     * @param array<string, float|int|string|null> $exifData Column => value; columns come from the caller, never from the request.
+     */
+    public function saveEditedExif(int $imageId, array $exifData): void
+    {
+        if ($exifData === []) {
+            return;
+        }
+        $pdo = $this->db->pdo();
+        $ownTransaction = !$pdo->inTransaction();
+        if ($ownTransaction) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $set = implode(', ', array_map(static fn (string $column): string => $column . ' = ?', array_keys($exifData)));
+            $pdo->prepare('UPDATE images SET ' . $set . ' WHERE id = ?')->execute([...array_values($exifData), $imageId]);
+            $this->syncRawExif($imageId, $exifData);
+            if ($ownTransaction) {
+                $pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($ownTransaction && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * Keep the raw EXIF JSON in step with the edited fields, so that a value
      * removed in the editor does not come back from it.
      *
@@ -1720,7 +1743,8 @@ class ExifService
      */
     public function syncRawExif(int $imageId, array $exifData): void
     {
-        $stmt = $this->db->pdo()->prepare('SELECT exif FROM images WHERE id = ?');
+        // SQLite transactions already hold the write lock
+        $stmt = $this->db->pdo()->prepare('SELECT exif FROM images WHERE id = ?' . ($this->db->isMySQL() ? ' FOR UPDATE' : ''));
         $stmt->execute([$imageId]);
         $raw = json_decode((string)$stmt->fetchColumn(), true);
         $stmt->closeCursor();

@@ -469,20 +469,22 @@ class CacheMiddleware implements MiddlewareInterface
         // query string selects something else (home ?template= preview,
         // filtered galleries listing, album ?template= variant) that is not
         // rendered from these entries, so those requests hash the body.
+        // Paths are compared exactly: the router does not serve /galleries/,
+        // and a validator would answer 304 where it answers 404.
         $cacheType = null;
         if ($path === '/' || $path === '') {
             if ($query !== []) {
                 return null;
             }
             $cacheType = 'home';
-        } elseif (in_array(rtrim($path, '/'), ['/galleries', '/' . PagePermalinks::slug($this->settings, 'galleries')], true)) {
+        } elseif (in_array($path, ['/galleries', '/' . PagePermalinks::slug($this->settings, 'galleries')], true)) {
             if ($query !== []) {
                 return null;
             }
             $cacheType = PageCacheService::galleriesPageKey(
                 (string) ($this->settings->get('galleries.template', 'classic') ?? 'classic')
             );
-        } elseif (preg_match('#^/album/([^/]+)/?$#', $path, $matches)) {
+        } elseif (preg_match('#^/album/([^/]+)$#D', $path, $matches)) {
             // The ETag must come from the entry the page is rendered from
             // (PageCacheService::albumPageKey). A ?template=N request renders a
             // different variant, so it falls back to hashing the body.

@@ -10,7 +10,8 @@ use App\Support\Database;
  * Time zone convention: every timestamp is written and compared on the
  * database clock (CURRENT_TIMESTAMP: UTC on SQLite, the session time zone on
  * MySQL). Calendar days belong to the site time zone (APP_TIMEZONE) and are
- * converted with dbTime()/siteTimeShift(), never compared directly.
+ * converted with dbTime()/localTimeExpression(), never compared directly. Both
+ * use the offsets valid at the converted moment, not today's.
  */
 class AnalyticsPro
 {
@@ -30,7 +31,6 @@ class AnalyticsPro
     private Database $db;
     private SettingsService $settings;
     private ?string $ipSalt = null;
-    private ?int $dbClockShift = null;
     /** @var array<string, mixed>|null */
     private ?array $analyticsSettings = null;
     /** @var array<string, true> Databases whose tables are known to exist. */
@@ -282,8 +282,10 @@ class AnalyticsPro
             return true;
         } catch (\PDOException $e) {
             // The marker can outlive the tables (database restored or tables
-            // dropped by hand): create them and store the event again.
-            if ($this->isMissingTable($e) && $this->createTables()) {
+            // dropped by hand): create them and store the event again. Not
+            // inside a MySQL transaction, which CREATE TABLE would commit.
+            $canCreate = $this->db->isSqlite() || !$this->db->pdo()->inTransaction();
+            if ($this->isMissingTable($e) && $canCreate && $this->createTables()) {
                 try {
                     $this->storeEvent($eventName, $data);
                     return true;
@@ -310,11 +312,9 @@ class AnalyticsPro
      */
     private function storeEvent(string $eventName, array $data): void
     {
-        $pdo = $this->db->pdo();
-        $userAgent = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
-        $ownTransaction = !$pdo->inTransaction() && $pdo->beginTransaction();
-
-        try {
+        $sessionId = $this->atomically(function () use ($eventName, $data): string {
+            $pdo = $this->db->pdo();
+            $userAgent = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
             $sessionId = $this->touchSession($eventName === 'page_view');
 
             $pdo->prepare("
@@ -332,7 +332,7 @@ class AnalyticsPro
                 $sessionId,
                 $this->hashIp($_SERVER['REMOTE_ADDR'] ?? null),
                 $this->storedUserAgent(),
-                $this->storedReferrer((string) ($_SERVER['HTTP_REFERER'] ?? '')),
+                $this->storedReferrer((string) ($data['referrer'] ?? $_SERVER['HTTP_REFERER'] ?? '')),
                 $data['device_type'] ?? $this->detectDeviceType($userAgent),
                 $data['browser'] ?? $this->detectBrowser($userAgent),
                 $this->fit($data['country'] ?? $_SERVER['HTTP_CF_IPCOUNTRY'] ?? null, 80),
@@ -342,18 +342,39 @@ class AnalyticsPro
             if (!empty($data['dimensions'])) {
                 $this->trackDimensions((int) $pdo->lastInsertId(), $data['dimensions']);
             }
-            if ($ownTransaction) {
-                $pdo->commit();
-            }
-        } catch (\Throwable $e) {
-            if ($ownTransaction && $pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $e;
-        }
+            return $sessionId;
+        });
 
         // Only now: the row is certain to exist.
         $_SESSION['analytics_session_id'] = $sessionId;
+    }
+
+    /**
+     * Run $work in a transaction, or in a savepoint of the caller's one: a
+     * failure undoes only what $work wrote.
+     */
+    private function atomically(callable $work): mixed
+    {
+        $pdo = $this->db->pdo();
+        $nested = $pdo->inTransaction();
+        $nested ? $pdo->exec('SAVEPOINT analytics_pro') : $pdo->beginTransaction();
+        try {
+            $result = $work();
+            $nested ? $pdo->exec('RELEASE SAVEPOINT analytics_pro') : $pdo->commit();
+            return $result;
+        } catch (\Throwable $e) {
+            try {
+                if ($nested) {
+                    $pdo->exec('ROLLBACK TO SAVEPOINT analytics_pro');
+                    $pdo->exec('RELEASE SAVEPOINT analytics_pro');
+                } elseif ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+            } catch (\Throwable) {
+                // The database already ended the transaction; $e says why.
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -430,6 +451,16 @@ class AnalyticsPro
             : null;
     }
 
+    /**
+     * "Enable analytics" of Admin > Analytics > Settings. The tracking endpoint
+     * checks it for page views, albums and lightbox; events of visitors fired
+     * by the server have to ask.
+     */
+    public function tracksVisitors(): bool
+    {
+        return SettingsService::boolean($this->analyticsSetting('analytics_enabled'), true);
+    }
+
     private function anonymises(): bool
     {
         return SettingsService::boolean($this->analyticsSetting('ip_anonymization'), true);
@@ -503,27 +534,41 @@ class AnalyticsPro
         return $salt;
     }
 
-    /** Seconds between the database clock and UTC. */
-    private function dbClockShift(): int
-    {
-        if ($this->dbClockShift === null) {
-            $now = (string) $this->db->pdo()->query('SELECT CURRENT_TIMESTAMP')->fetchColumn();
-            // Offsets are multiples of 15 minutes; rounding drops the latency.
-            $this->dbClockShift = (int) (round(((int) strtotime($now . ' UTC') - time()) / 900) * 900);
-        }
-        return $this->dbClockShift;
-    }
-
     /** A moment written the way the database stores it. */
     private function dbTime(int $timestamp): string
     {
-        return gmdate('Y-m-d H:i:s', $timestamp + $this->dbClockShift());
+        if ($this->db->isSqlite()) {
+            return gmdate('Y-m-d H:i:s', $timestamp);
+        }
+        // Range of FROM_UNIXTIME() on MySQL 5.7; outside it the result is NULL.
+        $timestamp = max(0, min($timestamp, 2147483647));
+        return (string) $this->db->pdo()->query("SELECT FROM_UNIXTIME({$timestamp})")->fetchColumn();
     }
 
-    /** Seconds to add to a stored timestamp to read it in the site time zone. */
-    private function siteTimeShift(): int
+    /**
+     * SQL for a stored timestamp read in the site time zone, each row with the
+     * offset in force at that moment.
+     *
+     * @param int $since Oldest moment the rows can have.
+     */
+    private function localTimeExpression(string $column, int $since): string
     {
-        return (int) date('Z') - $this->dbClockShift();
+        $epoch = $this->db->isSqlite()
+            ? "CAST(strftime('%s', {$column}) AS INTEGER)"
+            : "UNIX_TIMESTAMP({$column})";
+        $periods = (new \DateTimeZone(date_default_timezone_get()))->getTransitions($since, time())
+            ?: [['ts' => $since, 'offset' => (int) date('Z')]];
+        $offset = (string) (int) array_shift($periods)['offset'];
+        $cases = '';
+        foreach (array_reverse($periods) as $period) {
+            $cases .= sprintf(' WHEN %s >= %d THEN %d', $epoch, $period['ts'], $period['offset']);
+        }
+        if ($cases !== '') {
+            $offset = "CASE{$cases} ELSE {$offset} END";
+        }
+        return $this->db->isSqlite()
+            ? "datetime({$epoch} + {$offset}, 'unixepoch')"
+            : "DATE_ADD('1970-01-01 00:00:00', INTERVAL {$epoch} + {$offset} SECOND)";
     }
 
     /**
@@ -637,10 +682,12 @@ class AnalyticsPro
         };
 
         try {
-            $shift = $this->siteTimeShift();
-            $localTimeExpr = $this->db->isSqlite()
-                ? "datetime(created_at, '" . sprintf('%+d', $shift) . " seconds')"
-                : "DATE_ADD(created_at, INTERVAL {$shift} SECOND)";
+            $localTimeExpr = $this->localTimeExpression('created_at', time() - 86400 * (1 + match ($period) {
+                'hour' => 1,
+                'week' => 7 * $limit,
+                'month' => 31 * $limit,
+                default => $limit,
+            }));
             $stmt = $this->db->pdo()->prepare("
                 SELECT
                     {$dateFormatExpr} as period,
@@ -779,33 +826,33 @@ class AnalyticsPro
         $query = "SELECT * FROM analytics_pro_events WHERE 1=1";
         $params = [];
 
-        foreach (['date_from' => '>=', 'date_to' => '<='] as $filter => $operator) {
-            if (empty($filters[$filter])) {
-                continue;
-            }
-            $value = (string) $filters[$filter];
-            $dayEnd = $filter === 'date_to' && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value) === 1 ? ' 23:59:59' : '';
-            $timestamp = strtotime($value . $dayEnd);
-            if ($timestamp === false) {
-                return '';
-            }
-            $query .= " AND created_at {$operator} ?";
-            $params[] = $this->dbTime($timestamp);
-        }
-
-        if (!empty($filters['event_name'])) {
-            $query .= " AND event_name = ?";
-            $params[] = $filters['event_name'];
-        }
-
-        if (!empty($filters['category'])) {
-            $query .= " AND category = ?";
-            $params[] = $filters['category'];
-        }
-
-        $query .= " ORDER BY created_at DESC LIMIT 10000";
-
         try {
+            foreach (['date_from' => '>=', 'date_to' => '<='] as $filter => $operator) {
+                if (empty($filters[$filter])) {
+                    continue;
+                }
+                $value = (string) $filters[$filter];
+                $dayEnd = $filter === 'date_to' && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value) === 1 ? ' 23:59:59' : '';
+                $timestamp = strtotime($value . $dayEnd);
+                if ($timestamp === false) {
+                    return '';
+                }
+                $query .= " AND created_at {$operator} ?";
+                $params[] = $this->dbTime($timestamp);
+            }
+
+            if (!empty($filters['event_name'])) {
+                $query .= " AND event_name = ?";
+                $params[] = $filters['event_name'];
+            }
+
+            if (!empty($filters['category'])) {
+                $query .= " AND category = ?";
+                $params[] = $filters['category'];
+            }
+
+            $query .= " ORDER BY created_at DESC LIMIT 10000";
+
             $stmt = $this->db->pdo()->prepare($query);
             $stmt->execute($params);
 
@@ -908,8 +955,24 @@ class AnalyticsPro
      */
     public function retentionDays(): int
     {
-        $value = $this->analyticsSetting('data_retention_days');
-        return $value !== null && ctype_digit($value) ? (int) $value : 0;
+        try {
+            return $this->storedRetention();
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    /**
+     * Never from the settings cached for tracking. Inside a transaction it also
+     * makes a change of the setting wait until the end of that transaction.
+     */
+    private function storedRetention(): int
+    {
+        $stmt = $this->db->pdo()->query("SELECT setting_value FROM analytics_settings WHERE setting_key = 'data_retention_days'"
+            . ($this->db->isSqlite() ? '' : ' FOR UPDATE'));
+        $value = trim((string) $stmt->fetchColumn(), " \t\n\r\"");
+        $stmt->closeCursor();
+        return ctype_digit($value) ? (int) $value : 0;
     }
 
     /**
@@ -940,7 +1003,7 @@ class AnalyticsPro
                 return;
             }
             $deleted = 0;
-            $done = $this->purge($this->retentionDays(), $timeBudget, $deleted);
+            $done = $this->purge(null, $timeBudget, $deleted);
             ftruncate($handle, 0);
             rewind($handle);
             fwrite($handle, (string) (time() + ($done ? self::CLEANUP_INTERVAL : self::CLEANUP_RESUME)));
@@ -952,52 +1015,60 @@ class AnalyticsPro
     /**
      * Short batches, so that a large backlog never holds a long write lock.
      *
-     * @return bool False when the time budget ran out before the end.
+     * @param int|null $days Null: the retention setting, read again for each batch.
+     * @return bool False when expired rows may be left (error, no time).
      */
-    private function purge(int $days, int $timeBudget, int &$deleted): bool
+    private function purge(?int $days, int $timeBudget, int &$deleted): bool
     {
-        if ($days <= 0) {
-            return true;
-        }
         $deadline = $timeBudget > 0 ? microtime(true) + $timeBudget : null;
+        $pdo = $this->db->pdo();
 
         try {
-            $threshold = $this->db->dateSubExpression('days', $days);
-            $steps = [
-                // Dimensions first: not every older install has the cascade.
-                ["SELECT id FROM analytics_pro_events WHERE created_at < {$threshold}", [
-                    'DELETE FROM analytics_pro_dimensions WHERE event_id IN (%s)',
-                    'DELETE FROM analytics_pro_events WHERE id IN (%s)',
-                ]],
-                // By last activity: a visit still going on keeps its row.
-                ["SELECT id FROM analytics_pro_sessions WHERE last_activity < {$threshold}", [
-                    'DELETE FROM analytics_pro_sessions WHERE id IN (%s)',
-                ]],
-            ];
-            foreach ($steps as [$select, $deletes]) {
-                while (true) {
+            // Sessions by last activity: a visit still going on keeps its row.
+            foreach (['analytics_pro_events' => 'created_at', 'analytics_pro_sessions' => 'last_activity'] as $table => $column) {
+                $batch = fn (): ?int => $this->atomically(fn (): ?int => $this->purgeBatch($table, $column, $days));
+                do {
                     if ($deadline !== null && microtime(true) >= $deadline) {
                         return false;
                     }
-                    $ids = $this->db->pdo()->query($select . ' LIMIT ' . self::CLEANUP_BATCH)->fetchAll(\PDO::FETCH_COLUMN);
-                    if ($ids === []) {
-                        break;
-                    }
-                    $in = implode(',', array_map(intval(...), $ids));
-                    $count = 0;
-                    foreach ($deletes as $delete) {
-                        $count = (int) $this->db->pdo()->exec(sprintf($delete, $in));
-                    }
-                    if ($count === 0) {
-                        break;
-                    }
-                    $deleted += $count;
-                }
+                    $count = $deadline === null
+                        ? $batch()
+                        : Database::withLockTimeout($pdo, (int) (($deadline - microtime(true)) * 1000), $batch);
+                    $deleted += (int) $count;
+                    // Rows in use again leave a batch empty: go on, except in a
+                    // caller's transaction, which would keep selecting them.
+                } while ($count !== null && ($count > 0 || !$pdo->inTransaction()));
             }
+            return true;
         } catch (\Throwable $e) {
+            if ($e instanceof \PDOException && $this->isMissingTable($e)) {
+                return true;
+            }
             error_log("Analytics Pro: Error cleaning up data: " . $e->getMessage());
+            return false;
         }
-        return true;
+    }
+
+    /** @return int|null Deleted rows, null when there is nothing to delete. */
+    private function purgeBatch(string $table, string $column, ?int $days): ?int
+    {
+        $days ??= $this->storedRetention();
+        if ($days <= 0) {
+            return null;
+        }
+        $pdo = $this->db->pdo();
+        $expired = "{$column} < " . $this->db->dateSubExpression('days', $days);
+        $ids = $pdo->query("SELECT id FROM {$table} WHERE {$expired} LIMIT " . self::CLEANUP_BATCH)->fetchAll(\PDO::FETCH_COLUMN);
+        if ($ids === []) {
+            return null;
+        }
+        $in = implode(',', array_map(intval(...), $ids));
+        if ($table === 'analytics_pro_events') {
+            // Not every older install has the cascade.
+            $pdo->exec("DELETE FROM analytics_pro_dimensions WHERE event_id IN ({$in})");
+        }
+        // The condition again: on MySQL a visit can resume after the SELECT.
+        return (int) $pdo->exec("DELETE FROM {$table} WHERE id IN ({$in}) AND {$expired}");
     }
 
     /**

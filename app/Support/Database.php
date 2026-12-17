@@ -227,6 +227,29 @@ class Database
     }
 
     /**
+     * Run $work with a shorter wait for locks held by other connections, then
+     * restore the previous one. For optional work that can be tried again later.
+     * MySQL waits whole seconds, at least one.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function withLockTimeout(PDO $pdo, int $milliseconds, callable $work): mixed
+    {
+        [$read, $write, $value] = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? ['PRAGMA busy_timeout', 'PRAGMA busy_timeout = ', max(0, $milliseconds)]
+            : ['SELECT @@SESSION.innodb_lock_wait_timeout', 'SET SESSION innodb_lock_wait_timeout = ', max(1, (int) ceil($milliseconds / 1000))];
+        $previous = (int) $pdo->query($read)->fetchColumn();
+        $pdo->exec($write . min($value, $previous));
+        try {
+            return $work();
+        } finally {
+            $pdo->exec($write . $previous);
+        }
+    }
+
+    /**
      * Execute a query with optional SQL debug logging
      */
     public function query(string $sql, array $params = []): \PDOStatement

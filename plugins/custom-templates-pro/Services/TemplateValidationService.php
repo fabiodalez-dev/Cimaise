@@ -23,25 +23,12 @@ class TemplateValidationService
     private const ALLOWED_EXTENSIONS = ['twig', 'json', 'css', 'js', 'md', 'jpg', 'jpeg', 'png', 'svg'];
     private const REQUIRED_FILES = ['metadata.json'];
 
+    // For JavaScript, the only content scanned. PHP function names are not
+    // listed: without an opening tag PHP cannot run, while exec() or assert()
+    // are ordinary JavaScript methods (RegExp.prototype.exec).
     private const MALWARE_PATTERNS = [
         '/eval\s*\(/i',
-        '/base64_decode/i',
-        '/system\s*\(/i',
-        '/exec\s*\(/i',
-        '/passthru\s*\(/i',
-        '/shell_exec/i',
-        '/proc_open/i',
-        '/popen\s*\(/i',
-        '/<\?php/i',
-        '/\$_GET/i',
-        '/\$_POST/i',
-        '/\$_REQUEST/i',
-        '/file_get_contents\s*\(/i',
-        '/file_put_contents\s*\(/i',
-        '/fopen\s*\(/i',
-        '/preg_replace\s*\(.*\/e/i',
-        '/\bassert\s*\(/i',
-        '/curl_exec/i',
+        '/<\?(?:php|=|\s)/i', // PHP opening tags
         '/\.\.\//', // Path traversal
     ];
 

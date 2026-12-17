@@ -623,6 +623,27 @@ class PluginManager
     }
 
     /**
+     * Put an uploaded package in place: a new plugin, or a newer version of the
+     * one on disk. 'from' is null for a new plugin, which the loader registers
+     * on the next request.
+     *
+     * The caller has already verified the signature of the package.
+     *
+     * @return array<string, mixed>
+     */
+    public function deployPackage(string $slug, string $packageDir, string $pluginsDir): array
+    {
+        return $this->withPluginLock($slug, $pluginsDir, function () use ($slug, $packageDir, $pluginsDir): array {
+            if (is_dir($pluginsDir . '/' . $slug)) {
+                return $this->replaceFiles($slug, $packageDir, $pluginsDir);
+            }
+            PluginPackage::deploy($packageDir, $pluginsDir, $slug);
+            $to = $this->parsePluginMetadata($packageDir . '/plugin.php')['version'] ?? '0';
+            return ['success' => true, 'from' => null, 'to' => $to, 'message' => 'Plugin files installed'];
+        });
+    }
+
+    /**
      * Replace the files of a plugin already on disk with a newer package. Data,
      * settings and the active/inactive state are kept.
      *
@@ -632,30 +653,60 @@ class PluginManager
      */
     public function updatePlugin(string $slug, string $packageDir, string $pluginsDir): array
     {
+        return $this->withPluginLock($slug, $pluginsDir, fn (): array => $this->replaceFiles($slug, $packageDir, $pluginsDir));
+    }
+
+    /**
+     * @param callable(): array<string, mixed> $operation
+     * @return array<string, mixed>
+     */
+    private function withPluginLock(string $slug, string $pluginsDir, callable $operation): array
+    {
         if (!preg_match('/^[a-z0-9][a-z0-9_-]*$/iD', $slug)) {
             return ['success' => false, 'message' => 'Invalid plugin slug'];
         }
+        $lock = null;
+        try {
+            $lock = PluginPackage::lock($pluginsDir, $slug);
+            return $operation();
+        } catch (\Throwable $e) {
+            Logger::error('PluginManager: Error changing plugin files', ['slug' => $slug, 'error' => $e->getMessage()], 'plugin');
+            return ['success' => false, 'message' => 'Error during update: ' . $e->getMessage()];
+        } finally {
+            if ($lock !== null) {
+                fclose($lock);
+            }
+        }
+    }
+
+    /**
+     * The version is compared under the lock, or a slower upload of an older
+     * package could replace a newer one that was installed meanwhile.
+     *
+     * @return array<string, mixed>
+     */
+    private function replaceFiles(string $slug, string $packageDir, string $pluginsDir): array
+    {
         $from = $this->parsePluginMetadata($pluginsDir . '/' . $slug . '/plugin.php')['version'] ?? '0';
         $to = $this->parsePluginMetadata($packageDir . '/plugin.php')['version'] ?? '0';
         if (version_compare($to, $from, '<=')) {
             return ['success' => false, 'reason' => 'not_newer', 'from' => $from, 'to' => $to, 'message' => 'Not a newer version'];
         }
 
-        try {
-            PluginPackage::deploy($packageDir, $pluginsDir, $slug);
+        PluginPackage::deploy($packageDir, $pluginsDir, $slug, function () use ($slug, $packageDir, $to): void {
             if ($this->db) {
-                $metadata = $this->parsePluginMetadata($pluginsDir . '/' . $slug . '/plugin.php');
+                $metadata = $this->parsePluginMetadata($packageDir . '/plugin.php');
                 $this->db->execute(
                     'UPDATE plugin_status SET name = ?, version = ?, description = ?, author = ?, updated_at = CURRENT_TIMESTAMP WHERE slug = ?',
                     [$metadata['name'] ?? $slug, $to, $metadata['description'] ?? '', $metadata['author'] ?? '', $slug]
                 );
-                $this->invalidateStatusCache();
             }
-            return ['success' => true, 'from' => $from, 'to' => $to, 'message' => 'Plugin updated successfully'];
-        } catch (\Throwable $e) {
-            Logger::error('PluginManager: Error updating plugin', ['slug' => $slug, 'error' => $e->getMessage()], 'plugin');
-            return ['success' => false, 'message' => 'Error during update: ' . $e->getMessage()];
-        }
+        });
+        $this->invalidateStatusCache();
+        TwigCache::clear(dirname($pluginsDir));
+        $this->clearPageCache();
+
+        return ['success' => true, 'from' => $from, 'to' => $to, 'message' => 'Plugin updated successfully'];
     }
 
     /**
@@ -673,8 +724,11 @@ class PluginManager
             return ['success' => false, 'message' => 'Invalid plugin slug'];
         }
 
+        $lock = null;
         try {
             $pluginPath = $pluginsDir . '/' . $slug;
+            // The hook deletes uploaded files, which an update copies.
+            $lock = PluginPackage::lock($pluginsDir, $slug);
 
             // Execute uninstall hook if present. Like install.php it is either
             // a plain script or returns a callable taking the database.
@@ -707,6 +761,10 @@ class PluginManager
         } catch (\Throwable $e) {
             Logger::error('PluginManager: Error uninstalling plugin', ['slug' => $slug, 'error' => $e->getMessage()], 'plugin');
             return ['success' => false, 'message' => 'Error during uninstallation: ' . $e->getMessage()];
+        } finally {
+            if ($lock !== null) {
+                fclose($lock);
+            }
         }
     }
 

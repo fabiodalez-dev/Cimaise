@@ -342,6 +342,11 @@ class MediaController extends BaseController
             return $this->jsonResponse($response, ['ok' => false, 'error' => 'Image not found'], 404);
         }
 
+        $exifFields = empty($d['write_exif_to_file']) ? null : $this->buildExifDataArray($d);
+        if ($exifFields !== null && ($exifFields = $this->completeGpsPair($id, $exifFields)) === null) {
+            return $this->jsonResponse($response, ['ok' => false, 'error' => trans('admin.exif.gps_incomplete')], 422);
+        }
+
         $fields = [
             'alt_text' => $d['alt_text'] ?? null,
             'caption' => $d['caption'] ?? null,
@@ -376,8 +381,8 @@ class MediaController extends BaseController
         $this->invalidateAlbumCaches($albumId);
 
         // Handle EXIF write to files if requested
-        if (!empty($d['write_exif_to_file'])) {
-            return $this->exifSavedResponse($response, $this->writeExifToFiles($id, $this->buildExifDataArray($d)));
+        if ($exifFields !== null) {
+            return $this->exifSavedResponse($response, $this->writeExifToFiles($id, $exifFields));
         }
 
         $response->getBody()->write(json_encode(['ok' => true]));
@@ -428,7 +433,6 @@ class MediaController extends BaseController
         }
 
         $d = (array)$request->getParsedBody();
-        $pdo = $this->db->pdo();
 
         $albumId = $this->getAlbumIdForImage($id);
         if ($albumId <= 0) {
@@ -440,24 +444,15 @@ class MediaController extends BaseController
             return $this->jsonResponse($response, ['ok' => false, 'error' => trans('admin.exif.date_invalid')], 422);
         }
 
-        $exifFields = $this->buildExifDataArray($d);
+        $exifFields = $this->completeGpsPair($id, $this->buildExifDataArray($d));
+        if ($exifFields === null) {
+            return $this->jsonResponse($response, ['ok' => false, 'error' => trans('admin.exif.gps_incomplete')], 422);
+        }
         if ($exifFields === []) {
             return $this->exifSavedResponse($response, null);
         }
 
-        // Build SET clause
-        $setParts = [];
-        $params = [':id' => $id];
-        foreach ($exifFields as $field => $value) {
-            $setParts[] = "$field = :$field";
-            $params[":$field"] = $value;
-        }
-
-        $sql = 'UPDATE images SET ' . implode(', ', $setParts) . ' WHERE id = :id';
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
-
-        $this->exifService->syncRawExif($id, $exifFields);
+        $this->exifService->saveEditedExif($id, $exifFields);
 
         // Invalidate page caches — EXIF metadata changed
         // ($albumId is guaranteed > 0 by the early return above.)
@@ -467,6 +462,34 @@ class MediaController extends BaseController
             $response,
             empty($d['write_exif_to_file']) ? null : $this->writeExifToFiles($id, $exifFields)
         );
+    }
+
+    /**
+     * A position is two numbers: the columns, the raw EXIF and the files must
+     * all receive both or neither. A coordinate missing from the request is
+     * the stored one; emptying one of a stored position removes the position.
+     *
+     * @param array<string, float|int|string|null> $fields
+     * @return array<string, float|int|string|null>|null Null when only half of a new position was given.
+     */
+    private function completeGpsPair(int $id, array $fields): ?array
+    {
+        if (!array_key_exists('gps_lat', $fields) && !array_key_exists('gps_lng', $fields)) {
+            return $fields;
+        }
+        // What the editor shows, including positions only the raw EXIF has
+        $stored = $this->exifService->getExifForEditor($id);
+        $storedLat = is_numeric($stored['gps_lat'] ?? null) ? (float) $stored['gps_lat'] : null;
+        $storedLng = is_numeric($stored['gps_lng'] ?? null) ? (float) $stored['gps_lng'] : null;
+        $lat = array_key_exists('gps_lat', $fields) ? $fields['gps_lat'] : $storedLat;
+        $lng = array_key_exists('gps_lng', $fields) ? $fields['gps_lng'] : $storedLng;
+        if ($lat === null || $lng === null) {
+            if ($lat !== $lng && $storedLat === null && $storedLng === null) {
+                return null;
+            }
+            $lat = $lng = null;
+        }
+        return ['gps_lat' => $lat, 'gps_lng' => $lng] + $fields;
     }
 
     /**

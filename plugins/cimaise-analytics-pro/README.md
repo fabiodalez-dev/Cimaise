@@ -366,6 +366,8 @@ Il plugin traccia:
 - ✅ Hash dell'indirizzo IP, mai l'indirizzo
 - ✅ User agent e referrer completo, solo se l'anonimizzazione IP è spenta in Admin > Analytics; altrimenti browser, tipo di dispositivo e dominio di provenienza
 
+Con le statistiche disattivate in Admin > Analytics > Impostazioni non viene registrato alcun evento dei visitatori: pagine, album, lightbox, download, ricerche. Restano gli eventi di amministrazione (accessi, modifiche ai contenuti).
+
 **Note GDPR**:
 - Assicurati di avere il consenso degli utenti per il tracking
 - Implementa cookie banner se necessario
