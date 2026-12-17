@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 8.7.0 (2026-07-01)
+ * TinyMCE version 8.12.0 (2026-12-16)
  */
 
 (function () {
@@ -123,12 +123,15 @@
             editor.dom.setStyles(editor.getBody(), { 'min-height': 'inherit' });
         }
         // Resize content element
-        if (resizeHeight !== old.totalHeight && (contentHeight - resizeBottomMargin !== old.contentHeight || !old.set)) {
+        // Note: old.contentHeight includes the bottom margin, so with a margin > 0 the content clause is always true.
+        // The uiHeight clause is needed for UI-only changes (e.g. the sliding toolbar drawer) when the margin is 0.
+        if (resizeHeight !== old.totalHeight && (contentHeight - resizeBottomMargin !== old.contentHeight || chromeHeight !== old.uiHeight || !old.set)) {
             const deltaSize = (resizeHeight - old.totalHeight);
             dom.setStyle(editor.getContainer(), 'height', resizeHeight + 'px');
             oldSize.set({
                 totalHeight: resizeHeight,
                 contentHeight,
+                uiHeight: chromeHeight,
                 set: true,
             });
             fireResizeEditor(editor);
@@ -174,7 +177,7 @@
             }
             resize(editor, oldSize, e, getExtraMarginBottom);
         });
-        editor.on('NodeChange SetContent keyup FullscreenStateChanged ResizeContent', (e) => {
+        editor.on('NodeChange SetContent keyup FullscreenStateChanged ResizeContent ToggleToolbarDrawer', (e) => {
             resize(editor, oldSize, e, getExtraMarginBottom);
         });
     };
@@ -191,8 +194,9 @@
      * @class tinymce.autoresize.Plugin
      * @private
      */
+    const PLUGIN_CODE = 'autoresize';
     var Plugin = () => {
-        global$1.add('autoresize', (editor) => {
+        global$1.add(PLUGIN_CODE, (editor) => {
             register$1(editor);
             // If autoresize is enabled, disable resize if the user hasn't explicitly enabled it
             // TINY-8288: This currently does nothing because of a bug in the theme
@@ -203,11 +207,15 @@
                 const oldSize = Cell({
                     totalHeight: 0,
                     contentHeight: 0,
+                    uiHeight: 0,
                     set: false,
                 });
                 register(editor, oldSize);
                 setup(editor, oldSize);
             }
+            return {
+                getMetadata: () => ({ name: 'Autoresize', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 

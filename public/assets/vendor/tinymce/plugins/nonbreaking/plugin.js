@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 8.7.0 (2026-07-01)
+ * TinyMCE version 8.12.0 (2026-12-16)
  */
 
 (function () {
@@ -109,12 +109,16 @@
      * @class tinymce.nonbreaking.Plugin
      * @private
      */
+    const PLUGIN_CODE = 'nonbreaking';
     var Plugin = () => {
-        global$1.add('nonbreaking', (editor) => {
+        global$1.add(PLUGIN_CODE, (editor) => {
             register$2(editor);
             register$1(editor);
             register(editor);
             setup(editor);
+            return {
+                getMetadata: () => ({ name: 'Nonbreaking', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 

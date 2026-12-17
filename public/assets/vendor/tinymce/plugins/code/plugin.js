@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 8.7.0 (2026-07-01)
+ * TinyMCE version 8.12.0 (2026-12-16)
  */
 
 (function () {
@@ -80,11 +80,14 @@
         });
     };
 
+    const PLUGIN_CODE = 'code';
     var Plugin = () => {
-        global.add('code', (editor) => {
+        global.add(PLUGIN_CODE, (editor) => {
             register$1(editor);
             register(editor);
-            return {};
+            return {
+                getMetadata: () => ({ name: 'Code', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 
