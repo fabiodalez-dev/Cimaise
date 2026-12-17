@@ -274,4 +274,4 @@ m8-after/
 !/tests/integration/**
 
 !/tests/Services/AlbumLayoutServiceTest.php
-database/.install.lock
+database/.install.lock*

@@ -18,6 +18,8 @@ class CimaiseAnalytics {
         this.disabled = false;
 
         this.sessionId = this.generateSessionId();
+        // Tells this view from a reload of the same page.
+        this.viewId = 'view_' + Date.now() + '_' + Math.random().toString(36).slice(2, 11);
         this.startTime = Date.now();
         this.lastActivity = Date.now();
         // Fixed now: galleries rewrite the address with replaceState.
@@ -86,6 +88,7 @@ class CimaiseAnalytics {
     getPageData() {
         return {
             page_url: this.pageUrl,
+            view_id: this.viewId,
             page_title: document.title,
             page_type: this.detectPageType(),
             album_id: this.extractAlbumId(),
@@ -265,6 +268,7 @@ class CimaiseAnalytics {
                 type: 'page_end',
                 session_id: this.sessionId,
                 page_url: this.pageUrl,
+                view_id: this.viewId,
                 time_on_page: Math.round(timeOnPage / 1000),
                 timestamp: Date.now()
             };
@@ -296,6 +300,7 @@ class CimaiseAnalytics {
             type: 'heartbeat',
             session_id: this.sessionId,
             page_url: this.pageUrl,
+            view_id: this.viewId,
             time_on_page: Math.round(timeOnPage / 1000),
             timestamp: Date.now()
         };

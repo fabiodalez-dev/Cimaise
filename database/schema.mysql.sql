@@ -626,6 +626,7 @@ CREATE TABLE IF NOT EXISTS `analytics_pageviews` (
   `scroll_depth` INT DEFAULT 0,
   `time_on_page` INT DEFAULT 0,
   `viewed_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `view_id` VARCHAR(64) NULL,
   PRIMARY KEY (`id`),
   KEY `idx_analytics_pageviews_session_id` (`session_id`),
   KEY `idx_analytics_pageviews_viewed_at` (`viewed_at`),
