@@ -142,6 +142,9 @@
             <option value="0" {% if retention == '0' %}selected{% endif %}>{{ trans('admin.analytics.settings.never_delete') }}</option>
           </select>
           <p class="text-xs text-gray-500 mt-1">{{ trans('admin.analytics.settings.retention_hint') }}</p>
+          {% if (settings.retention_confirmed ?? 'true') != 'true' %}
+          <p class="text-xs text-amber-700 mt-1" id="retention-pending">{{ trans('admin.analytics.settings.retention_pending') }}</p>
+          {% endif %}
         </div>
 
         <!-- Session Timeout -->

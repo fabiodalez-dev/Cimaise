@@ -99,6 +99,31 @@ final class AnalyticsServiceTest extends TestCase
         self::assertSame(1, $this->rows('analytics_sessions'));
     }
 
+    public function testAnUpdatedSiteKeepsOldVisitsUntilTheSettingsAreSaved(): void
+    {
+        // As after an update: the default period is stored, nobody has chosen it.
+        $this->db->pdo()->exec("DELETE FROM analytics_settings WHERE setting_key = 'retention_confirmed'");
+        $this->visit('old', '-400 days');
+        $this->visit('recent', '-10 days');
+        self::assertSame('false', $this->service()->settingsMap()['retention_confirmed']);
+        $this->service()->cleanupIfDue($this->marker);
+        self::assertSame(2, $this->rows('analytics_sessions'));
+        self::assertEqualsWithDelta(time() + 600, (int) file_get_contents($this->marker), 5, 'looked at again soon');
+
+        $this->service()->updateSettings(['data_retention_days' => '365']);
+        self::assertSame('true', $this->service()->settingsMap()['retention_confirmed']);
+        file_put_contents($this->marker, (string) (time() - 1));
+        $this->service()->cleanupIfDue($this->marker);
+        self::assertSame(1, $this->rows('analytics_sessions'));
+    }
+
+    public function testANewInstallationAppliesTheRetentionPeriod(): void
+    {
+        self::assertTrue($this->service()->retentionConfirmed());
+        $mysql = (string) file_get_contents(dirname(__DIR__, 2) . '/database/schema.mysql.sql');
+        self::assertStringContainsString("('retention_confirmed', 'true',", $mysql);
+    }
+
     public function testAnInterruptedCleanupIsNotReportedAsDone(): void
     {
         $this->setting('data_retention_days', '30');

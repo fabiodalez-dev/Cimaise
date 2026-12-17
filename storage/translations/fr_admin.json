@@ -445,6 +445,7 @@
     "admin.analytics.settings.realtime_tracking": "Suivi en temps réel",
     "admin.analytics.settings.realtime_tracking_desc": "Activer la surveillance des visiteurs en direct et les mises à jour en temps réel",
     "admin.analytics.settings.retention_hint": "Les données plus anciennes seront automatiquement supprimées",
+    "admin.analytics.settings.retention_pending": "Rien n'a été supprimé jusqu'ici : les versions précédentes n'appliquaient pas cette durée. La suppression automatique commence quand vous enregistrez ces réglages.",
     "admin.analytics.settings.retention_period": "Durée de conservation des données",
     "admin.analytics.settings.retention_section": "Conservation des données",
     "admin.analytics.settings.retention_section_desc": "Configurer la durée de stockage des données d'analyse",

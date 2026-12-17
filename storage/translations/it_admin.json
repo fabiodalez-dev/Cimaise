@@ -505,6 +505,7 @@
     "admin.analytics.settings.realtime_tracking": "Tracciamento in Tempo Reale",
     "admin.analytics.settings.realtime_tracking_desc": "Abilita monitoraggio visitatori live e aggiornamenti in tempo reale",
     "admin.analytics.settings.retention_hint": "I dati più vecchi verranno eliminati automaticamente",
+    "admin.analytics.settings.retention_pending": "Finora non è stato eliminato nulla: le versioni precedenti non applicavano questo periodo. L'eliminazione automatica parte quando salvi queste impostazioni.",
     "admin.analytics.settings.retention_period": "Periodo di Conservazione",
     "admin.analytics.settings.retention_section": "Conservazione Dati",
     "admin.analytics.settings.retention_section_desc": "Configura per quanto tempo vengono conservati i dati analytics",

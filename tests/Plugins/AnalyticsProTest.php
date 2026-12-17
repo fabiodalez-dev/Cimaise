@@ -142,6 +142,24 @@ final class AnalyticsProTest extends TestCase
         self::assertGreaterThan(time() + 80000, (int) file_get_contents($marker));
     }
 
+    public function testAnUpdatedSiteKeepsItsDataUntilTheRetentionIsConfirmed(): void
+    {
+        $this->oldVisit('old', 400, 400);
+        $this->retention('365');
+        $this->db->pdo()->exec("DELETE FROM analytics_settings WHERE setting_key = 'retention_confirmed'");
+        $marker = $this->dir . '/cleanup.next';
+        $analytics = new AnalyticsPro($this->db);
+        $analytics->cleanupIfDue($marker);
+        self::assertSame(1, $this->rows('events'));
+        self::assertEqualsWithDelta(time() + 600, (int) file_get_contents($marker), 5);
+
+        // What saving the analytics settings does.
+        $this->db->pdo()->exec("INSERT INTO analytics_settings (setting_key, setting_value) VALUES ('retention_confirmed', 'true')");
+        unlink($marker);
+        $analytics->cleanupIfDue($marker);
+        self::assertSame(0, $this->rows('events'));
+    }
+
     public function testCleanupReadsTheSettingAgainAndRetriesSoonAfterAnError(): void
     {
         $this->oldVisit('old', 400, 400);
