@@ -1,0 +1,18 @@
+{# Previous/next links of a paginated album list. Expects `pagination` and `base_path`. #}
+{% if pagination is defined and pagination.pages > 1 %}
+<nav class="mt-12 flex items-center justify-center gap-2" aria-label="{{ trans('pagination.next', {}, 'Next') }} / {{ trans('pagination.previous', {}, 'Previous') }}">
+    {% if pagination.has_prev %}
+    <a href="{{ base_path }}{{ pagination.prev_url }}" rel="prev" aria-label="{{ trans('pagination.previous', {}, 'Previous') }}"
+       class="px-3 py-2 text-sm rounded-md border border-gray-200 text-gray-700 hover:bg-gray-50 transition-colors">
+        <i class="fas fa-arrow-left text-xs" aria-hidden="true"></i>
+    </a>
+    {% endif %}
+    <span class="px-3 py-2 text-sm text-gray-600">{{ pagination.page }} / {{ pagination.pages }}</span>
+    {% if pagination.has_next %}
+    <a href="{{ base_path }}{{ pagination.next_url }}" rel="next" aria-label="{{ trans('pagination.next', {}, 'Next') }}"
+       class="px-3 py-2 text-sm rounded-md border border-gray-200 text-gray-700 hover:bg-gray-50 transition-colors">
+        <i class="fas fa-arrow-right text-xs" aria-hidden="true"></i>
+    </a>
+    {% endif %}
+</nav>
+{% endif %}

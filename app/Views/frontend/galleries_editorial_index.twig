@@ -144,12 +144,11 @@
         {% endif %}
         {% set cover_url = cover_raw ? ((cover_raw starts with '/') ? (base_path ~ cover_raw) : cover_raw) : '' %}
         {% set overlay = show_nsfw_overlay ? 'nsfw' : (is_locked ? 'lock' : '') %}
-        <article class="edx-row gallery-card"
-                 role="link"
-                 tabindex="0"
+        <a class="edx-row gallery-card"
                  data-album-id="{{ album.id }}"
                  data-nsfw="{{ album.is_nsfw and not is_admin ? '1' : '0' }}"
                  data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+                 href="{{ base_path }}/album/{{ album.slug }}"
                  data-album-url="{{ base_path }}/album/{{ album.slug }}"
                  data-action="open-album"
                  data-ed-cover="{{ cover_url|e('html_attr') }}"
@@ -175,7 +174,7 @@
             {% if overlay %}<span class="edx-thumb-veil"><i class="fas {{ overlay == 'nsfw' ? 'fa-eye-slash' : 'fa-lock' }}"></i></span>{% endif %}
           </div>
           <span class="edx-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span>
-        </article>
+        </a>
       {% endfor %}
     </div>
 
@@ -255,11 +254,11 @@
             thumb += '<span class="edx-thumb-veil"><i class="fas ' + (overlay === 'nsfw' ? 'fa-eye-slash' : 'fa-lock') + '"></i></span>';
         }
 
-        return '<article class="edx-row gallery-card" role="link" tabindex="0"'
+        return '<a class="edx-row gallery-card"'
             + ' data-album-id="' + esc(album.id || '') + '"'
             + ' data-nsfw="' + ((album.is_nsfw && !IS_ADMIN) ? '1' : '0') + '"'
             + ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"'
-            + ' data-album-url="' + esc(albumUrl) + '"'
+            + ' href="' + esc(albumUrl) + '" data-album-url="' + esc(albumUrl) + '"'
             + ' data-action="open-album"'
             + ' data-ed-cover="' + esc(url) + '"'
             + ' data-ed-overlay="' + overlay + '"'
@@ -271,19 +270,12 @@
             + '</div>'
             + '<div class="edx-thumb" aria-hidden="true">' + thumb + '</div>'
             + '<span class="edx-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span>'
-            + '</article>';
+            + '</a>';
     };
 
-    // ---- Row navigation (album page handles NSFW/password gates server-side) ----
-    document.addEventListener('click', function (event) {
-        var row = event.target.closest('[data-action="open-album"]');
-        if (!row) return;
-        if (event.target.closest('a')) return;
-        event.preventDefault();
-        if (row.dataset.albumUrl) window.location.href = row.dataset.albumUrl;
-    });
+    // ---- Rows are links (the album page handles NSFW/password gates); Space opens them too ----
     document.addEventListener('keydown', function (event) {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.key !== ' ') return;
         if (!event.target || !event.target.closest) return;
         var row = event.target.closest('[data-action="open-album"]');
         if (!row || row !== event.target) return;

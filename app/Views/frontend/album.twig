@@ -256,7 +256,7 @@ document.addEventListener('click', function(event) {
     <!-- Content Overlay -->
     <div class="relative z-20 text-center text-white max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <!-- Breadcrumbs -->
-        <nav class="mb-6" aria-label="Breadcrumb" data-gsap="breadcrumb">
+        <nav class="mb-6" aria-label="{{ trans('nav.breadcrumb') }}" data-gsap="breadcrumb">
             <ol class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm opacity-80">
                 <li><a href="{{ base_path }}/" class="hover:text-white transition-colors">{{ trans('nav.home') }}</a></li>
                 <li><span class="mx-2">/</span></li>
@@ -335,7 +335,7 @@ document.addEventListener('click', function(event) {
 <!-- Template Album 1 - Classic Header -->
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
     <!-- Breadcrumbs -->
-    <nav class="mb-6" aria-label="Breadcrumb">
+    <nav class="mb-6" aria-label="{{ trans('nav.breadcrumb') }}">
         <ol class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-600">
             <li><a href="{{ base_path }}/" class="hover:text-black transition-colors">{{ trans('nav.home') }}</a></li>
             <li><span class="mx-2 text-gray-400">/</span></li>

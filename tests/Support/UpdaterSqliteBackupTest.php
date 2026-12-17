@@ -31,4 +31,49 @@ final class UpdaterSqliteBackupTest extends TestCase
             unlink($path);
         }
     }
+
+    public function testRestoredDatabaseKeepsIndexesTriggersSearchAndCounters(): void
+    {
+        $db = new Database(database: ':memory:', isSqlite: true);
+        $pdo = $db->pdo();
+        $pdo->exec((string) file_get_contents(dirname(__DIR__, 2) . '/database/schema.sqlite.sql'));
+        $pdo->exec('CREATE VIEW backup_view AS SELECT id, title FROM albums');
+        $pdo->exec('CREATE TABLE "odd name" (v TEXT)');
+        $pdo->exec("INSERT INTO \"odd name\" VALUES ('kept')");
+        (new \App\Services\SearchIndexer($db))->ensureReady();
+        $pdo->exec("INSERT INTO categories (id, name, slug) VALUES (9001, 'Cat', 'cat')");
+        $pdo->exec("INSERT INTO albums (id, title, slug, category_id) VALUES (9001, 'Lighthouse', 'lighthouse', 9001), (9002, 'Gone', 'gone', 9001)");
+        $pdo->exec('DELETE FROM albums WHERE id = 9002');
+
+        $path = (string) tempnam(sys_get_temp_dir(), 'cimaise_backup_');
+        try {
+            (new ReflectionMethod(Updater::class, 'backupSqliteDatabase'))->invoke(new Updater($db), $path);
+            $restored = new PDO('sqlite::memory:');
+            $restored->exec((string) file_get_contents($path));
+            $restored->exec((string) file_get_contents($path)); // over an existing database too
+        } finally {
+            unlink($path);
+        }
+
+        $objects = "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name";
+        $expected = $pdo->query($objects)->fetchAll(PDO::FETCH_ASSOC);
+        self::assertSame($expected, $restored->query($objects)->fetchAll(PDO::FETCH_ASSOC));
+        $types = array_count_values(array_column($expected, 'type'));
+        self::assertGreaterThan(50, $types['index']);
+        self::assertGreaterThanOrEqual(2, $types['trigger']);
+
+        foreach (array_column(array_filter($expected, static fn ($o) => $o['type'] === 'table' && !str_contains($o['name'], '_fts')), 'name') as $table) {
+            $count = 'SELECT COUNT(*) FROM "' . $table . '"';
+            self::assertSame($pdo->query($count)->fetchColumn(), $restored->query($count)->fetchColumn(), $table);
+        }
+        self::assertSame(9002, (int) $restored->query("SELECT seq FROM sqlite_sequence WHERE name = 'albums'")->fetchColumn(), 'ids are not reused');
+        self::assertSame([], $restored->query('PRAGMA foreign_key_check')->fetchAll());
+        self::assertSame('ok', $restored->query('PRAGMA integrity_check')->fetchColumn());
+        if ($pdo->query("SELECT 1 FROM sqlite_master WHERE name = 'albums_fts'")->fetchColumn() !== false) {
+            self::assertSame(9001, (int) $restored->query("SELECT rowid FROM albums_fts WHERE albums_fts MATCH 'lighthouse'")->fetchColumn());
+        }
+        $restored->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $this->expectException(PDOException::class);
+        $restored->exec("INSERT INTO albums (title, slug, category_id) VALUES ('Copy', 'lighthouse', 9001)");
+    }
 }

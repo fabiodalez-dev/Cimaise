@@ -151,6 +151,24 @@
                 </div>
               </label>
               {% endfor %}
+              {# Added by plugins through the available_home_templates filter. #}
+              {% for tname, t in custom_home_templates|default({}) %}
+              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == tname ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="{{ tname }}" data-custom="1">
+                <input type="radio" name="home_template" value="{{ tname }}" class="sr-only" {{ settings['home.template']|default('classic') == tname ? 'checked' : '' }}>
+                <div class="flex items-center gap-3 mb-2">
+                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:#4b5563">
+                    <i class="fas fa-palette text-white text-sm"></i>
+                  </div>
+                  <div>
+                    <span class="font-semibold text-gray-900">{{ t.label|default(tname) }}</span>
+                  </div>
+                </div>
+                <p class="text-xs text-gray-600">{{ t.description|default('') }}</p>
+                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == tname ? '' : 'hidden' }}">
+                  <i class="fas fa-check-circle text-black"></i>
+                </div>
+              </label>
+              {% endfor %}
             </div>
           </div>
         </div>
@@ -266,7 +284,7 @@
 
         <!-- ========== CLASSIC HOME SETTINGS ========== -->
         {# Hero/title fields are shared by classic + the new hero-based templates. #}
-        {% set hero_based = ['classic', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip'] %}
+        {% set hero_based = ['classic', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip']|merge(custom_home_templates|default({})|keys) %}
         <div id="classic-home-settings" class="{{ settings['home.template']|default('classic') not in hero_based ? 'hidden' : '' }}">
           <div class="card">
             <div class="p-6">
@@ -634,7 +652,7 @@
           // Toggle settings and info visibility based on template.
           // Hero/title fields are shared by classic + the new hero-based templates.
           const heroBased = ['classic', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip'];
-          if (classicSettings) classicSettings.classList.toggle('hidden', !heroBased.includes(template));
+          if (classicSettings) classicSettings.classList.toggle('hidden', !heroBased.includes(template) && !this.dataset.custom);
           const heroToggle = document.getElementById('classic-hero-toggle');
           if (heroToggle) heroToggle.classList.toggle('hidden', template !== 'classic');
           if (masonrySettings) masonrySettings.classList.toggle('hidden', template !== 'masonry');

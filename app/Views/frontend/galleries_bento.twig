@@ -169,14 +169,13 @@
       {% set is_locked = album.is_locked|default(false) %}
       {% set should_blur_cover = (album.is_nsfw and show_nsfw_overlay) or is_locked %}
       {% set is_eager = loop.index <= 2 %}
-      <article class="bgal-card gallery-card group"
+      <a class="bgal-card gallery-card group"
                data-album-id="{{ album.id }}"
                data-nsfw="{{ album.is_nsfw and not is_admin ? '1' : '0' }}"
                data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+               href="{{ base_path }}/album/{{ album.slug }}"
                data-album-url="{{ base_path }}/album/{{ album.slug }}"
                data-action="open-album"
-               tabindex="0"
-               role="link"
                aria-label="{{ seo_title|e('html_attr') }}">
 
         {# Cover (security: never original_path) #}
@@ -239,7 +238,7 @@
           <p class="bgal-meta">{{ album.shoot_date|date_format }}</p>
           {% endif %}
         </div>
-      </article>
+      </a>
       {% endfor %}
     </div>
 
@@ -412,20 +411,19 @@
             (album.shoot_date ? '<p class="bgal-meta">' + esc(formatDate(album.shoot_date)) + '</p>' : '') +
             '</div>';
 
-        return '<article class="bgal-card gallery-card group"' +
+        return '<a class="bgal-card gallery-card group"' +
             ' data-album-id="' + esc(album.id) + '"' +
             ' data-nsfw="' + (isNsfw ? '1' : '0') + '"' +
             ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"' +
-            ' data-album-url="' + esc(albumUrl) + '"' +
+            ' href="' + esc(albumUrl) + '" data-album-url="' + esc(albumUrl) + '"' +
             ' data-action="open-album"' +
-            ' tabindex="0" role="link"' +
             ' aria-label="' + seoTitle + '">' +
             mediaHtml +
             '<div class="bgal-scrim" aria-hidden="true"></div>' +
             overlayHtml +
             badgesHtml +
             captionHtml +
-            '</article>';
+            '</a>';
     };
 
     // Re-run after the shared partial re-renders #galleries-grid.

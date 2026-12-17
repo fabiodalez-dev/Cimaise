@@ -121,12 +121,11 @@
         {% set cover_url = cover_raw ? ((cover_raw starts with '/') ? (base_path ~ cover_raw) : cover_raw) : '' %}
         {% set overlay = show_nsfw_overlay ? 'nsfw' : (is_locked ? 'lock' : '') %}
         {% set year = album.shoot_date|default(album.published_at|default(''))|slice(0, 4) %}
-        <article class="mnx-row gallery-card"
-                 role="link"
-                 tabindex="0"
+        <a class="mnx-row gallery-card"
                  data-album-id="{{ album.id }}"
                  data-nsfw="{{ album.is_nsfw and not is_admin ? '1' : '0' }}"
                  data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+                 href="{{ base_path }}/album/{{ album.slug }}"
                  data-album-url="{{ base_path }}/album/{{ album.slug }}"
                  data-action="open-album"
                  data-mnx-cover="{{ cover_url|e('html_attr') }}"
@@ -141,7 +140,7 @@
             {%- if album.is_password_protected %}<span class="mnx-meta-item mnx-flag"><i class="fas fa-lock" aria-hidden="true"></i><span class="sr-only">{{ trans('album.password_protected') }}</span></span>{% endif -%}
             {%- if show_nsfw_overlay %}<span class="mnx-meta-item mnx-flag"><i class="fas fa-eye-slash" aria-hidden="true"></i><span class="sr-only">{{ trans('album.nsfw_warning_short') }}</span></span>{% endif -%}
           </p>
-        </article>
+        </a>
       {% endfor %}
     </div>
 
@@ -213,11 +212,11 @@
         if (album.is_password_protected) meta += '<span class="mnx-meta-item mnx-flag"><i class="fas fa-lock" aria-hidden="true"></i><span class="sr-only">' + esc(TEXTS.locked) + '</span></span>';
         if (nsfwBlocked) meta += '<span class="mnx-meta-item mnx-flag"><i class="fas fa-eye-slash" aria-hidden="true"></i><span class="sr-only">' + esc(TEXTS.nsfw) + '</span></span>';
 
-        return '<article class="mnx-row gallery-card" role="link" tabindex="0"'
+        return '<a class="mnx-row gallery-card"'
             + ' data-album-id="' + esc(album.id || '') + '"'
             + ' data-nsfw="' + ((album.is_nsfw && !IS_ADMIN) ? '1' : '0') + '"'
             + ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"'
-            + ' data-album-url="' + esc(albumUrl) + '"'
+            + ' href="' + esc(albumUrl) + '" data-album-url="' + esc(albumUrl) + '"'
             + ' data-action="open-album"'
             + ' data-mnx-cover="' + esc(url) + '"'
             + ' data-mnx-overlay="' + overlay + '"'
@@ -225,19 +224,12 @@
             + ' aria-label="' + esc(album.title || '') + '">'
             + '<h2 class="mnx-title">' + esc(album.title || '') + '</h2>'
             + '<p class="mnx-meta">' + meta + '</p>'
-            + '</article>';
+            + '</a>';
     };
 
-    // ---- Row navigation (touch devices simply navigate; gates are server-side) ----
-    document.addEventListener('click', function (event) {
-        var row = event.target.closest ? event.target.closest('[data-action="open-album"]') : null;
-        if (!row) return;
-        if (event.target.closest('a')) return;
-        event.preventDefault();
-        if (row.dataset.albumUrl) window.location.href = row.dataset.albumUrl;
-    });
+    // ---- Rows are links (the album page handles NSFW/password gates); Space opens them too ----
     document.addEventListener('keydown', function (event) {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.key !== ' ') return;
         if (!event.target || !event.target.closest) return;
         var row = event.target.closest('[data-action="open-album"]');
         if (!row || row !== event.target) return;

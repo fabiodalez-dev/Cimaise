@@ -87,9 +87,11 @@ document.addEventListener('DOMContentLoaded', function() {
                         subcategories.style.maxHeight = subcategories.scrollHeight + 'px';
                     });
                     if (icon) icon.style.transform = 'rotate(180deg)';
+                    button.setAttribute('aria-expanded', 'true');
                 } else {
                     subcategories.style.maxHeight = '0px';
                     if (icon) icon.style.transform = 'rotate(0deg)';
+                    button.setAttribute('aria-expanded', 'false');
                     setTimeout(() => subcategories.classList.add('hidden'), 300);
                 }
             }
@@ -201,10 +203,15 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     
-    // Click toggle for mobile/accessibility
+    // A tap also fires mouseenter and focus before click, which open the menu:
+    // the click must act on the state the visitor saw when pressing.
+    let openAtPress = null;
+    toggle.addEventListener('pointerdown', () => { openAtPress = isOpen; });
     toggle.addEventListener('click', (e) => {
         e.preventDefault();
-        isOpen ? closeMenu() : openMenu();
+        const wasOpen = openAtPress === null ? isOpen : openAtPress;
+        openAtPress = null;
+        wasOpen ? closeMenu() : openMenu();
     });
     
     // Close on outside click
@@ -234,6 +241,7 @@ document.addEventListener('DOMContentLoaded', function() {
         menu.style.transform = 'translateY(-10px)';
 
         setTimeout(() => {
+            if (isOpen) return;
             menu.classList.add('opacity-0', 'invisible');
             menu.classList.remove('opacity-100', 'visible');
         }, 200);
@@ -279,10 +287,15 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    // Click toggle for mobile/accessibility
+    // A tap also fires mouseenter and focus before click, which open the menu:
+    // the click must act on the state the visitor saw when pressing.
+    let openAtPress = null;
+    toggle.addEventListener('pointerdown', () => { openAtPress = isOpen; });
     toggle.addEventListener('click', (e) => {
         e.preventDefault();
-        isOpen ? closeMenu() : openMenu();
+        const wasOpen = openAtPress === null ? isOpen : openAtPress;
+        openAtPress = null;
+        wasOpen ? closeMenu() : openMenu();
     });
 
     // Close on outside click
@@ -470,10 +483,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }, 80));
         input.addEventListener('input', fetchSuggestions);
         input.addEventListener('focus', fetchSuggestions);
-        input.addEventListener('blur', () => {
-            setTimeout(() => {
-                clearSuggestions();
-            }, 150);
+        // Pressing a suggestion must not blur the field: the list has to survive
+        // until the click lands, however long the press lasts.
+        suggestionBox?.addEventListener('mousedown', (e) => e.preventDefault());
+        form.addEventListener('focusout', (e) => {
+            if (form.contains(e.relatedTarget)) return;
+            clearSuggestions();
         });
         document.addEventListener('click', (ev) => {
             if (!form.contains(ev.target)) {
@@ -505,6 +520,14 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
 })();
+
+// Gallery cards open albums through their own click handlers (NSFW gate). A click
+// with a modifier asks for a new tab or a download: leave the link to the browser.
+document.addEventListener('click', (e) => {
+    if (!(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+    const link = e.target.closest('a[href]');
+    if (link && link.closest('[data-action="open-album"]')) e.stopPropagation();
+}, true);
 
 // Enhanced smooth animations with GSAP
 if (typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined') {
@@ -815,8 +838,8 @@ function loadPhotoSwipe() {
 // Global flag: animate gallery items once on scroll
 window.galleryAnimateOnScroll = true;
 
-// Build PS items from anchors in current gallery
-function buildItemsFromAnchors(){
+// Links shown by the standalone lightbox (no PhotoSwipeLightbox bound to the gallery)
+function standaloneLightboxAnchors(){
     // Prefer anchors in the currently visible gallery wrapper and ignore duplicates
     const hasMagazine = document.querySelector('#images-gallery .m-desktop-wrap, #images-gallery .m-mobile-wrap');
     const isDesktop = window.matchMedia && window.matchMedia('(min-width: 768px)').matches;
@@ -825,8 +848,12 @@ function buildItemsFromAnchors(){
           ? '#images-gallery .m-desktop-wrap'
           : '#images-gallery .m-mobile-wrap')
       : '#images-gallery';
-    const anchors = Array.from(document.querySelectorAll(`${container} a.pswp-link:not(.pswp-is-duplicate)`));
-    return anchors.map(x=>({
+    return Array.from(document.querySelectorAll(`${container} a.pswp-link:not(.pswp-is-duplicate)`));
+}
+
+// Build PS items from anchors in current gallery
+function buildItemsFromAnchors(){
+    return standaloneLightboxAnchors().map(x=>({
       src: x.getAttribute('href'),
       width: parseInt(x.getAttribute('data-pswp-width')||'1600',10),
       height: parseInt(x.getAttribute('data-pswp-height')||'1067',10),
@@ -1018,6 +1045,30 @@ function pswpSetupTapZoom(pswp, toggleZoomFn) {
     pswp._customZoomBound = true;
 }
 
+// PhotoSwipe button titles and messages in the site language
+function lightboxLabels() {
+    const t = __cimaiseLayout.i18n;
+    return {
+        closeTitle: t.close + ' (Esc)',
+        zoomTitle: t.zoom,
+        arrowPrevTitle: '← ' + t.previous,
+        arrowNextTitle: t.next + ' →',
+        errorMsg: __cimaiseHtml(t.imageError),
+        indexIndicatorSep: ' ' + t.counterOf + ' '
+    };
+}
+
+// Position of a tapped photo in the list the lightbox shows. The tapped link may
+// be a marquee duplicate, or sit in a responsive variant whose order differs from
+// that list, so photos are matched by ID and never by their position on the page.
+function lightboxIndexOf(link, items) {
+    const exact = items.indexOf(link);
+    if (exact > -1) return exact;
+    const id = link.getAttribute('data-image-id');
+    const same = id ? items.findIndex((item) => item.getAttribute('data-image-id') === id) : -1;
+    return same > -1 ? same : Math.max(0, items.findIndex((item) => item.getAttribute('href') === link.getAttribute('href')));
+}
+
 // Initialize PhotoSwipe Lightbox bound to gallery anchors
 function initLightbox() {
     // Check if there are any pswp-link elements before initializing
@@ -1094,12 +1145,7 @@ function initLightbox() {
                 
                 
                 // Enhanced UI with icons (share/counter driven by template)
-                closeTitle: 'Chiudi (Esc)',
-                zoomTitle: 'Zoom',
-                arrowPrevTitle: '← Precedente',
-                arrowNextTitle: 'Successiva →',
-                errorMsg: 'Impossibile caricare l\'immagine',
-                indexIndicatorSep: ' di ',
+                ...lightboxLabels(),
                 
                 // Enable advanced features
                 zoom: true,
@@ -1278,7 +1324,7 @@ function initLightbox() {
                             panelEl.innerHTML = `
                                 <div class="pswp__exif-panel-header">
                                     <h3>${__cimaiseHtml(__cimaiseLayout.i18n.exifTitle)}</h3>
-                                    <button type="button" class="pswp__exif-panel-close" aria-label="Close">
+                                    <button type="button" class="pswp__exif-panel-close" aria-label="${__cimaiseHtml(__cimaiseLayout.i18n.close)}">
                                         <i class="fas fa-times"></i>
                                     </button>
                                 </div>
@@ -1609,8 +1655,11 @@ function initLightbox() {
                     name: 'fullscreen-button', order: 7, isButton: true, appendTo: 'bar',
                     html: '<svg aria-hidden="true" class="pswp__icn" viewBox="0 0 32 32" width="32" height="32"><path d="M6 6v8h2V8h6V6H6zm18 0h-8v2h6v6h2V6zm0 20v-8h-2v6h-6v2h8zM6 26h8v-2H8v-6H6v8z" fill="currentColor" class="pswp__icn-fullscreen-expand"/><path d="M14 14V6h-2v6H6v2h8zm4 0h8v-2h-6V6h-2v8zm8 4h-8v8h2v-6h6v-2zM6 18v2h6v6h2v-8H6z" fill="currentColor" class="pswp__icn-fullscreen-compress" style="display:none"/></svg>',
                     onInit: (el, pswp) => {
-                        el.setAttribute('title', 'Schermo intero');
-                        el.setAttribute('aria-label', 'Schermo intero');
+                        const setLabel = (text) => {
+                            el.setAttribute('title', text);
+                            el.setAttribute('aria-label', text);
+                        };
+                        setLabel(__cimaiseLayout.i18n.fullscreen);
                         const expandPath = el.querySelector('.pswp__icn-fullscreen-expand');
                         const compressPath = el.querySelector('.pswp__icn-fullscreen-compress');
                         el.onclick = () => {
@@ -1624,11 +1673,11 @@ function initLightbox() {
                             if (document.fullscreenElement) {
                                 expandPath.style.display = 'none';
                                 compressPath.style.display = '';
-                                el.setAttribute('title', 'Esci da schermo intero');
+                                setLabel(__cimaiseLayout.i18n.exitFullscreen);
                             } else {
                                 expandPath.style.display = '';
                                 compressPath.style.display = 'none';
-                                el.setAttribute('title', 'Schermo intero');
+                                setLabel(__cimaiseLayout.i18n.fullscreen);
                             }
                         };
                         document.addEventListener('fullscreenchange', updateIcon);
@@ -1641,8 +1690,8 @@ function initLightbox() {
                     html: '<svg aria-hidden="true" class="pswp__icn" viewBox="0 0 32 32" width="32" height="32"><path d="M20 22c-1.18 0-2.24.51-2.97 1.32l-7.54-4.4A4.007 4.007 0 0 0 10 17c0-.67-.17-1.3-.46-1.85l7.5-4.38A3.98 3.98 0 0 0 20 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4c0 .67.17 1.3.46 1.85l-7.5 4.38A3.98 3.98 0 0 0 6 13c-2.21 0-4 1.79-4 4s1.79 4 4 4c1.18 0 2.24-.51 2.97-1.32l7.54 4.4c-.29.55-.51 1.18-.51 1.92 0 2.21 1.79 4 4 4s4-1.79 4-4-1.79-4-4-4z" fill="currentColor"/></svg>',
                     onInit: (el, pswp) => {
                         if (psCfg.share === false) { el.style.display = 'none'; return; }
-                        el.setAttribute('title', 'Condividi');
-                        el.setAttribute('aria-label', 'Condividi');
+                        el.setAttribute('title', __cimaiseLayout.i18n.share);
+                        el.setAttribute('aria-label', __cimaiseLayout.i18n.share);
                         el.onclick = async () => {
                             if (pswp.currSlide && pswp.currSlide.data) {
                                 const url = window.location.href;
@@ -1715,7 +1764,8 @@ function openLightboxAt(index) {
             imageClickAction: 'zoom-or-close',
             bgClickAction: 'close',
             tapAction: 'toggle-controls',
-            doubleTapAction: 'zoom'
+            doubleTapAction: 'zoom',
+            ...lightboxLabels()
           });
           let psCaptionEl;
           const toggleZoomCentered = (pswp) => {
@@ -2015,37 +2065,14 @@ document.addEventListener('click', (e) => {
             window.scrollTo({ top: scrollY, left: 0, behavior: 'auto' });
         }
     });
-    // Pick the container based on clicked anchor context to ensure correct indexing
-    const wrap = a.closest('.m-desktop-wrap, .m-tablet-wrap, .m-mobile-wrap');
-    const containerEl = wrap || document.getElementById('images-gallery');
-    let anchors = Array.from(containerEl.querySelectorAll('a.pswp-link:not(.pswp-is-duplicate)'));
-    let target = a;
-    if (a.classList.contains('pswp-is-duplicate')) {
-      // Map duplicate to its corresponding original by index within the same container
-      const dups = Array.from(containerEl.querySelectorAll('a.pswp-link.pswp-is-duplicate'));
-      const di = dups.indexOf(a);
-      if (di > -1 && anchors[di]) target = anchors[di];
-    }
-    const idx = Math.max(0, anchors.indexOf(target));
-    if (window.__pswpLightbox && typeof window.__pswpLightbox.loadAndOpen === 'function') {
-        window.__pswpLightbox.loadAndOpen(idx);
+    const lightbox = window.__pswpLightbox;
+    if (lightbox && typeof lightbox.loadAndOpen === 'function') {
+        const { gallery, children } = lightbox.options;
+        const shown = Array.from(document.querySelector(gallery)?.querySelectorAll(children) || []);
+        lightbox.loadAndOpen(lightboxIndexOf(a, shown));
     } else {
         // Fallback if lightbox isn't initialized properly
-        const items = anchors.map(anchor => ({
-            src: anchor.getAttribute('href'),
-            width: parseInt(anchor.getAttribute('data-pswp-width') || '1600', 10),
-            height: parseInt(anchor.getAttribute('data-pswp-height') || '1067', 10),
-            element: anchor, // Preserve anchor reference for data attributes
-            caption_html: (function(){
-              const dp = anchor.getAttribute('data-pswp-caption');
-              if (dp && dp.trim()) return dp;
-              const h = anchor.querySelector('.hidden-caption-content');
-              if (h && h.innerHTML.trim()) return h.innerHTML;
-              const img = anchor.querySelector('img');
-              return (img && img.getAttribute('alt')) || '';
-            })()
-        }));
-        openLightboxAt(idx);
+        openLightboxAt(lightboxIndexOf(a, standaloneLightboxAnchors()));
     }
 });
 // Initialize PhotoSwipe on page load

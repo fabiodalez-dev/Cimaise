@@ -97,7 +97,8 @@ test.describe.serial('Album equipment visibility', () => {
         // A camera from the catalogue, so the selection can be read back from
         // the edit form after the block has been hidden.
         await page.goto(`${BASE}/admin/albums/${album.id}/edit`, { waitUntil: 'load' });
-        const cameraId = await page.locator('#album-cameras option').first().getAttribute('value').catch(() => null);
+        const option = page.locator('#album-cameras option').first();
+        const cameraId = (await option.count()) ? await option.getAttribute('value') : null;
         test.skip(!cameraId, 'no cameras in the catalogue');
 
         const off = { ...base, 'cameras[]': cameraId, is_published: 'on' };

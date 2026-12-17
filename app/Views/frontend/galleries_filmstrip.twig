@@ -171,15 +171,14 @@
               {% set should_blur_cover = (album.is_nsfw and not nsfw_consent|default(false) and not is_admin|default(false)) or is_locked %}
               {% set year_source = album.shoot_date|default(album.published_at)|default('') %}
               {% set album_year = year_source ? year_source|slice(0, 4) : '' %}
-              <article class="gallery-card fs-card group cursor-pointer"
+              <a class="gallery-card fs-card group cursor-pointer"
                        data-album-id="{{ album.id }}"
                        data-group="{{ group_key|e('html_attr') }}"
                        data-nsfw="{{ album.is_nsfw and not is_admin ? '1' : '0' }}"
                        data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+                       href="{{ base_path }}/album/{{ album.slug }}"
                        data-album-url="{{ base_path }}/album/{{ album.slug }}"
                        data-action="open-album"
-                       role="link"
-                       tabindex="0"
                        aria-label="{{ album.title|e('html_attr') }}">
                 <div class="fs-cover">
                   {% if album.cover_image %}
@@ -240,7 +239,7 @@
                   </p>
                   {% endif %}
                 </div>
-              </article>
+              </a>
               {% endfor %}
             </div>
           </section>
@@ -381,21 +380,19 @@
                 '<span><i class="fas fa-images" aria-hidden="true"></i> ' + esc(album.images_count) + '</span>';
         }
 
-        return '<article class="gallery-card fs-card group cursor-pointer"' +
+        return '<a class="gallery-card fs-card group cursor-pointer"' +
             ' data-album-id="' + esc(album.id) + '"' +
             ' data-group="' + esc(groupName) + '"' +
             ' data-nsfw="' + (isNsfw ? '1' : '0') + '"' +
             ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"' +
-            ' data-album-url="' + esc(url) + '"' +
+            ' href="' + esc(url) + '" data-album-url="' + esc(url) + '"' +
             ' data-action="open-album"' +
-            ' role="link"' +
-            ' tabindex="0"' +
             ' aria-label="' + esc(album.title || '') + '">' +
             '<div class="fs-cover">' + coverInner + overlays + '</div>' +
             '<div class="fs-meta">' +
             '<h3 class="fs-card-title line-clamp-2">' + esc(album.title || '') + '</h3>' +
             (sub ? '<p class="fs-card-sub">' + sub + '</p>' : '') +
-            '</div></article>';
+            '</div></a>';
     };
 
     // --- Client-side regrouping (same structure as the server render) ---

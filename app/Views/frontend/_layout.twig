@@ -405,7 +405,7 @@
                     </div>
 
                     <!-- Mobile Menu Button - Aligned with Logo -->
-                    <button id="mobile-menu-toggle" aria-controls="mobile-menu" aria-expanded="false" aria-label="Menu" class="lg:hidden flex items-center justify-center w-11 h-11 rounded-md hover:bg-gray-50 transition-colors duration-200">
+                    <button id="mobile-menu-toggle" aria-controls="mobile-menu" aria-expanded="false" aria-label="{{ trans('nav.menu') }}" class="lg:hidden flex items-center justify-center w-11 h-11 rounded-md hover:bg-gray-50 transition-colors duration-200">
                         <svg class="w-5 h-5 transition-transform duration-200" id="mobile-menu-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path class="hamburger-line" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
                             <path class="close-line hidden" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
@@ -425,7 +425,7 @@
                                class="header-search-input"
                                placeholder="{{ trans('filter.search') }}">
                         <div class="header-search-actions">
-                            <button type="button" id="header-search-clear" class="header-search-clear hidden" aria-label="{{ trans('filter.clear_filters') }}">
+                            <button type="button" id="header-search-clear" class="header-search-clear hidden" aria-label="{{ trans('search.clear') }}">
                                 <i class="fas fa-times text-[11px]"></i>
                             </button>
                             <button type="submit" class="header-search-submit" aria-label="{{ trans('filter.search') }}">
@@ -451,7 +451,7 @@
 
                     {% if is_admin %}
                     <a href="{{ base_path }}/admin" class="block text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 rounded-md p-3 transition-colors duration-200">
-                        <i class="fas fa-cog mr-2"></i>Admin Dashboard
+                        <i class="fas fa-cog mr-2"></i>{{ trans('nav.admin_dashboard') }}
                     </a>
                     {% endif %}
                 </div>
@@ -477,7 +477,7 @@
                                         {% endif %}
                                         <span class="text-sm text-gray-900">{{ category.name|e }}</span>
                                     </a>
-                                    <button class="mobile-category-toggle flex-shrink-0 w-12 h-12 flex items-center justify-center text-gray-500 hover:text-black" data-category-id="{{ category.id }}">
+                                    <button type="button" aria-expanded="false" aria-label="{{ trans('nav.subcategories_of', {name: category.name}) }}" class="mobile-category-toggle flex-shrink-0 w-12 h-12 flex items-center justify-center text-gray-500 hover:text-black" data-category-id="{{ category.id }}">
                                         <i class="fas fa-chevron-down text-xs transition-transform duration-300"></i>
                                     </button>
                                 </div>
@@ -528,49 +528,6 @@
                 </div>
                 {% endif %}
 
-            </div>
-        </div>
-
-        <!-- Enhanced Filters Panel -->
-        <div id="filters-panel" class="border-t border-gray-200 bg-gray-50/80 backdrop-blur-md hidden transition-all duration-300">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
-                <div class="flex flex-wrap gap-4 items-center">
-                    <div class="flex items-center gap-3">
-                        <label for="filter-process" class="text-sm font-medium text-gray-700">{{ trans('filter.process') }}:</label>
-                        <select id="filter-process" class="border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white shadow-sm focus:border-gray-500 focus:ring-1 focus:ring-gray-500 transition-colors">
-                            <option value="">{{ trans('filter.all') }}</option>
-                            <option value="analog">{{ trans('filter.analog') }}</option>
-                            <option value="digital">{{ trans('filter.digital') }}</option>
-                            <option value="hybrid">{{ trans('filter.hybrid') }}</option>
-                        </select>
-                    </div>
-
-                    <div class="flex items-center gap-3">
-                        <label for="layout-filter-sort" class="text-sm font-medium text-gray-700">{{ trans('filter.sort') }}:</label>
-                        <select id="layout-filter-sort" class="border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white shadow-sm focus:border-gray-500 focus:ring-1 focus:ring-gray-500 transition-colors">
-                            <option value="published_desc">{{ trans('filter.latest') }}</option>
-                            <option value="published_asc">{{ trans('filter.oldest') }}</option>
-                            <option value="title_asc">{{ trans('filter.title_az') }}</option>
-                            <option value="title_desc">{{ trans('filter.title_za') }}</option>
-                        </select>
-                    </div>
-
-                    <div class="flex items-center gap-3">
-                        <label for="layout-filter-search" class="text-sm font-medium text-gray-700 sr-only">{{ trans('filter.search_label') }}:</label>
-                        <input type="text" id="layout-filter-search" placeholder="{{ trans('filter.search_equipment') }}"
-                               class="border border-gray-300 rounded-md px-3 py-1.5 text-sm w-48 bg-white shadow-sm focus:border-gray-500 focus:ring-1 focus:ring-gray-500 transition-colors">
-                    </div>
-                    
-                    <div class="flex items-center gap-2">
-                        <button id="apply-filters" class="bg-black text-white px-4 py-1.5 text-sm rounded-md hover:bg-gray-800 transition-colors duration-200 shadow-sm">
-                            {{ trans('filter.apply') }}
-                        </button>
-
-                        <button id="clear-filters" class="text-gray-600 hover:text-gray-900 px-3 py-1.5 text-sm transition-colors duration-200">
-                            {{ trans('filter.clear') }}
-                        </button>
-                    </div>
-                </div>
             </div>
         </div>
     </header>
@@ -676,7 +633,13 @@
                 download: trans('image.download'),
                 close: trans('general.close'),
                 previous: trans('general.previous'),
-                next: trans('general.next')
+                next: trans('general.next'),
+                zoom: trans('lightbox.zoom', {}, 'Zoom'),
+                imageError: trans('lightbox.image_error', {}, 'The image could not be loaded'),
+                counterOf: trans('lightbox.counter_of', {}, '/'),
+                fullscreen: trans('lightbox.fullscreen'),
+                exitFullscreen: trans('lightbox.exit_fullscreen'),
+                share: trans('album.share')
             }|json_encode|raw }}
         };
     </script>
