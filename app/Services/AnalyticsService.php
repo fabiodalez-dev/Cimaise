@@ -21,6 +21,12 @@ class AnalyticsService
         'data_retention_days' => [0, 36500],
         'session_timeout_minutes' => [1, 1440],
     ];
+    /**
+     * Set by a new installation and by saving the settings. Sites updated from
+     * a version that never deleted anything keep their statistics until the
+     * admin has saved the retention period once.
+     */
+    public const RETENTION_CONFIRMED = 'retention_confirmed';
     private const CLEANUP_BATCH = 500;
     private const CLEANUP_INTERVAL = 86400;
     /** Wait before continuing a clean-up that ran out of time. */
@@ -191,6 +197,7 @@ class AnalyticsService
         }
         $map['data_retention_days'] = (string) $this->getSetting('data_retention_days', 365);
         $map['session_timeout_minutes'] = (string) $this->getSetting('session_timeout_minutes', 30);
+        $map[self::RETENTION_CONFIRMED] = $this->retentionConfirmed() ? 'true' : 'false';
         return $map;
     }
 
@@ -213,6 +220,11 @@ class AnalyticsService
             if ($number !== false) {
                 $clean[$key] = (string) $number;
             }
+        }
+
+        if (isset($clean['data_retention_days'])) {
+            // The admin has seen the period: automatic deletion may start.
+            $clean[self::RETENTION_CONFIRMED] = 'true';
         }
 
         $this->db->beginTransaction();
@@ -1214,9 +1226,24 @@ class AnalyticsService
         }
     }
 
+    /** Read from the database each time: saving the settings must count at once. */
+    public function retentionConfirmed(): bool
+    {
+        try {
+            $stmt = $this->db->prepare('SELECT setting_value FROM analytics_settings WHERE setting_key = ?');
+            $stmt->execute([self::RETENTION_CONFIRMED]);
+            $value = $stmt->fetchColumn();
+            $stmt->closeCursor();
+            return $value === 'true';
+        } catch (\PDOException) {
+            return false;
+        }
+    }
+
     /**
      * Apply the retention period without cron: called by the tracking beacon
-     * and the analytics dashboard, does real work at most once a day.
+     * and the analytics dashboard, does real work at most once a day. Nothing
+     * is deleted until the period has been confirmed, see RETENTION_CONFIRMED.
      */
     public function cleanupIfDue(?string $marker = null, int $timeBudget = 2): void
     {
@@ -1237,7 +1264,7 @@ class AnalyticsService
                 return;
             }
             $deleted = 0;
-            $done = $this->purgeExpired($timeBudget, $deleted);
+            $done = $this->retentionConfirmed() && $this->purgeExpired($timeBudget, $deleted);
             ftruncate($handle, 0);
             rewind($handle);
             fwrite($handle, (string) (time() + ($done ? self::CLEANUP_INTERVAL : self::CLEANUP_RESUME)));

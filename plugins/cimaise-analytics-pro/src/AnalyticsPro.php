@@ -986,6 +986,22 @@ class AnalyticsPro
     }
 
     /**
+     * A site updated from a version that never deleted anything keeps its data
+     * until the admin has saved the retention period once (Admin > Analytics >
+     * Settings); new installations start confirmed.
+     */
+    private function retentionConfirmed(): bool
+    {
+        try {
+            $stmt = $this->db->pdo()->query("SELECT setting_value FROM analytics_settings WHERE setting_key = 'retention_confirmed'");
+            $value = $stmt === false ? false : $stmt->fetchColumn();
+            return $value === 'true';
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * Apply the retention period without cron: real work at most once a day,
      * in a shutdown function so that no visitor waits for it.
      */
@@ -1013,7 +1029,7 @@ class AnalyticsPro
                 return;
             }
             $deleted = 0;
-            $done = $this->purge(null, $timeBudget, $deleted);
+            $done = $this->retentionConfirmed() && $this->purge(null, $timeBudget, $deleted);
             ftruncate($handle, 0);
             rewind($handle);
             fwrite($handle, (string) (time() + ($done ? self::CLEANUP_INTERVAL : self::CLEANUP_RESUME)));
