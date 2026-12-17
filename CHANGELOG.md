@@ -10,6 +10,51 @@ release notes, so keep one section per released tag.
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-18
+A maintenance release from a full review of the app, the album pages and the bundled plugins: 75 defects fixed, none of them a new feature. The ones that damaged content or data come first. Update soon if you edit EXIF data, use MySQL or MariaDB, or run the web installer on a public host.
+
+### Security
+- Dependencies with known advisories are updated: Slim 4.16.1, Twig 3.31.1, phpdotenv 5.8.1, nanoid and TinyMCE 8.12.0. `composer audit` and `npm audit` report nothing (#174).
+- A missing SQLite file no longer reopens the web installer to anyone: with a filled `.env` the site answers 503 and the installer stays closed. Two installations can no longer run at the same time.
+- The login limit holds under parallel requests.
+- The gallery search no longer injects the searched text as HTML, and the `safe_html` filter really filters.
+- The password and age-check pages, `/galleries/filter` and pages that set a session cookie are no longer publicly cacheable. `/feed.xml` is no longer marked immutable for 30 days.
+- Maintenance mode and the demo lock can no longer be bypassed with repeated slashes in the address.
+
+### Fixed
+- **Text.** Accents and non-Latin characters survive saving (`perché` became `perchÃ©`), texts already damaged that way are repaired, and tags the editor offers, such as strikethrough and tables, are kept. Text inside a tag that is not allowed is kept without the tag instead of being deleted. Custom CSS containing `<` is no longer cut short, and the contact email can be emptied.
+- **Capture dates.** The date was written back into the original file as a Unix timestamp. It is now written as an EXIF date, and the migration repairs the dates already stored that way.
+- **EXIF.** Removed GPS and other EXIF data are really removed from the file, also in extended XMP; when that is not possible the editor says so. EXIF in Latin-1 no longer blocks the upload on MySQL.
+- **Uploads.** `ColorSpace 65535` no longer makes the upload fail on MySQL. Wide-gamut photos are converted to sRGB instead of looking washed out. Uploading the same file again keeps the edited original. New photos keep their order and the publication date.
+- **Photos added from the library** get their own variants and follow their own album, not the album they came from.
+- **Albums.** Titles without Latin letters get a working address, numeric custom fields keep their values, and a SEO field that is too long no longer loses the other changes on MySQL.
+- **Home.** The first photos come from all the albums, not from the first one only.
+- **Custom page addresses** for licence, privacy, cookie and galleries pages work, as the About page already did.
+- **Public site.** The Magazine lightbox opens the photo that was tapped, on every screen size. Gallery cards are links and can be reached from the keyboard, "clear filters" works, category and tag pages are paginated, search suggestions and touch menus no longer close too early, and the lightbox labels are translated.
+- **Admin.** Scripts keep working when moving between pages, a refused photo order and failed uploads are reported, and the album form marks the options a published layout replaces.
+- **Analytics.** The settings page can be saved and tracking can be switched off. The retention period is applied automatically once it has been saved, and "never" no longer deletes everything. Time on page is correct after a reload, IPv6 visitors are grouped, and statistics work for sites in a subfolder.
+- **Updater.** An interrupted update runs its migrations the next time instead of skipping them for good. The SQLite backup keeps indexes and triggers, a failed copy stops the update, and the updates page opens when GitHub cannot be reached.
+- **Installers.** The CLI installer never drops tables that were already there and respects the chosen SQLite path. A MySQL server that changes address is followed.
+- **MariaDB and MySQL.** The page cache, the metadata extensions and the CLI installer no longer use syntax that only MySQL 8.0.19+ accepts. Search in media and collections no longer fails.
+- **SQLite.** Transactions take the write lock when they begin, which fixes "database is locked" when several requests write at once.
+- **Docker.** Publishing an older version again no longer moves `latest` back.
+
+### Plugins
+- Hooks that the documentation lists are now called, among them `footer_content`, `settings_tabs`, `album_updated`, `image_uploaded` and `image_download`.
+- Uninstalling a plugin runs its uninstall routine and removes its data, and the confirmation says so. Updating a plugin keeps the files in its `uploads/` folder.
+- **Custom Templates Pro.** Uploaded templates serve their CSS and JavaScript on installations made from the zip, uploaded home templates can be selected, and every template in a zip is validated.
+- **Analytics Pro.** Old data is cleaned up, and downloads and searches respect the main analytics switch.
+
+### Upgrade notes
+- The update runs one database migration. It repairs capture dates stored as timestamps, widens eleven EXIF columns on MySQL and adds a column to the page-view table.
+- **Statistics are not deleted by the update.** Earlier versions never applied the retention period. On an updated site automatic deletion starts only after you open Analytics > Settings, choose the period and save. New installations apply it from the start.
+- The first visit to the album list in the admin repairs album texts and page texts damaged by the accent bug. The texts as they were are kept in `storage/backups/rich-text-before-1.5.2.json`. Text in non-Latin scripts is repaired only when the whole text is damaged the same way; otherwise save it again.
+- Photos uploaded before this release keep their old colours until you run "rebuild variants".
+- Uninstalling Custom Templates Pro or Analytics Pro now deletes the uploaded templates or the collected data. Deactivate the plugin instead if you want to keep them.
+- This update is still installed by the updater of your current version. The new protections for backups and interrupted updates apply from the next update.
+- The `hello-cimaise` footer message is off by default.
+- Database hosts in `169.254.x.x` are refused.
+
 ## [1.5.1] - 2026-12-14
 The second part of optional visual album layouts (#158), contributed by @MiranoVerhoef: the admin side can now save, publish and preview a layout (#161). The editor itself arrives in a following release; until then nothing changes for existing albums.
 
