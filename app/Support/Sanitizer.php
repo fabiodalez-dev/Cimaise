@@ -64,15 +64,42 @@ final class Sanitizer
 
     /**
      * Undo text that was read as Latin-1 and saved again as UTF-8, however many
-     * times that happened ("perchÃ©" => "perché"). Only complete UTF-8 sequences
-     * are converted, so correct text is returned unchanged.
+     * times that happened ("perchÃ©" => "perché").
+     *
+     * Correct text can look damaged too: "café" followed by a no-break space
+     * and "»" reads as one CJK character. So a sequence is converted only when
+     * it cannot be real text: it starts with "Â" or "Ã", or holds a C1 control
+     * character. The other sequences follow only when the whole text is made
+     * of sequences and one of them is certain.
      */
     public static function repairEncoding(string $text): string
     {
+        $sequence = '[\x{C2}-\x{DF}][\x{80}-\x{BF}]|[\x{E0}-\x{EF}][\x{80}-\x{BF}]{2}|[\x{F0}-\x{F4}][\x{80}-\x{BF}]{3}';
+        $certain = '/^(?:[\x{C2}\x{C3}].|.+[\x{80}-\x{9F}].*|.*[\x{80}-\x{9F}])$/us';
+
         for ($pass = 0; $pass < 8; $pass++) {
+            if (preg_match_all('/' . $sequence . '/u', $text, $found) < 1) {
+                break;
+            }
+            $anyCertain = false;
+            foreach ($found[0] as $match) {
+                if (preg_match($certain, $match) === 1) {
+                    $anyCertain = true;
+                    break;
+                }
+            }
+            if (!$anyCertain) {
+                break;
+            }
+            $rest = preg_replace('/' . $sequence . '/u', '', $text);
+            $whole = is_string($rest) && preg_match('/[^\x00-\x7F]/u', $rest) === 0;
+
             $fixed = preg_replace_callback(
-                '/[\x{C2}-\x{DF}][\x{80}-\x{BF}]|[\x{E0}-\x{EF}][\x{80}-\x{BF}]{2}|[\x{F0}-\x{F4}][\x{80}-\x{BF}]{3}/u',
-                static function (array $m): string {
+                '/' . $sequence . '/u',
+                static function (array $m) use ($whole, $certain): string {
+                    if (!$whole && preg_match($certain, $m[0]) !== 1) {
+                        return $m[0];
+                    }
                     $bytes = mb_convert_encoding($m[0], 'ISO-8859-1', 'UTF-8');
                     return is_string($bytes) && mb_check_encoding($bytes, 'UTF-8') ? $bytes : $m[0];
                 },
