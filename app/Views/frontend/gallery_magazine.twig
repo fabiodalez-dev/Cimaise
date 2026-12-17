@@ -425,27 +425,8 @@ html.dark .masonry-veil-bottom {
     const gallery = document.getElementById('images-gallery');
     if (gallery) mo.observe(gallery, { childList:true, subtree:true });
 
-    // Listener unificato per click
+    // The layout opens the lightbox by image ID, duplicates included.
     document.addEventListener('click', function (ev) {
-      // Parte 1: Gestione click su duplicati (solo per desktop)
-      const dupLink = ev.target.closest('.m-desktop-wrap a.pswp-link.pswp-is-duplicate');
-      if (dupLink) {
-        ev.preventDefault();
-        const desktopContainer = dupLink.closest('.m-desktop-wrap');
-        if (!desktopContainer) return;
-
-        const allOriginals = Array.from(desktopContainer.querySelectorAll('a.pswp-link:not(.pswp-is-duplicate)'));
-        const allDuplicates = Array.from(desktopContainer.querySelectorAll('a.pswp-link.pswp-is-duplicate'));
-        const index = allDuplicates.indexOf(dupLink);
-
-        if (index > -1 && allOriginals[index]) {
-          dlog('Redirecting click from desktop duplicate to original', { from: dupLink, to: allOriginals[index] });
-          allOriginals[index].click();
-        }
-        return; // Click gestito, non fare altro
-      }
-
-      // Parte 2: Log e fix per i link originali (se necessario)
       const a = ev.target.closest('a.pswp-link');
       if (!a) return;
 

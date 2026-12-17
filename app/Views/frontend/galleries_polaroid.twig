@@ -31,7 +31,7 @@
   @media (min-width: 768px) { .pol-grid { grid-template-columns: repeat(3, 1fr); column-gap: 1.75rem; row-gap: 3.25rem; } }
   @media (min-width: 1280px) { .pol-grid { grid-template-columns: repeat(4, 1fr); column-gap: 2rem; } }
 
-  .pol-card { cursor: pointer; }
+  .pol-card { display: block; cursor: pointer; }
   .pol-card:focus-visible { outline: none; }
   .pol-card:focus-visible .pol-print { outline: 2px solid #737373; outline-offset: 4px; }
 
@@ -197,12 +197,11 @@
             {% set cover_raw = should_blur_cover ? album.cover_image.blur_path|default('') : album.cover_image.preview_path|default('') %}
           {% endif %}
           {% set cover_url = cover_raw ? ((cover_raw starts with '/') ? (base_path ~ cover_raw) : cover_raw) : '' %}
-          <article class="pol-card gallery-card"
-                   role="link"
-                   tabindex="0"
+          <a class="pol-card gallery-card"
                    data-album-id="{{ album.id }}"
                    data-nsfw="{{ album.is_nsfw and not is_admin ? '1' : '0' }}"
                    data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+                   href="{{ base_path }}/album/{{ album.slug }}"
                    data-album-url="{{ base_path }}/album/{{ album.slug }}"
                    data-action="open-album"
                    aria-label="{{ album.title|e('html_attr') }}">
@@ -231,7 +230,7 @@
                 </p>
               </div>
             </div>
-          </article>
+          </a>
         {% endfor %}
       </div>
 
@@ -314,11 +313,11 @@
         if ((album.images_count || 0) > 0) meta += '<span class="pol-meta-item">' + esc(album.images_count) + ' ' + esc(TEXTS.photos) + '</span>';
         if (album.is_password_protected) meta += '<span class="pol-meta-item pol-meta-flag"><i class="fas fa-lock" aria-hidden="true"></i>' + esc(TEXTS.locked) + '</span>';
 
-        return '<article class="pol-card gallery-card" role="link" tabindex="0"'
+        return '<a class="pol-card gallery-card"'
             + ' data-album-id="' + esc(album.id || '') + '"'
             + ' data-nsfw="' + ((album.is_nsfw && !IS_ADMIN) ? '1' : '0') + '"'
             + ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"'
-            + ' data-album-url="' + esc(albumUrl) + '"'
+            + ' href="' + esc(albumUrl) + '" data-album-url="' + esc(albumUrl) + '"'
             + ' data-action="open-album"'
             + ' aria-label="' + esc(album.title || '') + '">'
             + '<div class="pol-print">'
@@ -328,19 +327,12 @@
             + '<p class="pol-meta">' + meta + '</p>'
             + '</div>'
             + '</div>'
-            + '</article>';
+            + '</a>';
     };
 
-    // ---- Card navigation (album page handles NSFW/password gates server-side) ----
-    document.addEventListener('click', function (event) {
-        var card = event.target.closest('[data-action="open-album"]');
-        if (!card) return;
-        if (event.target.closest('a')) return;
-        event.preventDefault();
-        if (card.dataset.albumUrl) window.location.href = card.dataset.albumUrl;
-    });
+    // ---- Cards are links (the album page handles NSFW/password gates); Space opens them too ----
     document.addEventListener('keydown', function (event) {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.key !== ' ') return;
         if (!event.target || !event.target.closest) return;
         var card = event.target.closest('[data-action="open-album"]');
         if (!card || card !== event.target) return;

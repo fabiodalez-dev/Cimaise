@@ -376,6 +376,9 @@
               <p class="text-gray-600 text-sm mt-1">{{ trans('admin.custom_fields.album_fields_desc') }}</p>
             </div>
             <div class="p-6 space-y-4">
+              {# Tells a chosen option from typed text, which may be a number or look like a mark too #}
+              {% set optionMark = 'option-' ~ random(1000000000) %}
+              <input type="hidden" name="custom_fields_marked" value="{{ optionMark }}">
               {% for fieldType in customFieldTypes %}
                 {% set fieldValues = customFieldValues[fieldType.id]|default([]) %}
                 <div>
@@ -388,7 +391,7 @@
                           id="custom-field-{{ fieldType.id }}"
                           multiple>
                     {% for value in fieldValues %}
-                      <option value="{{ value.id }}">{{ value.value }}</option>
+                      <option value="{{ optionMark }}:{{ value.id }}">{{ value.value }}</option>
                     {% endfor %}
                   </select>
                 </div>
@@ -936,12 +939,15 @@
 
           xhr.addEventListener('load', () => {
             if (xhr.status >= 200 && xhr.status < 300) {
-              updateFileProgress(index, 100, t('admin.upload.completed') + ' ✓', 'complete');
-              try {
-                resolve(JSON.parse(xhr.responseText));
-              } catch (e) {
-                resolve({});
+              let result = null;
+              try { result = JSON.parse(xhr.responseText); } catch (e) { /* e.g. the login page after a session timeout */ }
+              if (!result || !result.id) {
+                updateFileProgress(index, 100, t('admin.common.error') + ' ✗', 'error');
+                reject(new Error('Upload failed: unexpected response'));
+                return;
               }
+              updateFileProgress(index, 100, t('admin.upload.completed') + ' ✓', 'complete');
+              resolve(result);
             } else {
               updateFileProgress(index, 100, t('admin.common.error') + ' ✗', 'error');
               reject(new Error(`Upload failed: ${xhr.status}`));
@@ -1003,8 +1009,8 @@
               completedCount++;
               updateTotalProgress(completedCount, files.length);
 
-              // Save first image ID for cover (only if this is the first batch)
-              if (totalUploadedImages === 0 && i === 0 && result && result.id) {
+              // The first photo that made it becomes the cover (only if this is the first batch)
+              if (totalUploadedImages === 0 && firstImageId === null) {
                 firstImageId = result.id;
               }
 
@@ -1042,11 +1048,17 @@
           // Update form to work as edit form after first upload
           updateFormForEdit(id);
 
-          showProgress(t('admin.albums.upload_complete'));
+          const uploaded = uploadedImages.length;
+          const failed = files.length - uploaded;
+          const summary = failed === 0
+            ? tf('admin.albums.images_uploaded', { count: uploaded })
+            : tf('admin.albums.images_uploaded_partial', { uploaded, failed });
+          showProgress(failed === 0 ? t('admin.albums.upload_complete') : summary);
 
-          // Show success message if available
           if (window.showToast) {
-            showToast(tf('admin.albums.images_uploaded', { count: files.length }), 'success');
+            showToast(summary, failed === 0 ? 'success' : 'error');
+          } else if (failed) {
+            alert(summary);
           }
 
           // Hide progress after a short delay and re-enable uploader

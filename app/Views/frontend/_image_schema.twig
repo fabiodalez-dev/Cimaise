@@ -60,8 +60,9 @@
       {% if image.artist is defined and image.artist %}
         {% set _obj = _obj|merge({ 'creator': { '@type': 'Person', 'name': image.artist }, 'creditText': image.artist }) %}
       {% endif %}
-      {% if image.date_original is defined and image.date_original %}
-        {% set _obj = _obj|merge({ 'dateCreated': image.date_original }) %}
+      {# EXIF dates are "2024:05:01 12:30:00"; schema.org wants ISO 8601. #}
+      {% if image.date_original is defined and image.date_original matches '/^\\d{4}[:-]\\d{2}[:-]\\d{2}( |T|$)/' %}
+        {% set _obj = _obj|merge({ 'dateCreated': image.date_original|slice(0, 10)|replace({':': '-'}) ~ image.date_original|slice(10)|replace({' ': 'T'}) }) %}
       {% endif %}
       {% if schema is defined %}
         {% if schema.image_copyright_notice %}{% set _obj = _obj|merge({ 'copyrightNotice': schema.image_copyright_notice }) %}{% endif %}

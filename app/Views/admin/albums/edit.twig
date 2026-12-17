@@ -608,6 +608,9 @@
               <p class="text-gray-600 text-sm mt-1">{{ trans('admin.custom_fields.album_fields_desc') }}</p>
             </div>
             <div class="p-6 space-y-4">
+              {# Tells a chosen option from typed text, which may be a number or look like a mark too #}
+              {% set optionMark = 'option-' ~ random(1000000000) %}
+              <input type="hidden" name="custom_fields_marked" value="{{ optionMark }}">
               {% for fieldType in customFieldTypes %}
                 {% set fieldValues = customFieldValues[fieldType.id]|default([]) %}
                 {% set savedData = albumCustomFields[fieldType.id]|default({}) %}
@@ -622,20 +625,15 @@
                           name="custom_fields[{{ fieldType.id }}][]"
                           id="custom-field-{{ fieldType.id }}"
                           multiple>
-                    {# Predefined values #}
+                    {% set savedTexts = savedValues|map(saved => saved.value ~ '') %}
+                    {% set optionTexts = fieldValues|map(option => option.value ~ '') %}
                     {% for value in fieldValues %}
-                      <option value="{{ value.id }}" {% if value.id in selectedIds %}selected{% endif %}>{{ value.value }}</option>
+                      <option value="{{ optionMark }}:{{ value.id }}" {% if value.id in selectedIds or savedTexts|filter(text => text is same as(value.value ~ ''))|length > 0 %}selected{% endif %}>{{ value.value }}</option>
                     {% endfor %}
                     {# Custom values (user-typed, not from predefined list) #}
-                    {% for saved in savedValues %}
-                      {% set isCustom = true %}
-                      {% for fv in fieldValues %}
-                        {% if fv.value == saved.value %}
-                          {% set isCustom = false %}
-                        {% endif %}
-                      {% endfor %}
-                      {% if isCustom and saved.value %}
-                        <option value="{{ saved.value }}" selected>{{ saved.value }}</option>
+                    {% for text in savedTexts %}
+                      {% if text is not same as('') and optionTexts|filter(option => option is same as(text))|length == 0 %}
+                        <option value="{{ text }}" selected>{{ text }}</option>
                       {% endif %}
                     {% endfor %}
                   </select>

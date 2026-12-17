@@ -947,7 +947,7 @@
         document.getElementById('exif-lens-model').value = data.exif_lens_model || '';
         document.getElementById('exif-software').value = data.software || '';
         document.getElementById('exif-focal-length').value = data.focal_length || '';
-        document.getElementById('exif-exposure-bias').value = data.exposure_bias || '';
+        document.getElementById('exif-exposure-bias').value = data.exposure_bias ?? '';
         document.getElementById('exif-date-original').value = data.date_original || '';
         document.getElementById('exif-gps-lat').value = data.gps_lat ?? '';
         document.getElementById('exif-gps-lng').value = data.gps_lng ?? '';
@@ -1016,11 +1016,13 @@
             }
             if (window.showToast) window.showToast(msg, 'success');
           } else {
-            throw new Error(result.error || 'Save failed');
+            const failure = new Error(result.error || 'Save failed');
+            failure.userMessage = [result.error, ...(result.exif_write?.errors || [])].filter(Boolean).join(' ');
+            throw failure;
           }
         } catch (error) {
           console.error('Error saving EXIF:', error);
-          if (window.showToast) window.showToast('{{ trans('admin.exif.save_error')|default('Error saving EXIF data')|e('js') }}', 'error');
+          if (window.showToast) window.showToast(error.userMessage || '{{ trans('admin.exif.save_error')|default('Error saving EXIF data')|e('js') }}', 'error');
         }
       });
 

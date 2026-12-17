@@ -10,6 +10,7 @@
     "version": "1.0.0"
   },
   "_seeds": {
+    "home.photo_gallery": "Galleria foto",
     "home.hero_title": "Portfolio",
     "home.hero_subtitle": "Una collezione di fotografia analogica e digitale che esplora luce, forma e la bellezza dei momenti quotidiani.",
     "home.albums_title": "Ultimi Album",
@@ -344,6 +345,9 @@
     "installer.step_welcome": "Benvenuto"
   },
   "lightbox": {
+    "lightbox.counter_of": "di",
+    "lightbox.image_error": "Impossibile caricare l'immagine",
+    "lightbox.zoom": "Zoom",
     "lightbox.close": "Chiudi",
     "lightbox.download": "Scarica",
     "lightbox.exif_error": "Impossibile caricare i dati EXIF",
@@ -381,6 +385,7 @@
     "nav.license": "Licenza",
     "nav.menu": "Menu",
     "nav.privacy": "Privacy Policy",
+    "nav.subcategories_of": "Sottocategorie di {name}",
     "nav.tags": "Tag"
   },
   "pagination": {

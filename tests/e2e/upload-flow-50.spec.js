@@ -175,11 +175,20 @@ test('T14 create password-protected album persists hash', async ({ page }) => {
 test('T15 unique slug constraint on duplicate title', async ({ page }) => {
     await adminLogin(page);
     const title = 'B15-dup-' + Date.now();
-    const { id: id1 } = await createAlbum(page, title);
-    const { id: id2 } = await createAlbum(page, title);
-    expect(id1).not.toBe(id2);
-    await deleteAlbum(page, id1);
-    await deleteAlbum(page, id2);
+    await createAlbum(page, title);
+    await createAlbum(page, title);
+    // createAlbum looks an album up by title, so it cannot tell the two apart.
+    await page.goto(`${BASE}/admin/albums`);
+    const hrefs = await page.locator(`a:has-text("${title}")`).evaluateAll((links) => links.map((a) => a.getAttribute('href') || ''));
+    const ids = [...new Set(hrefs.map((h) => h.match(/\/albums\/(\d+)/)?.[1]).filter(Boolean))];
+    expect(ids).toHaveLength(2);
+    const slugs = [];
+    for (const id of ids) {
+        await page.goto(`${BASE}/admin/albums/${id}/edit`);
+        slugs.push(await page.locator('input[name="slug"]').inputValue());
+    }
+    expect(slugs[0]).not.toBe(slugs[1]);
+    for (const id of ids) await deleteAlbum(page, id);
 });
 
 test('T16 empty title handled: either rejected OR sanitized to default', async ({ page }) => {

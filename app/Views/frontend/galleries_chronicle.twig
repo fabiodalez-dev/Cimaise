@@ -172,8 +172,8 @@
           <h2 class="sr-only">{{ year_label|e }}</h2>
           {% endif %}
 
-          <div class="chronicle-row group"
-               role="link" tabindex="0"
+          <a class="chronicle-row group"
+               href="{{ base_path }}/album/{{ album.slug }}"
                data-album-id="{{ album.id }}"
                data-nsfw="{{ album.is_nsfw and not is_admin|default(false) ? '1' : '0' }}"
                data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
@@ -251,7 +251,7 @@
               {% endif %}
               <span class="chronicle-view">{{ view_label|e }} <i class="fas fa-arrow-right text-xs"></i></span>
             </div>
-          </div>
+          </a>
         </article>
         {% set year_pos = year_pos + 1 %}
       {% endfor %}
@@ -457,7 +457,7 @@
     return '<article class="chronicle-item' + (flipped ? ' is-flipped' : '') + (isNewYear ? ' is-year-start' : '')
       + '" data-chronicle-year="' + esc(year) + '">'
       + yearHtml
-      + '<div class="chronicle-row group" role="link" tabindex="0"'
+      + '<a class="chronicle-row group" href="' + esc(albumUrl) + '"'
       + ' data-album-id="' + esc(album.id) + '"'
       + ' data-nsfw="' + (isNsfw ? '1' : '0') + '"'
       + ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"'
@@ -473,7 +473,7 @@
       + (album.excerpt ? '<p class="chronicle-excerpt line-clamp-2">' + esc(album.excerpt) + '</p>' : '')
       + (albumDate ? '<p class="chronicle-date">' + esc(formatChronDate(albumDate)) + '</p>' : '')
       + '<span class="chronicle-view">' + esc(CHRON_VIEW) + ' <i class="fas fa-arrow-right text-xs"></i></span>'
-      + '</div></div></article>';
+      + '</div></a></article>';
   };
 
   // --- Entrance animation (enhancement only; content visible without JS) --
@@ -591,7 +591,7 @@
     }
   });
 
-  // Keyboard access for role="link" cards
+  // Keyboard access for the cards
   document.addEventListener('keydown', function(event) {
     if (event.key === 'Escape') { hideNsfwModal(); return; }
     if (event.key !== 'Enter' && event.key !== ' ') return;

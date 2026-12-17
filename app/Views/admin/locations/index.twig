@@ -15,24 +15,6 @@
     </a>
   </div>
 
-  {% if flash.getMessage('success') %}
-  <div class="mb-6 bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg" role="alert">
-    <div class="flex items-center">
-      <i class="fas fa-check-circle mr-2"></i>
-      <span>{{ flash.getMessage('success')[0] }}</span>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if flash.getMessage('error') %}
-  <div class="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg" role="alert">
-    <div class="flex items-center">
-      <i class="fas fa-exclamation-circle mr-2"></i>
-      <span>{{ flash.getMessage('error')[0] }}</span>
-    </div>
-  </div>
-  {% endif %}
-
   {% if locations|length > 0 %}
   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
     {% for location in locations %}

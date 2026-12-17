@@ -331,11 +331,13 @@ function initUppyAreaUpload() {
     const states = [...generation.values()].map(state => state.state);
     const count = states.filter(state => state === 'complete').length;
     const retrying = states.filter(state => state === 'retrying').length;
-    let summary = states.some(state => state === 'error' || state === 'failed') ? t('admin.common.error') : tf('admin.upload.versions_completed_summary', { count });
+    const failed = states.filter(state => state === 'error' || state === 'failed').length;
+    let summary = tf('admin.upload.versions_completed_summary', { count });
+    if (failed) summary = (count ? `${summary} · ` : '') + tf('admin.upload.failed_count', { count: failed });
     if (retrying) summary += ` · ${tf('admin.image_jobs.retrying', { count: retrying })}`;
     if (statusEl) statusEl.textContent = summary;
-    if (spinnerEl) spinnerEl.className = 'rounded-full h-5 w-5 bg-green-500 flex items-center justify-center text-white text-xs';
-    if (spinnerEl) spinnerEl.innerHTML = '<i class="fas fa-check"></i>';
+    if (spinnerEl) spinnerEl.className = `rounded-full h-5 w-5 ${failed ? 'bg-red-500' : 'bg-green-500'} flex items-center justify-center text-white text-xs`;
+    if (spinnerEl) spinnerEl.innerHTML = `<i class="fas ${failed ? 'fa-times' : 'fa-check'}"></i>`;
 
     // Hide progress after 2.5 seconds and clear file list
     if (hideTimer) return;
@@ -481,6 +483,26 @@ function initTomSelects() {
   make('select[multiple]:not(.ts-hidden-accessible):not([id^="custom-field-"])', common);
 }
 
+// Throws unless the server confirms: fetch() resolves on 4xx/5xx too, and an
+// expired session answers with the login page instead of JSON.
+async function saveImageOrder(grid) {
+  const ids = Array.from(grid.querySelectorAll('[data-id]')).map(el=>el.getAttribute('data-id'));
+  const rel = grid.dataset.reorderEndpoint || '';
+  const endpoint = rel.startsWith('/') ? `${window.basePath}${rel}` : `${window.basePath}/${rel}`;
+  const res = await fetch(endpoint, {
+    method:'POST',
+    headers:{
+      'Content-Type':'application/json',
+      'X-CSRF-Token': grid.dataset.csrf,
+      'Accept':'application/json'
+    },
+    body: JSON.stringify({ order: ids })
+  });
+  if (!res.ok) throw new Error(`Reorder failed: ${res.status}`);
+  const data = await res.json();
+  if (!data || data.ok !== true) throw new Error('Reorder refused');
+}
+
 // Sortable grid and controls on edit page
 function initSortableGrid() {
   debugLog('Initializing Sortable grid...');
@@ -507,19 +529,8 @@ function initSortableGrid() {
       animation: 150,
       draggable: '[data-id]',
       onEnd: async () => {
-        const ids = Array.from(grid.querySelectorAll('[data-id]')).map(el=>el.getAttribute('data-id'));
-        const rel = grid.dataset.reorderEndpoint || '';
-        const endpoint = rel.startsWith('/') ? `${window.basePath}${rel}` : `${window.basePath}/${rel}`;
         try {
-          await fetch(endpoint, { 
-            method:'POST', 
-            headers:{ 
-              'Content-Type':'application/json', 
-              'X-CSRF-Token': grid.dataset.csrf, 
-              'Accept':'application/json' 
-            }, 
-            body: JSON.stringify({ order: ids }) 
-          });
+          await saveImageOrder(grid);
           if (window.showToast) window.showToast(t('admin.common.order_saved'), 'success');
         } catch(error) {
           console.error('Failed to save order:', error);
@@ -563,19 +574,8 @@ function initSortableGrid() {
     saveBtn._saveInitialized = true;
     saveBtn.addEventListener('click', async (e)=>{
       e.preventDefault();
-      const ids = Array.from(grid.querySelectorAll('[data-id]')).map(el=>el.getAttribute('data-id'));
-      const rel = grid.dataset.reorderEndpoint || '';
-      const endpoint = rel.startsWith('/') ? `${window.basePath}${rel}` : `${window.basePath}/${rel}`;
       try {
-        await fetch(endpoint, { 
-          method:'POST', 
-          headers:{ 
-            'Content-Type':'application/json', 
-            'X-CSRF-Token': grid.dataset.csrf, 
-            'Accept':'application/json' 
-          }, 
-          body: JSON.stringify({ order: ids }) 
-        });
+        await saveImageOrder(grid);
         if (window.showToast) window.showToast(t('admin.common.order_saved_manual'), 'success');
       } catch(error) {
         console.error('Failed to save order manually:', error);
@@ -1141,8 +1141,10 @@ function initMediaModalOnEdit() {
     try {
       const res = await fetch(`${window.basePath || ''}/admin/albums/${albumId}/images/attach`, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'}, body: fd.toString() });
       if (res.ok) {
+        const data = await res.json().catch(() => ({}));
         hide();
         if (window.showToast) window.showToast(t('admin.albums.image_added'), 'success');
+        if (window.showToast && data.warning) window.showToast(data.warning, 'warning');
         refreshGalleryArea();
       } else if (res.status === 409) {
         // Duplicate image

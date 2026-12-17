@@ -250,6 +250,11 @@ class CimaiseAnalytics {
         // Click tracking
         document.addEventListener('click', trackClicks, { passive: true });
 
+        // Sent by the lightbox once it is open, not by the click that asks for it
+        document.addEventListener('cimaise:lightbox-open', (e) => {
+            this.trackEvent({ type: 'lightbox_open', category: 'image', action: 'open', image_id: e.detail.imageId });
+        });
+
         // Track time on page
         this.timeOnPageInterval = setInterval(() => {
             this.updateTimeOnPage();

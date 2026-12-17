@@ -79,6 +79,7 @@ test.describe('Mobile menu opens full height in one tap', () => {
 
             // Menu is shown and NOT collapsed to the ~23px sliver bug.
             await expect(menu).toBeVisible();
+            await expect(toggle).toHaveAttribute('aria-expanded', 'true');
             const offset = await menu.evaluate((el) => el.offsetHeight);
             expect(offset).toBeGreaterThan(100);
 
@@ -89,6 +90,7 @@ test.describe('Mobile menu opens full height in one tap', () => {
                 (el) => el.classList.contains('hidden') || el.style.maxHeight === '0px'
             );
             expect(closed).toBe(true);
+            await expect(toggle).toHaveAttribute('aria-expanded', 'false');
         });
     }
 });

@@ -229,7 +229,7 @@
                     </div>
 
                     <!-- Mobile Menu Button - Aligned with Logo -->
-                    <button id="mobile-menu-toggle" class="lg:hidden flex items-center justify-center w-10 h-10 rounded-md hover:bg-gray-50 transition-colors duration-200">
+                    <button type="button" id="mobile-menu-toggle" aria-controls="mobile-menu" aria-expanded="false" aria-label="{{ trans('nav.menu') }}" class="lg:hidden flex items-center justify-center w-10 h-10 rounded-md hover:bg-gray-50 transition-colors duration-200">
                         <svg class="w-5 h-5 transition-transform duration-200" id="mobile-menu-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path class="hamburger-line" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
                             <path class="close-line hidden" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
@@ -276,7 +276,7 @@
                                         {% endif %}
                                         <span class="text-sm text-gray-900">{{ category.name|e }}</span>
                                     </a>
-                                    <button class="mobile-category-toggle flex-shrink-0 w-12 h-12 flex items-center justify-center text-gray-500 hover:text-black" data-category-id="{{ category.id }}">
+                                    <button type="button" aria-expanded="false" aria-label="{{ trans('nav.subcategories_of', {name: category.name}) }}" class="mobile-category-toggle flex-shrink-0 w-12 h-12 flex items-center justify-center text-gray-500 hover:text-black" data-category-id="{{ category.id }}">
                                         <i class="fas fa-chevron-down text-xs transition-transform duration-300"></i>
                                     </button>
                                 </div>
@@ -328,7 +328,7 @@
                        class="modern-search-input"
                        placeholder="{{ trans('filter.search') }}">
                 <div class="modern-search-actions">
-                    <button type="button" id="header-search-clear" class="modern-search-clear hidden" aria-label="{{ trans('filter.clear_filters') }}">
+                    <button type="button" id="header-search-clear" class="modern-search-clear hidden" aria-label="{{ trans('search.clear') }}">
                         <i class="fas fa-times text-[11px]"></i>
                     </button>
                     <button type="submit" class="modern-search-submit" aria-label="{{ trans('filter.search') }}">
@@ -606,6 +606,7 @@ document.addEventListener('DOMContentLoaded', function() {
   if (menuToggle && menu) {
     menuToggle.addEventListener('click', function() {
       const isOpening = menu.classList.contains('hidden');
+      menuToggle.setAttribute('aria-expanded', String(isOpening));
       if (isOpening) {
         closeSearchPanel();
         menu.classList.remove('hidden');
@@ -638,7 +639,9 @@ document.addEventListener('DOMContentLoaded', function() {
       const icon = button.querySelector('i');
 
       if (subcategories) {
-        if (subcategories.classList.contains('hidden')) {
+        const isOpening = subcategories.classList.contains('hidden');
+        button.setAttribute('aria-expanded', String(isOpening));
+        if (isOpening) {
           subcategories.classList.remove('hidden');
           requestAnimationFrame(() => {
             subcategories.style.maxHeight = subcategories.scrollHeight + 'px';
@@ -837,10 +840,12 @@ document.addEventListener('DOMContentLoaded', function() {
     }, 80));
     input.addEventListener('input', fetchSuggestions);
     input.addEventListener('focus', fetchSuggestions);
-    input.addEventListener('blur', () => {
-      setTimeout(() => {
-        clearSuggestions();
-      }, 150);
+    // Pressing a suggestion must not blur the field: the list has to survive
+    // until the click lands, however long the press lasts.
+    suggestionBox?.addEventListener('mousedown', (e) => e.preventDefault());
+    form.addEventListener('focusout', (e) => {
+      if (form.contains(e.relatedTarget)) return;
+      clearSuggestions();
     });
     document.addEventListener('click', (ev) => {
       if (!form.contains(ev.target)) {

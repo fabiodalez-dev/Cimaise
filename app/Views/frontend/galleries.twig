@@ -38,7 +38,7 @@
       <!-- Filter Toggle Button -->
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-4">
-          <button id="toggle-filters" class="flex items-center gap-3 px-4 py-2 bg-black text-white rounded-lg hover:bg-gray-800 transition-colors duration-150" >
+          <button id="toggle-filters" type="button" aria-expanded="false" aria-controls="filters-grid" class="flex items-center gap-3 px-4 py-2 bg-black text-white rounded-lg hover:bg-gray-800 transition-colors duration-150" >
             <i class="fas fa-filter"></i>
             <span class="font-medium">{{ trans('filter.filters') }}</span>
             <i class="fas fa-chevron-down transition-transform duration-300" id="filter-chevron"></i>
@@ -58,7 +58,7 @@
             {% endif %}
           </div>
 
-          <button id="clear-filters" class="text-sm text-gray-500 hover:text-red-600 transition-colors opacity-0 px-3 py-1 rounded hover:bg-gray-100" >
+          <button id="clear-filters" type="button" inert class="text-sm text-gray-500 hover:text-red-600 transition-colors opacity-0 px-3 py-1 rounded hover:bg-gray-100" >
             <i class="fas fa-times mr-1"></i>
             {{ trans('filter.clear') }}
           </button>
@@ -66,7 +66,7 @@
       </div>
       
       <!-- Filters Grid with proper spacing -->
-      <div id="filters-grid" class="flex flex-wrap gap-3 opacity-0 max-h-0 overflow-hidden">
+      <div id="filters-grid" class="flex flex-wrap gap-3 opacity-0 max-h-0 overflow-hidden" inert>
         
         <!-- Categories Filter -->
         {% if filter_settings.show_categories and filter_options.categories|length > 0 %}
@@ -348,7 +348,7 @@
         <!-- Content -->
         <div class="p-6 flex flex-col flex-1">
           <h3 class="text-xl font-semibold text-black mb-3 group-hover:text-gray-700 transition-colors duration-200 line-clamp-2">
-            {{ album.title|e }}
+            <a href="{{ base_path }}/album/{{ album.slug }}" class="gallery-card-link">{{ album.title|e }}</a>
           </h3>
           
           {% if album.excerpt %}
@@ -564,7 +564,17 @@ $(document).ready(function() {
         moreCount: '{{ trans('general.more_count', {count: '{count}'})|e('js') }}',
         passwordProtected: '{{ trans('album.password_protected')|e('js') }}',
         nsfwWarningShort: '{{ trans('album.nsfw_warning_short')|e('js') }}',
-        categoriesLabel: '{{ trans('filter.categories')|e('js') }}'
+        categoriesLabel: '{{ trans('filter.categories')|e('js') }}',
+        // Labels of the active-filter badges, keyed by the filter object's keys
+        filterLabels: {
+            tags: '{{ trans('filter.tags')|e('js') }}',
+            cameras: '{{ trans('album.camera')|e('js') }}',
+            lenses: '{{ trans('album.lens')|e('js') }}',
+            films: '{{ trans('filter.film')|e('js') }}',
+            locations: '{{ trans('filter.location')|e('js') }}',
+            year: '{{ trans('filter.year')|e('js') }}',
+            search: '{{ trans('filter.search')|e('js') }}'
+        }
     };
     window.siteTitle = '{{ site_title|default('Portfolio')|e('js') }}';
 
@@ -605,6 +615,10 @@ function initFilters() {
         const filtersGrid = $('#filters-grid');
         const chevron = $('#filter-chevron');
         const isOpen = filtersGrid.hasClass('filters-open');
+
+        $(this).attr('aria-expanded', isOpen ? 'false' : 'true');
+        // A closed panel is only hidden visually: inert keeps it out of the tab order
+        filtersGrid.prop('inert', isOpen);
 
         if (isOpen) {
             // Close filters
@@ -687,6 +701,9 @@ function initFilters() {
     
     // Clear filters button
     $('#clear-filters').click(clearAllFilters);
+
+    // The address may already carry filters
+    updateActiveFilters(currentFilters());
 }
 
 let activeFilterRequest = null;
@@ -702,9 +719,8 @@ function getSelectedCategoryNames() {
     return Array.from(chips).map(chip => chip.dataset.categoryName).filter(Boolean);
 }
 
-function applyFilters() {
-    // Collect filter values
-    const filters = {
+function currentFilters() {
+    return {
         category: getSelectedCategoryIds(),
         tags: $('#filter-tags').val() || [],
         cameras: $('#filter-cameras').val() || [],
@@ -715,6 +731,10 @@ function applyFilters() {
         search: $('#filter-search').val() || '',
         sort: $('#filter-sort').val() || 'published_desc'
     };
+}
+
+function applyFilters() {
+    const filters = currentFilters();
     
     // Make AJAX request
     if (activeFilterRequest && activeFilterRequest.readyState !== 4) {
@@ -752,13 +772,13 @@ function updateGalleries(albums, animate = false) {
                 <div class="col-span-full text-center py-24" id="empty-state">
                     <div class="max-w-md mx-auto">
                         <i class="fas fa-search text-6xl text-gray-300 mb-6"></i>
-                        <h3 class="text-2xl font-semibold text-gray-900 dark:text-white mb-4">${window.pageTexts.noResultsTitle}</h3>
+                        <h3 class="text-2xl font-semibold text-gray-900 dark:text-white mb-4">${escapeHtml(window.pageTexts.noResultsTitle)}</h3>
                         <p class="text-gray-600 dark:text-gray-300 mb-8 leading-relaxed">
-                            ${window.pageTexts.noResultsText}
+                            ${escapeHtml(window.pageTexts.noResultsText)}
                         </p>
                         <button data-action="clear-filters" class="inline-flex items-center gap-2 px-6 py-3 bg-black text-white rounded-xl hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-100 transition-colors duration-200">
                             <i class="fas fa-times"></i>
-                            ${window.pageTexts.clearFiltersText}
+                            ${escapeHtml(window.pageTexts.clearFiltersText)}
                         </button>
                     </div>
                 </div>
@@ -801,13 +821,13 @@ function updateGalleries(albums, animate = false) {
                     <div class="col-span-full text-center py-24" id="empty-state">
                         <div class="max-w-md mx-auto">
                             <i class="fas fa-search text-6xl text-gray-300 mb-6"></i>
-                            <h3 class="text-2xl font-semibold text-gray-900 dark:text-white mb-4">${window.pageTexts.noResultsTitle}</h3>
+                            <h3 class="text-2xl font-semibold text-gray-900 dark:text-white mb-4">${escapeHtml(window.pageTexts.noResultsTitle)}</h3>
                             <p class="text-gray-600 dark:text-gray-300 mb-8 leading-relaxed">
-                                ${window.pageTexts.noResultsText}
+                                ${escapeHtml(window.pageTexts.noResultsText)}
                             </p>
                             <button data-action="clear-filters" class="inline-flex items-center gap-2 px-6 py-3 bg-black text-white rounded-xl hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-100 transition-colors duration-200">
                                 <i class="fas fa-times"></i>
-                                ${window.pageTexts.clearFiltersText}
+                                ${escapeHtml(window.pageTexts.clearFiltersText)}
                             </button>
                         </div>
                     </div>
@@ -993,7 +1013,11 @@ function generateGalleryCard(album) {
     content.className = 'p-6 flex flex-col flex-1';
     const h3 = document.createElement('h3');
     h3.className = 'text-xl font-semibold text-black mb-3 group-hover:text-gray-700 transition-colors duration-200 line-clamp-2';
-    h3.textContent = title; content.appendChild(h3);
+    const titleLink = document.createElement('a');
+    titleLink.href = albumUrl;
+    titleLink.className = 'gallery-card-link';
+    titleLink.textContent = title;
+    h3.appendChild(titleLink); content.appendChild(h3);
     if (excerpt){
         const p = document.createElement('p');
         p.className = 'text-gray-600 mb-4 line-clamp-3 leading-relaxed';
@@ -1012,7 +1036,7 @@ function generateGalleryCard(album) {
     const left = document.createElement('div'); left.className = 'flex items-center gap-4';
     if (album.shoot_date){
         const span = document.createElement('span'); span.className='flex items-center gap-1';
-        span.innerHTML = '<i class="fas fa-calendar text-xs"></i>' + formatDateByPattern(album.shoot_date);
+        span.innerHTML = '<i class="fas fa-calendar text-xs"></i>' + esc(formatDateByPattern(album.shoot_date));
         left.appendChild(span);
     }
     if (tags.length){
@@ -1054,14 +1078,21 @@ function updateActiveFilters(filters) {
         }
         if (filters[key] && filters[key].length > 0 && key !== 'sort') {
             hasActiveFilters = true;
+            const label = escapeHtml((window.pageTexts.filterLabels || {})[key] || key);
             if (Array.isArray(filters[key])) {
-                activeFiltersHtml += `<span class="active-filter-badge">${key}: ${filters[key].length}</span>`;
+                activeFiltersHtml += `<span class="active-filter-badge">${label}: ${filters[key].length}</span>`;
             } else {
-                activeFiltersHtml += `<span class="active-filter-badge">${key}: ${filters[key]}</span>`;
+                // Scalar values (year, search) come from the visitor: escape them.
+                activeFiltersHtml += `<span class="active-filter-badge">${label}: ${escapeHtml(String(filters[key]))}</span>`;
             }
         }
     });
     
+    // Invisible while there is nothing to clear: not focusable either
+    if (!hasActiveFilters && document.activeElement === clearButton[0]) {
+        $('#toggle-filters').trigger('focus');
+    }
+    clearButton.prop('inert', !hasActiveFilters);
     if (hasActiveFilters) {
         activeFiltersContainer.html(activeFiltersHtml);
         safeGsap.to(activeFiltersContainer, { opacity: 1, duration: 0.3 });
@@ -1168,7 +1199,11 @@ function initLazyCards() {
         });
     }, observerOptions);
 
-    lazyCards.forEach(card => cardObserver.observe(card));
+    lazyCards.forEach(card => {
+        cardObserver.observe(card);
+        // Keyboard users must see the card they land on, image ready or not
+        card.addEventListener('focusin', () => revealCard(card), { once: true });
+    });
 }
 
 // Load image and reveal card when ready
@@ -1389,6 +1424,24 @@ function debounce(func, wait) {
 #galleries-grid .gallery-card:not(.lazy-card) {
     opacity: 1 !important;
 }
+/* Keyboard focus on the title link rings the whole card */
+.gallery-card-link:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+@supports selector(:has(a)) {
+    .gallery-card-link:focus-visible {
+        outline: none;
+    }
+    .gallery-card:has(.gallery-card-link:focus-visible) {
+        outline: 2px solid #111827;
+        outline-offset: 3px;
+    }
+    .dark .gallery-card:has(.gallery-card-link:focus-visible) {
+        outline-color: #fff;
+    }
+}
+
 /* Filter toggle button protection */
 #toggle-filters {
     opacity: 1 !important;

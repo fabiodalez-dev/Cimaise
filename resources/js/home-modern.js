@@ -74,7 +74,6 @@ document.addEventListener('DOMContentLoaded', function() {
     let y = 0;
     let y2 = 0;
     let itemHeight = 0;
-    let wrapHeight = 0;
     let lastScrollY = 0; // Track last scroll position for optimization
     let needsRender = false; // Only render when needed
     const LERP_COL1 = 0.08;
@@ -101,7 +100,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const newHeight = cachedItems[0].clientHeight;
         if (newHeight > 0 && newHeight !== itemHeight) {
             itemHeight = newHeight;
-            wrapHeight = (cachedItems.length / 2) * itemHeight;
             needsRender = true;
             if (typeof triggerRender === 'function') {
                 triggerRender();
@@ -175,6 +173,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // Dispose items with wrapping
     const dispose = (scroll, items) => {
         if (isMobile() || !useInfiniteScroll || isFiltered) return;
+        // Each column wraps on its own height: with an odd total one of them is a photo taller
+        const wrapHeight = items.length * itemHeight;
         items.forEach((item, i) => {
             let newY = i * itemHeight + scroll;
             // Wrap around
@@ -218,7 +218,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Calculate dimensions
         itemHeight = allItems[0].clientHeight || 400;
-        wrapHeight = (allItems.length / 2) * itemHeight;
         bindImageLoadHandlers();
 
         // Initial positioning

@@ -67,7 +67,10 @@ test.describe.serial('Admin settings take effect on the frontend', () => {
         // A public album WITHOUT its own gallery template so the default
         // template / page template settings drive its rendering.
         album = await createAlbum(page, `SFX ${Date.now()}`);
-        if (album.id) await uploadCover(page, album.id, 'SFX', '#0ea5e9');
+        // Six photos: the first five never carry a loading attribute (SFX-07).
+        for (const color of ['#0ea5e9', '#b45309', '#4338ca', '#be123c', '#15803d', '#0f766e']) {
+            if (album.id) await uploadCover(page, album.id, 'SFX', color);
+        }
     });
 
     test.afterAll(async () => {

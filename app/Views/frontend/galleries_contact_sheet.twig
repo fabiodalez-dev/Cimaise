@@ -63,7 +63,7 @@
   .cs-grid > #empty-state { grid-column: 1 / -1; }
 
   /* ---- One frame ------------------------------------------------------ */
-  .cs-frame { cursor: pointer; }
+  .cs-frame { display: block; cursor: pointer; }
   .cs-frame:focus-visible {
     outline: 2px solid #f3efe6;
     outline-offset: 3px;
@@ -262,13 +262,12 @@
           {% if album.cover_image %}
             {% set cover_src = should_blur_cover ? album.cover_image.blur_path|default('') : album.cover_image.preview_path|default('') %}
           {% endif %}
-          <article class="gallery-card cs-frame{{ album.images_count|default(0) >= 20 ? ' cs-select' : '' }}"
+          <a class="gallery-card cs-frame{{ album.images_count|default(0) >= 20 ? ' cs-select' : '' }}"
                    style="--cs-i: {{ loop.index0 % 12 }}"
-                   role="link"
-                   tabindex="0"
                    data-album-id="{{ album.id }}"
                    data-nsfw="{{ album.is_nsfw and not is_admin|default(false) ? '1' : '0' }}"
                    data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+                   href="{{ base_path }}/album/{{ album.slug }}"
                    data-album-url="{{ base_path }}/album/{{ album.slug }}"
                    data-action="open-album"
                    aria-label="{{ seo_title|e('html_attr') }}">
@@ -310,7 +309,7 @@
                 {% if frame_year %}<span class="cs-cap-year">{{ frame_year }}</span>{% endif %}
               </p>
             </div>
-          </article>
+          </a>
           {% endfor %}
         {% else %}
         <div class="text-center py-24" id="empty-state">
@@ -417,14 +416,12 @@
       ? '<span class="cs-lock" title="' + esc(veilLabels.lock) + '"><i class="fas fa-lock"></i></span>'
       : '';
 
-    return '<article class="gallery-card cs-frame' + (isSelect ? ' cs-select' : '') + '"'
+    return '<a class="gallery-card cs-frame' + (isSelect ? ' cs-select' : '') + '"'
       + ' style="--cs-i: ' + (index % 12) + '"'
-      + ' role="link"'
-      + ' tabindex="0"'
       + ' data-album-id="' + esc(album.id) + '"'
       + ' data-nsfw="' + (isNsfw ? '1' : '0') + '"'
       + ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"'
-      + ' data-album-url="' + esc(albumUrl) + '"'
+      + ' href="' + esc(albumUrl) + '" data-album-url="' + esc(albumUrl) + '"'
       + ' data-action="open-album"'
       + ' aria-label="' + title + '">'
       + '<div class="cs-inner">'
@@ -435,29 +432,16 @@
       + (year ? '<span class="cs-cap-year">' + year + '</span>' : '')
       + '</p>'
       + '</div>'
-      + '</article>';
+      + '</a>';
   };
 
-  // ---- Frame click/keyboard opens the album (gates are enforced server-side) ----
-  function openFrame(event, frame) {
-    if (event.target.closest && event.target.closest('a')) return;
-    event.preventDefault();
-    if (frame.dataset.albumUrl) window.location.href = frame.dataset.albumUrl;
-  }
-
-  document.addEventListener('click', function (event) {
-    var frame = event.target.closest ? event.target.closest('[data-action="open-album"]') : null;
-    if (!frame) return;
-    openFrame(event, frame);
-  });
-
-  // Keyboard access for role="link" frames (Enter and Space)
+  // ---- Frames are links (gates are enforced server-side); Space opens them too ----
   document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.key !== ' ') return;
     var frame = event.target.closest ? event.target.closest('[data-action="open-album"]') : null;
     if (!frame) return;
-    if (event.key === ' ') event.preventDefault(); // stop page scroll
-    openFrame(event, frame);
+    event.preventDefault(); // stop page scroll
+    if (frame.dataset.albumUrl) window.location.href = frame.dataset.albumUrl;
   });
 
   // ---- Re-run the entrance after the filters partial re-renders -------

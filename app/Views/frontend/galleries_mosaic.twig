@@ -38,12 +38,11 @@
       {% set nsfw_hidden = album.is_nsfw and not (nsfw_consent|default(false)) and not (is_admin|default(false)) %}
       {% set should_blur = nsfw_hidden or is_locked %}
       {% set is_eager = loop.index <= 4 %}
-      <article class="gallery-card mosaic-tile"
-               role="link"
-               tabindex="0"
+      <a class="gallery-card mosaic-tile"
                data-album-id="{{ album.id }}"
                data-nsfw="{{ album.is_nsfw and not is_admin ? '1' : '0' }}"
                data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+               href="{{ base_path }}/album/{{ album.slug }}"
                data-album-url="{{ base_path }}/album/{{ album.slug }}"
                data-action="open-album"
                aria-label="{{ seo_title|e('html_attr') }}">
@@ -91,7 +90,7 @@
             {% endif %}
           </figcaption>
         </figure>
-      </article>
+      </a>
       {% endfor %}
 
       {% if albums|length == 0 %}
@@ -574,15 +573,15 @@ html.dark .mosaic-modal-cancel:hover { background: #333331; }
         inner += '<figcaption class="mosaic-scrim"><div class="mosaic-scrim-title">'
             + esc(album.title || '') + '</div>' + count + '</figcaption>';
 
-        return '<article class="gallery-card mosaic-tile" role="link" tabindex="0"'
+        return '<a class="gallery-card mosaic-tile"'
             + ' data-album-id="' + esc(album.id) + '"'
             + ' data-nsfw="' + (isNsfw ? '1' : '0') + '"'
             + ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"'
-            + ' data-album-url="' + esc(url) + '"'
+            + ' href="' + esc(url) + '" data-album-url="' + esc(url) + '"'
             + ' data-action="open-album"'
             + ' aria-label="' + label + '">'
             + '<figure class="mosaic-frame">' + inner + '</figure>'
-            + '</article>';
+            + '</a>';
     };
 
     // After every filtered re-render the partial swaps the grid's children;
@@ -593,7 +592,7 @@ html.dark .mosaic-modal-cancel:hover { background: #333331; }
         void grid.offsetWidth;
     });
 
-    // Keyboard access for the role="link" tiles (delegated click handles the rest).
+    // Keyboard access for the tiles (delegated click handles the rest).
     document.addEventListener('keydown', function (event) {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         var tile = event.target && event.target.closest

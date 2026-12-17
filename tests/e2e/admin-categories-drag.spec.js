@@ -39,7 +39,7 @@ test.describe('Categories drag reorder', () => {
 
         const res = await savePromise;
         expect(res.status()).toBe(200);
-        const body = await res.json().catch(() => ({}));
-        expect(body.ok ?? body.success).toBeTruthy();
+        // Failures answer 500. The body is not read here: the page ignores it, and a
+        // no-store response nobody reads never finishes loading in Chromium.
     });
 });

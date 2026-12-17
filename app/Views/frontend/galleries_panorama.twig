@@ -210,12 +210,11 @@
       {% set is_locked = album.is_locked|default(false) %}
       {% set should_blur_cover = (album.is_nsfw and not nsfw_consent|default(false) and not is_admin|default(false)) or is_locked %}
       {% set album_year = album.shoot_date ? album.shoot_date|slice(0, 4) : (album.published_at ? album.published_at|slice(0, 4) : '') %}
-      <article class="panorama-row gallery-card group cursor-pointer{{ not is_eager ? ' lazy-card' : '' }}"
-               role="link"
-               tabindex="0"
+      <a class="panorama-row gallery-card group cursor-pointer{{ not is_eager ? ' lazy-card' : '' }}"
                data-album-id="{{ album.id }}"
                data-nsfw="{{ album.is_nsfw and not is_admin ? '1' : '0' }}"
                data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+               href="{{ base_path }}/album/{{ album.slug }}"
                data-album-url="{{ base_path }}/album/{{ album.slug }}"
                data-action="open-album"
                aria-label="{{ seo_title|e('html_attr') }}">
@@ -264,7 +263,7 @@
             <span class="panorama-view">{{ trans('general.view') }} <i class="fas fa-arrow-right text-xs"></i></span>
           </div>
         </div>
-      </article>
+      </a>
       {% endfor %}
 
       {% if albums|length == 0 %}
@@ -392,13 +391,11 @@
     if (album.is_password_protected) metaItems += '<span class="panorama-meta-item"><i class="fas fa-lock"></i></span>';
     metaItems += '<span class="panorama-view">' + esc(TXT.view) + ' <i class="fas fa-arrow-right text-xs"></i></span>';
 
-    return '<article class="panorama-row gallery-card group cursor-pointer' + (isEager ? '' : ' lazy-card') + '"' +
-      ' role="link"' +
-      ' tabindex="0"' +
+    return '<a class="panorama-row gallery-card group cursor-pointer' + (isEager ? '' : ' lazy-card') + '"' +
       ' data-album-id="' + esc(album.id || '') + '"' +
       ' data-nsfw="' + (isNsfw ? '1' : '0') + '"' +
       ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"' +
-      ' data-album-url="' + esc(url) + '"' +
+      ' href="' + esc(url) + '" data-album-url="' + esc(url) + '"' +
       ' data-action="open-album"' +
       ' aria-label="' + seoTitle + '">' +
       '<div class="panorama-media">' + mediaInner + '</div>' +
@@ -410,7 +407,7 @@
         '</div>' +
         '<div class="panorama-meta">' + metaItems + '</div>' +
       '</div>' +
-    '</article>';
+    '</a>';
   };
 
   /* ---- Entrance reveal + scroll parallax (transform/opacity only, JS-enhancement) ---- */

@@ -18,7 +18,6 @@
   </div>
 
   <!-- Flash Messages -->
-  {% include 'admin/_flash_messages.twig' %}
 
   <!-- Settings Form -->
   <form method="post" action="{{ base_path }}/admin/analytics/settings" class="space-y-8">
@@ -143,6 +142,9 @@
             <option value="0" {% if retention == '0' %}selected{% endif %}>{{ trans('admin.analytics.settings.never_delete') }}</option>
           </select>
           <p class="text-xs text-gray-500 mt-1">{{ trans('admin.analytics.settings.retention_hint') }}</p>
+          {% if (settings.retention_confirmed ?? 'true') != 'true' %}
+          <p class="text-xs text-amber-700 mt-1" id="retention-pending">{{ trans('admin.analytics.settings.retention_pending') }}</p>
+          {% endif %}
         </div>
 
         <!-- Session Timeout -->
@@ -182,8 +184,16 @@
       </div>
     </div>
 
+    <!-- Save Button -->
+    <div class="flex justify-end">
+      <button type="submit" class="btn-primary">
+        <i class="fas fa-save mr-2"></i>{{ trans('admin.analytics.settings.save') }}
+      </button>
+    </div>
+  </form>
+
     <!-- Data Management -->
-    <div class="card p-6">
+    <div class="card p-6 mt-8">
       <div class="border-b border-gray-200 pb-4 mb-6">
         <h2 class="text-lg font-semibold text-gray-900">{{ trans('admin.analytics.settings.data_management') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ trans('admin.analytics.settings.data_management_desc') }}</p>
@@ -205,14 +215,6 @@
         {{ trans('admin.analytics.settings.cleanup_hint') }}
       </p>
     </div>
-
-    <!-- Save Button -->
-    <div class="flex justify-end">
-      <button type="submit" class="btn-primary">
-        <i class="fas fa-save mr-2"></i>{{ trans('admin.analytics.settings.save') }}
-      </button>
-    </div>
-  </form>
 </div>
 
 <style nonce="{{ csp_nonce() }}">
@@ -249,31 +251,21 @@
 </style>
 
 <script nonce="{{ csp_nonce() }}">
-// Add interactivity for settings
-document.addEventListener('DOMContentLoaded', function() {
-  // Analytics enabled toggle - show/hide dependent options
-  const analyticsEnabledToggle = document.getElementById('analytics_enabled');
-  const dependentSettings = document.querySelectorAll('#ip_anonymization, #bot_detection_enabled, #geolocation_enabled, #real_time_enabled, #export_enabled');
-  
-  function toggleDependentSettings() {
-    const isEnabled = analyticsEnabledToggle.checked;
-    dependentSettings.forEach(setting => {
-      const container = setting.closest('.bg-gray-50');
-      if (container) {
-        container.style.opacity = isEnabled ? '1' : '0.5';
-        setting.disabled = !isEnabled;
-      }
+(function () {
+  const toggle = document.getElementById('analytics_enabled');
+  if (!toggle) return;
+  const dependent = document.querySelectorAll('#ip_anonymization, #bot_detection_enabled, #geolocation_enabled, #real_time_enabled, #export_enabled');
+
+  // Dimmed only: a disabled checkbox is not submitted, and its setting would be saved as off.
+  function dim() {
+    dependent.forEach(input => {
+      const container = input.closest('.bg-gray-50');
+      if (container) container.style.opacity = toggle.checked ? '1' : '0.5';
     });
   }
-  
-  analyticsEnabledToggle.addEventListener('change', toggleDependentSettings);
-  toggleDependentSettings(); // Initial state
-  
-  // Form validation
-  const form = document.querySelector('form');
-  form.addEventListener('submit', function(e) {
-    // Add any custom validation here
-  });
-});
+
+  toggle.addEventListener('change', dim);
+  dim();
+})();
 </script>
 {% endblock %}

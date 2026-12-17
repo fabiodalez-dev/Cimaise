@@ -12,7 +12,7 @@
             #{{ tag.name|e }}
         </h1>
         <p class="text-lg text-neutral-600">
-            {{ albums|length == 1 ? trans('tag.album_tagged') : trans('tag.albums_tagged', {count: albums|length}) }}
+            {% set album_total = pagination.total|default(albums|length) %}{{ album_total == 1 ? trans('tag.album_tagged') : trans('tag.albums_tagged', {count: album_total}) }}
         </p>
     </div>
 
@@ -22,6 +22,7 @@
             {% include "frontend/_album_card.twig" %}
         {% endfor %}
     </div>
+    {% include 'frontend/_page_links.twig' %}
     
     {% if albums|length == 0 %}
     <div class="text-center py-20">
