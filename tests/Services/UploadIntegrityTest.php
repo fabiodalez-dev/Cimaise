@@ -168,6 +168,7 @@ final class UploadIntegrityTest extends TestCase
         $r = $this->inSandbox(<<<'PHP'
         $bad = mb_convert_encoding('<p>perché</p>', 'UTF-8', 'ISO-8859-1');
         $db->execute('UPDATE albums SET body = ? WHERE id = 1', [$bad]);
+        $db->execute('UPDATE albums SET body = ? WHERE id = 2', ["<p>caf\u{E9}\u{A0}\u{BB} dit</p>"]);
         $db->pdo()->exec("INSERT INTO custom_field_types(id,name,label) VALUES (901,'x','X'),(902,'y','Y')");
         $db->pdo()->exec("INSERT INTO custom_field_values(id,field_type_id,value) VALUES (950,901,'opt')");
         $db->pdo()->exec("INSERT INTO album_custom_fields(album_id,field_type_id,field_value_id) VALUES (1,901,950),(1,902,950)");
@@ -184,10 +185,15 @@ final class UploadIntegrityTest extends TestCase
         $out['fields'] = $db->pdo()->query('SELECT field_value_id, custom_value FROM album_custom_fields ORDER BY id')->fetchAll(PDO::FETCH_NUM);
         $out['slug'] = $db->pdo()->query('SELECT slug FROM tags WHERE id = 977')->fetchColumn();
         $out['about'] = (new App\Services\SettingsService($db))->get('about.text');
+        $out['kept'] = array_column(json_decode((string) file_get_contents(__DIR__ . '/storage/backups/rich-text-before-1.5.2.json'), true), 'before');
         $db->execute('UPDATE albums SET body = ? WHERE id = 1', ['Ã©']); $repair->runPending();
         $out['second'] = $db->pdo()->query('SELECT body FROM albums WHERE id = 1')->fetchColumn();
+        $out['correct'] = $db->pdo()->query('SELECT body FROM albums WHERE id = 2')->fetchColumn();
         PHP);
         self::assertSame(['<p>perché</p>', '<p>perché</p>', 'Ã©'], [$r['body'], $r['about'], $r['second']]);
+        $bad = mb_convert_encoding('<p>perché</p>', 'UTF-8', 'ISO-8859-1');
+        self::assertSame([$bad, $bad], $r['kept'], 'the texts as they were are kept before the repair');
+        self::assertSame("<p>café\u{A0}» dit</p>", $r['correct']);
         self::assertEquals([[950, null], [null, '950']], $r['fields']);
         self::assertSame('tag-977-2', $r['slug']);
         self::assertSame([null, 'done', 0], [$r['pending'], $r['done'], $r['cached']], 'done only after the caches are cleared');

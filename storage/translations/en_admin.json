@@ -1783,6 +1783,7 @@
     "admin.plugins.total_plugins": "total plugins",
     "admin.plugins.uninstall": "Uninstall",
     "admin.plugins.uninstall_confirm": "Are you sure you want to uninstall this plugin? This action cannot be undone.",
+    "admin.plugins.uninstall_confirm_data": "Uninstall this plugin? Its files and all the data it stored are deleted, uploaded templates and statistics included. This cannot be undone.",
     "admin.plugins.upload_description": "Upload a plugin in ZIP format containing a plugin.json file",
     "admin.plugins.upload_error": "Error during upload",
     "admin.plugins.upload_plugin": "Upload Plugin",

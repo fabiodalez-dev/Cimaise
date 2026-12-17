@@ -73,4 +73,28 @@ final class SanitizerTest extends TestCase
         self::assertSame($good, Sanitizer::repairEncoding(mb_convert_encoding($broken, 'UTF-8', 'ISO-8859-1')));
         self::assertSame($good, Sanitizer::repairEncoding($good));
     }
+
+    /** @return iterable<array{string}> */
+    public static function correctTexts(): iterable
+    {
+        // Each of these reads as one valid UTF-8 sequence when taken as Latin-1.
+        yield ["<p>café\u{A0}» dit-il</p>"];
+        yield ["<p>été\u{A0}» dit-il</p>"];
+        yield ["<p>CAFÉ\u{A0}!</p>"];
+        yield ["<p>groß\u{A0}und</p>"];
+        yield ['<p>»Viel Spaß«</p>'];
+        yield ['<p>«COSÌ»</p>'];
+        yield ['<p>Ñ®</p>'];
+        yield ['<p>Привет мир</p>'];
+        yield ["<p>中文 頻度 café\u{A0}»</p>"];
+    }
+
+    #[DataProvider('correctTexts')]
+    public function testLeavesCorrectTextAloneAndRepairsItWhenDamaged(string $good): void
+    {
+        self::assertSame($good, Sanitizer::repairEncoding($good));
+        $once = mb_convert_encoding($good, 'UTF-8', 'ISO-8859-1');
+        self::assertSame($good, Sanitizer::repairEncoding($once));
+        self::assertSame($good, Sanitizer::repairEncoding(mb_convert_encoding($once, 'UTF-8', 'ISO-8859-1')));
+    }
 }

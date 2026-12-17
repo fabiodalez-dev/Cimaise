@@ -1797,6 +1797,7 @@
     "admin.plugins.total_plugins": "plugin totali",
     "admin.plugins.uninstall": "Disinstalla",
     "admin.plugins.uninstall_confirm": "Sei sicuro di voler disinstallare questo plugin? Questa azione non può essere annullata.",
+    "admin.plugins.uninstall_confirm_data": "Disinstallare questo plugin? Vengono eliminati i suoi file e tutti i dati che ha salvato, compresi i template caricati e le statistiche. L'operazione non può essere annullata.",
     "admin.plugins.upload_description": "Carica un plugin in formato ZIP contenente un file plugin.json",
     "admin.plugins.upload_error": "Errore durante il caricamento",
     "admin.plugins.upload_plugin": "Carica Plugin",

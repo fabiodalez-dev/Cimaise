@@ -1722,6 +1722,7 @@
     "admin.plugins.total_plugins": "plugins au total",
     "admin.plugins.uninstall": "Désinstaller",
     "admin.plugins.uninstall_confirm": "Etes-vous sûr de vouloir désinstaller ce plugin ? Cette action ne peut pas être annulée.",
+    "admin.plugins.uninstall_confirm_data": "Désinstaller ce plugin ? Ses fichiers et toutes les données qu'il a enregistrées sont supprimés, y compris les modèles importés et les statistiques. Cette action est irréversible.",
     "admin.plugins.upload_description": "Importer un plugin au format ZIP contenant un fichier plugin.json",
     "admin.plugins.upload_error": "Erreur lors du téléchargement",
     "admin.plugins.upload_plugin": "Téléverser un plugin",
