@@ -152,9 +152,9 @@ final class AttachedImageTest extends TestCase
                 unlink($public . "940_{$variant}.jpg");
             };
             $lost('sm');
-            rename(__DIR__ . '/storage/image-jobs', __DIR__ . '/storage/jobs-away');
-            mkdir(__DIR__ . '/storage/image-jobs/locks', 0775, true);
-            chmod(__DIR__ . '/storage/image-jobs', 0555);
+            // Directories in place of the next job files: root ignores permissions.
+            $blocked = array_map(static fn (int $id): string => __DIR__ . "/storage/image-jobs/{$id}.job", range(941, 945));
+            array_map(static fn (string $path): bool => mkdir($path, 0775, true), $blocked);
             $service = new ImageAttachmentService($db);
 
             $first = $service->attach($source, 3);
@@ -167,7 +167,7 @@ final class AttachedImageTest extends TestCase
             check($second['complete'] === false, 'a missing size is reported');
             check(paths($db, $second['id']) === ["/media/{$second['id']}_sm.jpg"], 'preview only');
 
-            chmod(__DIR__ . '/storage/image-jobs', 0775);
+            array_map('rmdir', $blocked);
             check($service->attach($source, 4)['complete'] === true, 'queued');
             PHP);
     }
@@ -191,10 +191,10 @@ final class AttachedImageTest extends TestCase
 
             // The file is lost and the queue refuses the job: the row stays for the next run.
             $pdo->exec("DROP TRIGGER regenerated; UPDATE image_variants SET path = '/media/952_md.jpg' WHERE image_id = 951 AND variant = 'md'");
-            chmod(__DIR__ . '/storage/image-jobs', 0555);
+            mkdir(__DIR__ . '/storage/image-jobs/951.job', 0775, true); // root ignores permissions
             check($service->repairAttachedVariants()['failed'] === 1, 'failure reported');
             check(in_array('/media/952_md.jpg', paths($db, 951), true), 'row kept');
-            chmod(__DIR__ . '/storage/image-jobs', 0775);
+            rmdir(__DIR__ . '/storage/image-jobs/951.job');
             check($service->repairAttachedVariants()['queued'] === 1, 'queued by the retry');
             check(is_file(__DIR__ . '/storage/image-jobs/951.job'), 'job');
             PHP);

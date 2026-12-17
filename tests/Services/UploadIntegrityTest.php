@@ -318,11 +318,11 @@ final class UploadIntegrityTest extends TestCase
     {
         $r = $this->inSandbox(<<<'PHP'
         $_ENV['CIMAISE_DISABLE_IMAGICK'] = '1';
-        $p = photo('a.jpg'); $before = sha1_file($p); $level = ob_get_level();
-        chmod(dirname($p), 0555);
-        $out['refused'] = $exif->normalizeOrientation($p, 6);
-        chmod(dirname($p), 0775);
-        $out['same'] = sha1_file($p) === $before;
+        // No room in the name for the suffix of the temporary file: fails for root too.
+        $long = photo(str_repeat('a', 245) . '.jpg'); $before = sha1_file($long); $level = ob_get_level();
+        $out['refused'] = $exif->normalizeOrientation($long, 6);
+        $out['same'] = sha1_file($long) === $before;
+        $p = photo('a.jpg');
         $out['rotated'] = $exif->normalizeOrientation($p, 6);
         $out['size'] = array_slice(getimagesize($p), 0, 2);
         $out['buffers'] = ob_get_level() - $level;
