@@ -18,9 +18,12 @@ class CimaiseAnalytics {
         this.disabled = false;
 
         this.sessionId = this.generateSessionId();
+        // Tells this view from a reload of the same page.
+        this.viewId = 'view_' + Date.now() + '_' + Math.random().toString(36).slice(2, 11);
         this.startTime = Date.now();
         this.lastActivity = Date.now();
-        this.pageViewId = null;
+        // Fixed now: galleries rewrite the address with replaceState.
+        this.pageUrl = window.location.pathname + window.location.search;
         
         this.init();
     }
@@ -83,10 +86,9 @@ class CimaiseAnalytics {
      * Get current page data
      */
     getPageData() {
-        const url = new URL(window.location.href);
-        
         return {
-            page_url: url.pathname + url.search,
+            page_url: this.pageUrl,
+            view_id: this.viewId,
             page_title: document.title,
             page_type: this.detectPageType(),
             album_id: this.extractAlbumId(),
@@ -96,7 +98,7 @@ class CimaiseAnalytics {
             viewport_height: window.innerHeight,
             referrer: document.referrer,
             user_agent: navigator.userAgent,
-            landing_page: sessionStorage.getItem('cimaise_landing_page') || url.pathname
+            landing_page: sessionStorage.getItem('cimaise_landing_page') || window.location.pathname
         };
     }
 
@@ -265,6 +267,8 @@ class CimaiseAnalytics {
             const data = {
                 type: 'page_end',
                 session_id: this.sessionId,
+                page_url: this.pageUrl,
+                view_id: this.viewId,
                 time_on_page: Math.round(timeOnPage / 1000),
                 timestamp: Date.now()
             };
@@ -295,6 +299,8 @@ class CimaiseAnalytics {
         const data = {
             type: 'heartbeat',
             session_id: this.sessionId,
+            page_url: this.pageUrl,
+            view_id: this.viewId,
             time_on_page: Math.round(timeOnPage / 1000),
             timestamp: Date.now()
         };

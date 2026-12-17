@@ -40,7 +40,9 @@ jobs:
     name: Prepare
     runs-on: ubuntu-24.04
     outputs:
-      tags: ${{ steps.cfg.outputs.tags }}
+      version: ${{ steps.cfg.outputs.version }}
+      tag: ${{ steps.cfg.outputs.tag }}
+      aliases: ${{ steps.cfg.outputs.aliases }}
       dockerhub_enabled: ${{ steps.cfg.outputs.dockerhub_enabled }}
     steps:
       - name: Compute configuration
@@ -64,29 +66,28 @@ jobs:
           # Version: from the git tag (refs/tags/vX.Y.Z) or the manual input.
           case "$REF" in
             refs/tags/v*) VERSION="${REF#refs/tags/v}" ;;
-            *)            VERSION="${INPUT_TAG}" ;;
+            *)            VERSION="${INPUT_TAG#v}" ;;
           esac
 
-          TAGS=""
-          if [ -n "$VERSION" ]; then
-            TAGS="$VERSION"
-            case "$VERSION" in
-              *-*) ;; # Test releases never replace stable aliases.
-              *)
-                MM="$(printf '%s' "$VERSION" | grep -oE '^[0-9]+\.[0-9]+' || true)"
-                [ -n "$MM" ] && TAGS="$TAGS $MM"
-                TAGS="$TAGS latest"
-                ;;
-            esac
-          else
-            TAGS="latest"
-          fi
+          # The version's own tag is always published, by the merge job. The
+          # aliases it may affect are decided later, in the aliases job.
+          TAG="$VERSION"
+          ALIASES='[]'
+          if [ -z "$VERSION" ]; then
+            # Manual run without a version: this build becomes `latest` itself.
+            TAG="latest"
+            ALIASES='["latest"]'
+          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            ALIASES="[\"${VERSION%.*}\",\"latest\"]"
+          fi # Anything else is a test release: it never moves a stable alias.
 
           {
-            echo "tags=$TAGS"
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "aliases=$ALIASES"
             echo "dockerhub_enabled=$DH_ENABLED"
           } >> "$GITHUB_OUTPUT"
-          echo "tags=$TAGS | dockerhub=$DH_ENABLED"
+          echo "tag=$TAG | aliases=$ALIASES | dockerhub=$DH_ENABLED"
 
   # ── Build each architecture natively, push by digest (no tags yet) ──────────
   build:
@@ -175,7 +176,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # ── Combine the per-arch digests into one multi-arch manifest, apply tags ───
+  # ── Combine the per-arch digests into one multi-arch manifest, apply the tag ─
   merge:
     name: Merge manifest
     needs: [prepare, build]
@@ -211,7 +212,7 @@ jobs:
           REPO: ${{ github.repository }}
           DH_ENABLED: ${{ needs.prepare.outputs.dockerhub_enabled }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          TAGS: ${{ needs.prepare.outputs.tags }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
           GHCR="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
@@ -220,34 +221,122 @@ jobs:
           # Per-platform manifest digests are content-addressed and identical
           # across registries, so the same digest set applies to every image.
           for image in $IMAGES; do
-            tag_args=""
-            for t in $TAGS; do tag_args="$tag_args -t ${image}:${t}"; done
             src=""
             for d in *; do src="$src ${image}@sha256:${d}"; done
-            echo "::group::imagetools create → ${image} [${TAGS}]"
+            echo "::group::imagetools create → ${image} [${TAG}]"
             # shellcheck disable=SC2086
-            docker buildx imagetools create $tag_args $src
+            docker buildx imagetools create -t "${image}:${TAG}" $src
             echo "::endgroup::"
           done
 
       - name: Inspect published image
         env:
           REPO: ${{ github.repository }}
-          TAGS: ${{ needs.prepare.outputs.tags }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
           GHCR="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
-          docker buildx imagetools inspect "${GHCR}:${TAGS%% *}"
+          docker buildx imagetools inspect "${GHCR}:${TAG}"
+
+  # ── Move the floating tags (X.Y, latest), one run at a time per tag ─────────
+  # GitHub keeps a single pending job per concurrency group and cancels the one
+  # that was waiting. So a job never reasons about its own version only: it
+  # points the alias at the newest release published so far, which also does the
+  # work of a job that was cancelled. The versions' own tags are out of reach of
+  # that cancellation, in the merge job.
+  aliases:
+    name: Alias ${{ matrix.alias }}
+    needs: [prepare, merge]
+    if: needs.prepare.outputs.aliases != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        alias: ${{ fromJSON(needs.prepare.outputs.aliases) }}
+    concurrency:
+      group: docker-publish-alias-${{ matrix.alias }}
+      cancel-in-progress: false
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: needs.prepare.outputs.dockerhub_enabled == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Point the alias at the newest published release
+        id: move
+        env:
+          ALIAS: ${{ matrix.alias }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          SHA: ${{ github.sha }}
+          DH_ENABLED: ${{ needs.prepare.outputs.dockerhub_enabled }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          set -euo pipefail
+          if [ -z "$VERSION" ]; then
+            echo "ref=$SHA" >> "$GITHUB_OUTPUT" # the merge job published `latest`
+            exit 0
+          fi
+
+          # A failing lookup stops the job (set -e) rather than guessing.
+          RELEASES="$(git ls-remote --tags --refs "$REPO_URL")"
+          STABLE="$(printf '%s\n' "$RELEASES" | sed -nE 's#^.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$#\1#p')"
+          if [ -z "$STABLE" ]; then
+            echo "::error::No release tags found, cannot tell which version is the newest."
+            exit 1
+          fi
+          CANDIDATES="$(printf '%s\n%s\n' "$STABLE" "$VERSION" | awk -F. -v alias="$ALIAS" 'alias == "latest" || $1"."$2 == alias' | sort -Vru)"
+
+          IMAGES="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+          if [ "$DH_ENABLED" = "true" ]; then IMAGES="$IMAGES docker.io/${DOCKERHUB_USERNAME}/cimaise"; fi
+          for image in $IMAGES; do
+            # Newest first. A release still being built has no image yet: its own
+            # run comes back here. Any other error must not pass for a missing
+            # image, or the alias would move backwards.
+            target=""
+            for candidate in $CANDIDATES; do
+              if message="$(docker buildx imagetools inspect "${image}:${candidate}" 2>&1)"; then
+                target="$candidate"
+                break
+              fi
+              case "$message" in
+                *"not found"*|*"manifest unknown"*) ;;
+                *) echo "::error::Cannot look up ${candidate}: ${message}"; exit 1 ;;
+              esac
+            done
+            if [ -z "$target" ]; then
+              echo "::error::No published image found for ${ALIAS}."
+              exit 1
+            fi
+            docker buildx imagetools create -t "${image}:${ALIAS}" "${image}:${target}"
+            echo "${ALIAS} -> ${target}"
+          done
+          if [ "$target" = "$VERSION" ]; then REF="$SHA"; else REF="refs/tags/v$target"; fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
 
       # Keep the Docker Hub repository page (overview + short description) in
-      # sync with the repo on every release. Needs the checkout because the
-      # merge job otherwise runs without sources.
+      # sync with the release behind `latest`.
       - name: Checkout (for Docker Hub README)
-        if: needs.prepare.outputs.dockerhub_enabled == 'true'
+        if: matrix.alias == 'latest' && needs.prepare.outputs.dockerhub_enabled == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.move.outputs.ref }}
 
       - name: Sync Docker Hub repository description
-        if: needs.prepare.outputs.dockerhub_enabled == 'true'
+        if: matrix.alias == 'latest' && needs.prepare.outputs.dockerhub_enabled == 'true'
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}

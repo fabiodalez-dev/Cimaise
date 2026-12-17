@@ -20,7 +20,8 @@ class Database
         private readonly ?string $password = null,
         private readonly string $charset = 'utf8mb4',
         private readonly string $collation = 'utf8mb4_unicode_ci',
-        private readonly bool $isSqlite = false
+        private readonly bool $isSqlite = false,
+        ?string $pinnedIp = null
     ) {
         if ($this->isSqlite) {
             // SQLite mode
@@ -34,7 +35,7 @@ class Database
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
             ];
-            $this->pdo = new PDO($dsn, null, null, $options);
+            $this->pdo = new SqliteConnection($dsn, null, null, $options);
             $this->pdo->exec('PRAGMA foreign_keys = ON');
             // Transactions and direct PDO statements are not retried by
             // SqliteRetry, so they rely on SQLite waiting for the lock itself.
@@ -42,98 +43,171 @@ class Database
             SqliteRetry::run($this->pdo, fn () => $this->pdo->exec('PRAGMA journal_mode = WAL'));
         } else {
             // MySQL mode
-            //
-            // F019: SSRF / DNS-rebinding TOCTOU mitigation.
-            // The installer resolves the user-supplied hostname at validation time and
-            // (when the resolved IP differs from the hostname) persists it as
-            // DB_HOST_PINNED_IP. At runtime we connect to that pinned IP when present
-            // so a later DNS change cannot redirect the connection to cloud-metadata
-            // or link-local hosts. The original hostname is preserved in $this->host
-            // for TLS SNI / certificate validation — managed MySQL (RDS, Cloud SQL,
-            // ...) rejects connections that skip SNI. If the PDO MySQL driver does
-            // not expose a knob to set SNI independently of the connect host, the
-            // pinned IP is still safe because the installer-side blocklist already
-            // rejected metadata endpoints; we re-validate the pinned IP here against
-            // the same blocklist before use.
-            $connectHost = $this->host;
-            $pinnedIp = $this->resolvePinnedIp();
-            if ($pinnedIp !== null) {
-                $connectHost = $pinnedIp;
-            }
-
-            $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $connectHost, $this->port, $this->database, $this->charset);
             $options = [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
             ];
-            $this->pdo = new PDO($dsn, $this->username, $this->password, $options);
+            $this->pdo = self::connectMysql(
+                (string) $this->host,
+                (int) $this->port,
+                (string) $this->database,
+                (string) $this->username,
+                (string) $this->password,
+                $this->charset,
+                $options,
+                $pinnedIp ?? self::pinnedIpFromEnvironment()
+            );
             $this->pdo->exec("SET NAMES '{$this->charset}' COLLATE '{$this->collation}'");
         }
     }
 
     /**
-     * F019: Read and validate DB_HOST_PINNED_IP from the environment.
+     * Open a MySQL connection, resolving the host on every call so the site
+     * follows a database server that changes address.
      *
-     * Returns the pinned IP only when (a) it is set, (b) it parses as a valid IP,
-     * and (c) it is not in the cloud-metadata / link-local blocklist. Otherwise
-     * returns null and the connect falls back to the configured hostname.
+     * F019: the address handed to PDO is the one checked here, never the name,
+     * so a second DNS answer cannot redirect the connection to a forbidden host.
      *
-     * The blocklist mirrors the one applied by the installer
-     * (public/installer.php). We only enforce it here when DB_HOST_PINNED_IP is
-     * set, so legitimate runtime overrides that use a plain DB_HOST are not
-     * affected.
+     * @param array<int, mixed> $options PDO options.
+     * @param (callable(string): iterable<string>)|null $resolver Test seam; null uses the system resolver.
      */
-    private function resolvePinnedIp(): ?string
+    public static function connectMysql(
+        string $host,
+        int $port,
+        ?string $database,
+        string $username,
+        string $password,
+        string $charset = 'utf8mb4',
+        array $options = [],
+        ?string $pinnedIp = null,
+        ?callable $resolver = null
+    ): PDO {
+        $lastError = null;
+        foreach (self::mysqlTargets($host, $pinnedIp, $resolver) as $target) {
+            $dsn = sprintf('mysql:host=%s;port=%d;', $target, $port)
+                . ($database !== null ? "dbname={$database};" : '')
+                . "charset={$charset}";
+            try {
+                return new PDO($dsn, $username, $password, $options);
+            } catch (\PDOException $e) {
+                // Only an unreachable address justifies trying the next one.
+                if (!in_array((int) $e->getCode(), [2002, 2003, 2005], true)) {
+                    throw $e;
+                }
+                $lastError = $e;
+            }
+        }
+        throw $lastError ?? new \PDOException('Cannot resolve the database host');
+    }
+
+    /**
+     * Addresses to try for a MySQL host, in order and already checked.
+     *
+     * $pinnedIp is the DB_HOST_PINNED_IP written by older installers: it is used
+     * only when the name does not resolve, and for "localhost", which those
+     * installs reach over TCP rather than through the socket.
+     *
+     * @param (callable(string): iterable<string>)|null $resolver
+     * @return \Generator<int, string>
+     */
+    public static function mysqlTargets(string $host, ?string $pinnedIp = null, ?callable $resolver = null): \Generator
     {
-        $pinned = null;
-        if (array_key_exists('DB_HOST_PINNED_IP', $_ENV) && $_ENV['DB_HOST_PINNED_IP'] !== '') {
-            $pinned = (string)$_ENV['DB_HOST_PINNED_IP'];
-        } elseif (array_key_exists('DB_HOST_PINNED_IP', $_SERVER) && $_SERVER['DB_HOST_PINNED_IP'] !== '') {
-            $pinned = (string)$_SERVER['DB_HOST_PINNED_IP'];
-        } else {
-            $env = getenv('DB_HOST_PINNED_IP');
-            if ($env !== false && $env !== '') {
-                $pinned = $env;
+        $host = trim($host, " \t[]");
+        if ($pinnedIp !== null
+            && (filter_var($pinnedIp, FILTER_VALIDATE_IP) === false || self::isForbiddenAddress($pinnedIp))) {
+            $pinnedIp = null;
+        }
+
+        if (strcasecmp($host, 'localhost') === 0) {
+            yield $pinnedIp !== null && (str_starts_with($pinnedIp, '127.') || $pinnedIp === '::1')
+                ? $pinnedIp : 'localhost';
+            return;
+        }
+
+        $addresses = filter_var($host, FILTER_VALIDATE_IP) !== false
+            ? [$host]
+            : ($resolver ?? self::resolveHost(...))($host);
+        $usable = false;
+        $forbidden = false;
+        foreach ($addresses as $address) {
+            if (self::isForbiddenAddress($address)) {
+                $forbidden = true;
+                continue;
+            }
+            $usable = true;
+            yield $address;
+        }
+        if ($usable) {
+            return;
+        }
+        if ($forbidden) {
+            throw new \PDOException('The database host points to a forbidden address');
+        }
+        if ($pinnedIp === null) {
+            throw new \PDOException('Cannot resolve the database host');
+        }
+        yield $pinnedIp;
+    }
+
+    /**
+     * Cloud metadata and link-local addresses, in any IPv4 or IPv6 spelling:
+     * 169.254.0.0/16, 100.100.100.200, fe80::/10 and the AWS range that holds
+     * fd00:ec2::254. Private ranges are normal for a database and stay allowed.
+     */
+    public static function isForbiddenAddress(string $address): bool
+    {
+        $packed = @inet_pton(explode('%', $address, 2)[0]);
+        if ($packed === false) {
+            return true;
+        }
+        if (strlen($packed) === 16) {
+            if ((ord($packed[0]) === 0xfe && (ord($packed[1]) & 0xc0) === 0x80)
+                || str_starts_with($packed, "\xfd\x00\x0e\xc2")) {
+                return true;
+            }
+            // IPv4 carried inside IPv6: ::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::a.b.c.d
+            $embedded = [
+                str_repeat("\0", 10) . "\xff\xff",
+                str_repeat("\0", 12),
+                "\x00\x64\xff\x9b" . str_repeat("\0", 8),
+            ];
+            if (!in_array(substr($packed, 0, 12), $embedded, true)) {
+                return false;
+            }
+            $packed = substr($packed, 12);
+        }
+        return str_starts_with($packed, "\xa9\xfe") || $packed === "\x64\x64\x64\xc8";
+    }
+
+    /** @return \Generator<int, string> IPv4 first; IPv6 is looked up only when needed. */
+    private static function resolveHost(string $host): \Generator
+    {
+        foreach (@gethostbynamel($host) ?: [] as $address) {
+            yield $address;
+        }
+        if (function_exists('socket_addrinfo_lookup')) {
+            // Unlike dns_get_record() this also honours /etc/hosts.
+            $hints = ['ai_family' => AF_INET6, 'ai_socktype' => SOCK_STREAM];
+            foreach (@socket_addrinfo_lookup($host, null, $hints) ?: [] as $info) {
+                $address = socket_addrinfo_explain($info)['ai_addr']['sin6_addr'] ?? null;
+                if (is_string($address)) {
+                    yield $address;
+                }
+            }
+        } elseif (function_exists('dns_get_record')) {
+            foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $record) {
+                if (!empty($record['ipv6'])) {
+                    yield (string) $record['ipv6'];
+                }
             }
         }
+    }
 
-        if ($pinned === null) {
-            return null;
-        }
-
-        if (!filter_var($pinned, FILTER_VALIDATE_IP)) {
-            return null;
-        }
-
-        $blocked = ['169.254.169.254', '100.100.100.200', '::ffff:169.254.169.254', 'fd00:ec2::254'];
-        foreach ($blocked as $b) {
-            if (strcasecmp($pinned, $b) === 0) {
-                return null;
-            }
-        }
-        // Use 'fd00:ec2:' (one trailing colon) — matches the canonical
-        // AWS IMDS IPv6 range `fd00:ec2::254` AND any future variant on
-        // the same prefix. Must stay symmetric with public/installer.php
-        // L80 so an IP that one path rejects is not silently accepted by
-        // the other.
-        //
-        // F008-related: extend the v4-mapped (`::ffff:`) and v4-compatible
-        // (`::`) IPv6 prefixes to the full link-local /16 — without this an
-        // attacker can hit e.g. `::ffff:169.254.0.42` (or any other host in
-        // the 169.254.0.0/16 range, common on cloud overlay networks) and
-        // bypass the exact-string entry in $blocked.
-        if (
-            stripos($pinned, 'fe80:') === 0
-            || stripos($pinned, '169.254.') === 0
-            || stripos($pinned, 'fd00:ec2:') === 0
-            || stripos($pinned, '::ffff:169.254.') === 0
-            || stripos($pinned, '::169.254.') === 0
-        ) {
-            return null;
-        }
-
-        return $pinned;
+    private static function pinnedIpFromEnvironment(): ?string
+    {
+        $value = $_ENV['DB_HOST_PINNED_IP'] ?? $_SERVER['DB_HOST_PINNED_IP'] ?? getenv('DB_HOST_PINNED_IP');
+        return is_string($value) && $value !== '' ? $value : null;
     }
 
     public function pdo(): PDO
@@ -150,6 +224,29 @@ class Database
         return $this->isSqlite
             ? 'sqlite:' . (string) $this->database
             : 'mysql:' . (string) $this->host . ':' . (string) $this->port . '/' . (string) $this->database;
+    }
+
+    /**
+     * Run $work with a shorter wait for locks held by other connections, then
+     * restore the previous one. For optional work that can be tried again later.
+     * MySQL waits whole seconds, at least one.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function withLockTimeout(PDO $pdo, int $milliseconds, callable $work): mixed
+    {
+        [$read, $write, $value] = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? ['PRAGMA busy_timeout', 'PRAGMA busy_timeout = ', max(0, $milliseconds)]
+            : ['SELECT @@SESSION.innodb_lock_wait_timeout', 'SET SESSION innodb_lock_wait_timeout = ', max(1, (int) ceil($milliseconds / 1000))];
+        $previous = (int) $pdo->query($read)->fetchColumn();
+        $pdo->exec($write . min($value, $previous));
+        try {
+            return $work();
+        } finally {
+            $pdo->exec($write . $previous);
+        }
     }
 
     /**

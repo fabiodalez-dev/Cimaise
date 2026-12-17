@@ -140,6 +140,15 @@ class UploadController extends BaseController
                 Logger::warning('UploadController: cache invalidation failed for album ' . $albumId . ': ' . $e->getMessage(), [], 'upload');
             }
 
+            if (!empty($meta['id'])) {
+                \App\Support\Hooks::doAction('image_uploaded', (int)$meta['id'], [
+                    'filename' => (string)$file->getClientFilename(),
+                    'album_id' => $albumId,
+                    'file_size' => $file->getSize(),
+                    'mime_type' => $meta['mime'] ?? null,
+                ]);
+            }
+
             // Also expose id at top-level for existing frontend logic
             $payload = [
                 'ok' => true,

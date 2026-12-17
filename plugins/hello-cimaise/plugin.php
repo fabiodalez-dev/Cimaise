@@ -29,7 +29,6 @@ if (!defined('CIMAISE_VERSION')) {
  * Hello Cimaise Plugin
  *
  * Demonstrates basic plugin functionality:
- * - Adding an admin menu item and a settings tab
  * - Reading the plugin's own settings and acting on them
  * - Hooking into the application lifecycle
  * - Safely emitting HTML and writing logs
@@ -52,17 +51,11 @@ class HelloCimaisePlugin
         // Application lifecycle
         Hooks::addAction('cimaise_init', [$this, 'onAppInit'], 10, self::PLUGIN_NAME);
 
-        // Admin menu
-        Hooks::addFilter('admin_menu_items', [$this, 'addMenuItems'], 10, self::PLUGIN_NAME);
-
-        // Settings tab
-        Hooks::addFilter('settings_tabs', [$this, 'addSettingsTab'], 10, self::PLUGIN_NAME);
-
         // Log album creation
-        Hooks::addAction('album_after_create', [$this, 'logAlbumCreation'], 10, self::PLUGIN_NAME);
+        Hooks::addAction('album_created', [$this, 'logAlbumCreation'], 10, self::PLUGIN_NAME);
 
         // Add custom message to frontend footer
-        Hooks::addFilter('footer_content', [$this, 'addFooterMessage'], 10, self::PLUGIN_NAME);
+        Hooks::addAction('frontend_footer', [$this, 'renderFooterMessage'], 10, self::PLUGIN_NAME);
     }
 
     /**
@@ -97,61 +90,7 @@ class HelloCimaisePlugin
     }
 
     /**
-     * Hook: admin_menu_items (filter)
-     */
-    public function addMenuItems(array $menuItems): array
-    {
-        $menuItems[] = [
-            'title' => 'Hello Plugin',
-            'url' => '/admin/hello-plugin',
-            'icon' => '👋',
-            'position' => 999,
-        ];
-
-        return $menuItems;
-    }
-
-    /**
-     * Hook: settings_tabs (filter)
-     */
-    public function addSettingsTab(array $tabs): array
-    {
-        $tabs['hello'] = [
-            'title' => 'Hello Plugin',
-            'icon' => 'hand-wave',
-            'description' => 'Settings for Hello Cimaise plugin',
-            'fields' => [
-                'hello_enabled' => [
-                    'type' => 'checkbox',
-                    'label' => 'Enable Hello Plugin',
-                    'description' => 'Show the footer message',
-                    'default' => true
-                ],
-                'hello_message' => [
-                    'type' => 'text',
-                    'label' => 'Welcome Message',
-                    'description' => 'Custom message shown in the footer',
-                    'default' => 'Powered by Hello Cimaise Plugin!',
-                    'placeholder' => 'Enter your message...'
-                ],
-                'hello_log_level' => [
-                    'type' => 'select',
-                    'label' => 'Log Level',
-                    'description' => 'How verbose should logging be?',
-                    'options' => [
-                        'none' => 'None (disable logging)',
-                        'debug' => 'Everything (debug)'
-                    ],
-                    'default' => 'none'
-                ]
-            ]
-        ];
-
-        return $tabs;
-    }
-
-    /**
-     * Hook: album_after_create (action)
+     * Hook: album_created (action)
      * Log when a new album is created. The title is user-controlled, so strip
      * CR/LF before logging — otherwise a crafted title could forge extra log
      * lines (log injection).
@@ -166,28 +105,26 @@ class HelloCimaisePlugin
     }
 
     /**
-     * Hook: footer_content (filter)
-     * Append a message to the frontend footer. The `footer_content` filter
-     * output is rendered as raw HTML (is_safe:html), so ANYTHING interpolated
-     * here MUST be escaped — the message is admin-editable free text and would
-     * otherwise be a stored-XSS sink.
+     * Hook: frontend_footer (action)
+     * Print a message in the frontend footer. What an action prints is raw
+     * HTML, so ANYTHING interpolated here MUST be escaped — the message is
+     * admin-editable free text and would otherwise be a stored-XSS sink.
      */
-    public function addFooterMessage(string $html): string
+    public function renderFooterMessage(): void
     {
-        if (!$this->setting('hello_enabled', true)) {
-            return $html;
+        // Off unless asked for: bundled plugins are active on every new site.
+        if (!\App\Services\SettingsService::boolean($this->setting('hello_enabled', false), false)) {
+            return;
         }
 
         $message = (string)$this->setting('hello_message', 'Powered by Hello Cimaise Plugin!');
         $safeMessage = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
 
-        $customHtml = <<<HTML
+        echo <<<HTML
         <div class="hello-plugin-footer" style="text-align: center; padding: 10px; color: #666; font-size: 0.9em;">
             <p>👋 {$safeMessage}</p>
         </div>
         HTML;
-
-        return $html . $customHtml;
     }
 }
 

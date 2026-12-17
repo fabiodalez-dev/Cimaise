@@ -67,9 +67,6 @@ class CustomTemplatesProPlugin
         // Sidebar menu
         Hooks::addAction('admin_sidebar_navigation', [$this, 'addSidebarMenu'], 10, self::PLUGIN_NAME);
 
-        // Template hooks - Gallerie
-        Hooks::addFilter('available_gallery_templates', [$this, 'addCustomGalleryTemplates'], 10, self::PLUGIN_NAME);
-
         // Template hooks - Homepage
         Hooks::addFilter('available_home_templates', [$this, 'addCustomHomeTemplates'], 10, self::PLUGIN_NAME);
 
@@ -81,12 +78,6 @@ class CustomTemplatesProPlugin
 
         // Twig extensions
         Hooks::addAction('twig_environment', [$this, 'registerTwigExtension'], 10, self::PLUGIN_NAME);
-
-        // Frontend assets
-        Hooks::addAction('frontend_head', [$this, 'addFrontendAssets'], 10, self::PLUGIN_NAME);
-
-        // Template rendering
-        Hooks::addFilter('gallery_template_path', [$this, 'resolveGalleryTemplatePath'], 10, self::PLUGIN_NAME);
 
         $this->log("Custom Templates Pro plugin initialized v" . self::VERSION);
     }
@@ -116,20 +107,6 @@ class CustomTemplatesProPlugin
                 <i class="fas fa-palette"></i><span class="nav-text"><span class="nav-title">{$title}</span><span class="nav-sub">{$subtitle}</span></span>
             </a>
 HTML;
-    }
-
-    /**
-     * Hook: available_gallery_templates
-     * Aggiunge template gallerie custom
-     */
-    public function addCustomGalleryTemplates(array $templates): array
-    {
-        if (!$this->integrationService) {
-            return $templates;
-        }
-
-        $customTemplates = $this->integrationService->getGalleryTemplatesForCore();
-        return array_merge($templates, $customTemplates);
     }
 
     /**
@@ -198,41 +175,13 @@ HTML;
             }
 
             $twig->getEnvironment()->addExtension(
-                new PluginTranslationTwigExtension($pluginTranslator)
+                new PluginTranslationTwigExtension($pluginTranslator, $this->integrationService)
             );
         } catch (\Throwable $e) {
             if (self::DEBUG) {
                 error_log("Custom Templates Pro: Could not register Twig extension: " . $e->getMessage());
             }
         }
-    }
-
-    /**
-     * Hook: frontend_head
-     * Aggiunge assets CSS/JS dei template custom
-     */
-    public function addFrontendAssets(): void
-    {
-        // Questo hook verrà chiamato nel template
-        // Gli asset specifici vengono caricati per ogni template
-    }
-
-    /**
-     * Hook: gallery_template_path
-     * Risolve il path del template galleria custom
-     */
-    public function resolveGalleryTemplatePath(string $path, int $templateId): string
-    {
-        if (!$this->integrationService) {
-            return $path;
-        }
-
-        if ($this->integrationService->isCustomTemplate($templateId)) {
-            $customPath = $this->integrationService->getGalleryTemplatePath($templateId);
-            return $customPath ?? $path;
-        }
-
-        return $path;
     }
 
     private static function log(string $message): void

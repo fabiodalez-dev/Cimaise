@@ -46,27 +46,6 @@ class HomeImageService
     private const MAX_GRID_LIMIT = 5000;
 
     /**
-     * Diversity headroom: how many extra rows to fetch on top of the requested
-     * limit so we have a small pool to enforce album-per-image variety.
-     * 1.5x was chosen instead of the previous 3x — empirically a 50% overhead
-     * is plenty for diversity selection on realistic libraries and avoids
-     * pulling hundreds of unused rows for a 12-image initial render.
-     */
-    private const DIVERSITY_HEADROOM = 1.5;
-
-    /**
-     * Calculate optimal fetch limit based on requested limit.
-     * Multiplier kept small to avoid reading 150 rows just to display 12.
-     */
-    private function calculateFetchLimit(int $requestedLimit): int
-    {
-        $padded = (int) ceil($requestedLimit * self::DIVERSITY_HEADROOM);
-        // Always fetch at least a few extra rows to avoid degenerate cases on tiny limits
-        $padded = max($padded, $requestedLimit + 6);
-        return min($padded, self::MAX_FETCH_LIMIT);
-    }
-
-    /**
      * Normalize category_slugs for cross-database consistency.
      * GROUP_CONCAT order is non-deterministic (SQLite vs MySQL), so we sort and dedupe in PHP.
      * This ensures stable cache keys and ETags regardless of database driver.
@@ -113,14 +92,150 @@ class HomeImageService
     public function getInitialImages(int $limit = self::DEFAULT_INITIAL_LIMIT, bool $includeNsfw = false): array
     {
         $limit = max(1, min($limit, self::MAX_FETCH_LIMIT));
-        $pdo = $this->db->pdo();
-        $homeVisibilitySql = (new HomeAlbumVisibility($this->db))->eligibleSql();
-        $albumLimitSql = $this->classicAlbumLimitSql();
+        // ETag stability: the order is seeded from the current UTC date plus the
+        // eligible content, so it is the same within a day for a given library
+        // (page_cache data_hash, 304s) but still rotates daily.
+        $pick = $this->pickAcrossAlbums($limit, $includeNsfw, [], [], gmdate('Y-m-d'));
 
-        // Fetch images from published albums with LIMIT to prevent memory issues
-        // Uses ORDER BY album_id to improve album distribution within the limit
-        // REFACTORED: Use LEFT JOIN + GROUP BY instead of correlated subquery to avoid N+1 performance hit
-        $stmt = $pdo->prepare("
+        return [
+            'images' => $pick['images'],
+            'shownImageIds' => array_map(static fn (array $image): int => (int) $image['id'], $pick['images']),
+            'shownAlbumIds' => $pick['newAlbumIds'],
+            'totalAlbums' => $pick['albums'],
+            'totalImages' => $pick['available'],
+        ];
+    }
+
+    /**
+     * One photo of every album first, then further rounds until the limit.
+     *
+     * The albums are chosen from a per-album count BEFORE any LIMIT: cutting the
+     * photo list first let one large album take every place and kept the others
+     * off the home page.
+     *
+     * @param int[] $excludeImageIds
+     * @param int[] $representedAlbumIds Albums already on the page: they only fill up
+     * @param string|null $seed Makes the choice repeatable for the same content; null = random
+     * @return array{images: list<array<string, mixed>>, newAlbumIds: list<int>, albums: int, available: int}
+     */
+    private function pickAcrossAlbums(
+        int $limit,
+        bool $includeNsfw,
+        array $excludeImageIds,
+        array $representedAlbumIds,
+        ?string $seed = null
+    ): array {
+        $pdo = $this->db->pdo();
+        $excluded = array_values(array_unique(array_filter(array_map(intval(...), $excludeImageIds), static fn (int $id): bool => $id > 0)));
+        $eligible = 'a.is_published = 1'
+            . ($includeNsfw ? '' : ' AND a.is_nsfw = 0')
+            . (new HomeAlbumVisibility($this->db))->eligibleSql()
+            . $this->classicAlbumLimitSql();
+        $where = $eligible . ($excluded === [] ? '' : ' AND i.id NOT IN (' . implode(',', $excluded) . ')');
+
+        $rows = $pdo->query("
+            SELECT i.album_id, COUNT(*) AS photos, MAX(i.id) AS newest
+            FROM images i
+            JOIN albums a ON a.id = i.album_id
+            WHERE {$where}
+            GROUP BY i.album_id
+            ORDER BY i.album_id
+        ")->fetchAll(\PDO::FETCH_ASSOC);
+        $left = [];
+        foreach ($rows as $row) {
+            $left[(int) $row['album_id']] = (int) $row['photos'];
+        }
+        $result = ['images' => [], 'newAlbumIds' => [], 'albums' => count($left), 'available' => array_sum($left)];
+        if ($left === []) {
+            return $result;
+        }
+
+        if ($seed !== null) {
+            mt_srand(crc32($seed . ':' . json_encode(array_map(array_values(...), $rows), JSON_NUMERIC_CHECK)));
+        }
+        try {
+            $order = array_keys($left);
+            shuffle($order);
+            $new = array_values(array_diff($order, array_map(intval(...), $representedAlbumIds)));
+            $result['newAlbumIds'] = array_slice($new, 0, $limit);
+
+            $quota = array_fill_keys($result['newAlbumIds'], 1);
+            $free = $limit - count($quota);
+            while ($free > 0) {
+                $given = 0;
+                foreach ($order as $albumId) {
+                    if ($free > 0 && ($quota[$albumId] ?? 0) < $left[$albumId]) {
+                        $quota[$albumId] = ($quota[$albumId] ?? 0) + 1;
+                        $free--;
+                        $given++;
+                    }
+                }
+                if ($given === 0) {
+                    break;
+                }
+            }
+
+            $ids = $this->pickIds($quota, $eligible, $excluded);
+            shuffle($ids);
+        } finally {
+            if ($seed !== null) {
+                // Do not leave other code on this predictable sequence.
+                mt_srand();
+            }
+        }
+
+        $result['images'] = $this->loadImages($ids, $where);
+        $result['newAlbumIds'] = array_values(array_intersect($result['newAlbumIds'], array_column($result['images'], 'album_id')));
+
+        return $result;
+    }
+
+    /**
+     * Random photos of each album, chosen by the database: an album can hold
+     * far more photos than the page needs. One statement for all albums.
+     *
+     * @param array<int, int> $quota Album ID => number of photos, at most MAX_FETCH_LIMIT albums
+     * @param int[] $excluded
+     * @return list<int>
+     */
+    private function pickIds(array $quota, string $eligible, array $excluded): array
+    {
+        $pdo = $this->db->pdo();
+        // Each part below lists only the exclusions of its own album, so a long
+        // list is not repeated for every album.
+        $shown = $excluded === [] ? [] : $pdo->query(
+            'SELECT album_id, id FROM images WHERE id IN (' . implode(',', $excluded) . ')'
+        )->fetchAll(\PDO::FETCH_COLUMN | \PDO::FETCH_GROUP);
+
+        $parts = [];
+        foreach ($quota as $albumId => $wanted) {
+            $skip = isset($shown[$albumId]) ? ' AND i.id NOT IN (' . implode(',', array_map(intval(...), $shown[$albumId])) . ')' : '';
+            // Random order that also works with a seed, unlike RAND(): the
+            // factor keeps the product of a 32-bit ID inside 64 bits.
+            $order = '(i.id * ' . mt_rand(1, 0x3FFFFFFF) . ' + ' . mt_rand(0, 0x3FFFFFFF) . ') % 2147483647';
+            $parts[] = "SELECT id FROM (
+                SELECT i.id FROM images i JOIN albums a ON a.id = i.album_id
+                WHERE i.album_id = {$albumId} AND {$eligible}{$skip}
+                ORDER BY {$order}, i.id LIMIT {$wanted}
+            ) pick{$albumId}";
+        }
+        $ids = array_map(intval(...), $pdo->query(implode(' UNION ALL ', $parts))->fetchAll(\PDO::FETCH_COLUMN));
+        sort($ids); // UNION promises no order, and the seeded shuffle needs one
+
+        return $ids;
+    }
+
+    /**
+     * @param int[] $ids
+     * @param string $where Who may be shown, checked again: an album can be withdrawn after the choice
+     * @return list<array<string, mixed>> Rows in the order of $ids
+     */
+    private function loadImages(array $ids, string $where): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $rows = $this->db->pdo()->query("
             SELECT i.id, i.album_id, i.original_path, i.width, i.height, i.alt_text, i.caption,
                    a.title as album_title, a.slug as album_slug, a.excerpt as album_description,
                    GROUP_CONCAT(c.slug) as category_slugs
@@ -128,116 +243,12 @@ class HomeImageService
             JOIN albums a ON a.id = i.album_id
             LEFT JOIN album_category ac ON ac.album_id = a.id
             LEFT JOIN categories c ON c.id = ac.category_id
-            WHERE a.is_published = 1
-              AND (:include_nsfw = 1 OR a.is_nsfw = 0)
-              {$homeVisibilitySql}
-            {$albumLimitSql}
+            WHERE {$where} AND i.id IN (" . implode(',', array_map(intval(...), $ids)) . ')
             GROUP BY i.id
-            ORDER BY a.id, i.sort_order
-            LIMIT :max_fetch
-        ");
-        $stmt->bindValue(':include_nsfw', $includeNsfw ? 1 : 0, \PDO::PARAM_INT);
-        $stmt->bindValue(':max_fetch', $this->calculateFetchLimit($limit), \PDO::PARAM_INT);
-        $stmt->execute();
-        $rawImages = $this->normalizeCategorySlugs($stmt->fetchAll(\PDO::FETCH_ASSOC));
+        ')->fetchAll(\PDO::FETCH_ASSOC);
+        $byId = array_column($this->normalizeCategorySlugs($rows), null, 'id');
 
-        // True library size: the fetch above is LIMIT-capped, so count($rawImages) would
-        // under-report the total and produce a wrong total_images / a spurious load-more
-        // spinner for small libraries. Count with the same predicates, no limit.
-        $countStmt = $pdo->prepare("
-            SELECT COUNT(*)
-            FROM images i
-            JOIN albums a ON a.id = i.album_id
-            WHERE a.is_published = 1
-              AND (:include_nsfw = 1 OR a.is_nsfw = 0)
-              {$homeVisibilitySql}
-              {$albumLimitSql}
-        ");
-        $countStmt->bindValue(':include_nsfw', $includeNsfw ? 1 : 0, \PDO::PARAM_INT);
-        $countStmt->execute();
-        $totalImages = (int) $countStmt->fetchColumn();
-
-        // Group by album
-        $imagesByAlbum = [];
-        foreach ($rawImages as $image) {
-            $albumId = (int) $image['album_id'];
-            if (!isset($imagesByAlbum[$albumId])) {
-                $imagesByAlbum[$albumId] = [];
-            }
-            $imagesByAlbum[$albumId][] = $image;
-        }
-
-        $totalAlbums = count($imagesByAlbum);
-
-        // Step 1: Pick one random image per album
-        $selectedImages = [];
-        $shownImageIds = [];
-        $shownAlbumIds = [];
-
-        // ETag stability: a truly random shuffle made every cache regeneration
-        // produce a different image order, so the page_cache data_hash (and the
-        // resulting ETag) changed even when content was identical — defeating
-        // 304 revalidation. Seed the global Mt19937 PRNG (which shuffle() and
-        // array_rand() use) deterministically from the current UTC date plus
-        // the candidate image-id set: the order is stable within a day for a
-        // given content state, but still rotates daily and on content changes.
-        // Randomness is restored with mt_srand() after selection (below).
-        mt_srand(crc32(gmdate('Y-m-d') . ':' . implode(',', array_column($rawImages, 'id'))));
-
-        // Shuffle album order for variety
-        $albumIds = array_keys($imagesByAlbum);
-        shuffle($albumIds);
-
-        foreach ($albumIds as $albumId) {
-            if (count($selectedImages) >= $limit) {
-                break;
-            }
-            $albumImages = $imagesByAlbum[$albumId];
-            $randomIndex = array_rand($albumImages);
-            $selectedImage = $albumImages[$randomIndex];
-            $selectedImages[] = $selectedImage;
-            $shownImageIds[] = (int) $selectedImage['id'];
-            $shownAlbumIds[] = $albumId;
-        }
-
-        // Step 2: If we need more images, fill from remaining pool
-        $currentCount = count($selectedImages);
-        if ($currentCount < $limit) {
-            $need = $limit - $currentCount;
-            $shownImageSet = array_flip($shownImageIds);
-            $remainingPool = [];
-
-            foreach ($rawImages as $image) {
-                if (!isset($shownImageSet[(int) $image['id']])) {
-                    $remainingPool[] = $image;
-                }
-            }
-
-            if ($remainingPool !== []) {
-                shuffle($remainingPool);
-                $additionalImages = array_slice($remainingPool, 0, $need);
-                foreach ($additionalImages as $img) {
-                    $selectedImages[] = $img;
-                    $shownImageIds[] = (int) $img['id'];
-                    // Don't add to shownAlbumIds here - these are filler images from already-shown albums
-                }
-            }
-        }
-
-        // Final shuffle for visual variety (still under the deterministic seed)
-        shuffle($selectedImages);
-
-        // Restore a random seed so the deterministic sequence above does not
-        // leak into other code using the global PRNG during this request.
-        mt_srand();
-
-        return [
-            'images' => $selectedImages,
-            'shownImageIds' => $shownImageIds,
-            'shownAlbumIds' => $shownAlbumIds,
-            'totalAlbums' => $totalAlbums,
-            'totalImages' => $totalImages,
-        ];
+        return array_values(array_filter(array_map(static fn (int $id): ?array => $byId[$id] ?? null, $ids)));
     }
 
     /**
@@ -388,7 +399,6 @@ class HomeImageService
     /**
      * Get more images for masonry progressive loading.
      * Ordered by newest albums first.
-     * Implements infinite looping.
      *
      * @param array $excludeImageIds Image IDs already shown
      * @param int $limit Maximum images to return
@@ -426,11 +436,10 @@ class HomeImageService
               {$homeVisibilitySql}
         ";
 
-        // 1. Try to fetch new images (respecting exclusions)
         $sql = $baseSql . "
               {$excludeClause}
             GROUP BY i.id
-            ORDER BY a.published_at DESC, a.id DESC, i.sort_order ASC
+            ORDER BY a.published_at DESC, a.id DESC, i.sort_order ASC, i.id ASC
             LIMIT ?
         ";
 
@@ -440,35 +449,14 @@ class HomeImageService
         foreach ($excludeIds as $id) {
             $stmt->bindValue($paramIndex++, $id, \PDO::PARAM_INT);
         }
-        $stmt->bindValue($paramIndex, $limit, \PDO::PARAM_INT);
+        $stmt->bindValue($paramIndex, $limit + 1, \PDO::PARAM_INT); // one extra tells whether more remain
         $stmt->execute();
         $images = $this->normalizeCategorySlugs($stmt->fetchAll(\PDO::FETCH_ASSOC));
 
-        // 2. Loop logic: If we didn't get enough images, fetch from the start
-        // ignoring exclusions (simulating a loop back to the top)
-        if (count($images) < $limit) {
-            $needed = $limit - count($images);
-
-            $loopSql = $baseSql . "
-                GROUP BY i.id
-                ORDER BY a.published_at DESC, a.id DESC, i.sort_order ASC
-                LIMIT ?
-            ";
-
-            $loopStmt = $pdo->prepare($loopSql);
-            $loopStmt->bindValue(1, $includeNsfw ? 1 : 0, \PDO::PARAM_INT);
-            $loopStmt->bindValue(2, $needed, \PDO::PARAM_INT);
-            $loopStmt->execute();
-            $loopImages = $this->normalizeCategorySlugs($loopStmt->fetchAll(\PDO::FETCH_ASSOC));
-
-            $images = array_merge($images, $loopImages);
-
-            // Edge case: If DB has very few images (fewer than needed), we might still be short.
-            // Duplicate them to fill the request if necessary, or just return what we have.
-            // For now, returning what we found (partial + wrap-around) is usually sufficient.
-        }
-
-        $hasMore = $limit > 0 && count($images) >= $limit;
+        // Only photos not shown yet: repeating the first ones filled the batch
+        // with photos the page drops as duplicates and never ended the loading.
+        $hasMore = count($images) > $limit;
+        $images = array_slice($images, 0, $limit);
 
         return [
             'images' => $images,
@@ -496,119 +484,12 @@ class HomeImageService
         bool $includeNsfw = false
     ): array {
         $limit = max(1, min($limit, self::MAX_FETCH_LIMIT));
-        $pdo = $this->db->pdo();
-        $homeVisibilitySql = (new HomeAlbumVisibility($this->db))->eligibleSql();
-
-        $albumLimitSql = $this->classicAlbumLimitSql();
-        $excludeIds = array_values(array_unique(array_filter(array_map(intval(...), $excludeImageIds), static fn ($id) => $id > 0)));
-        $excludeSql = $excludeIds ? ' AND i.id NOT IN (' . implode(',', $excludeIds) . ')' : '';
-
-        // Fetch eligible images with LIMIT to prevent memory issues
-        // REFACTORED: Use LEFT JOIN + GROUP BY instead of correlated subquery to avoid N+1 performance hit
-        $stmt = $pdo->prepare("
-            SELECT i.id, i.album_id, i.original_path, i.width, i.height, i.alt_text, i.caption,
-                   a.title as album_title, a.slug as album_slug, a.excerpt as album_description,
-                   GROUP_CONCAT(c.slug) as category_slugs
-            FROM images i
-            JOIN albums a ON a.id = i.album_id
-            LEFT JOIN album_category ac ON ac.album_id = a.id
-            LEFT JOIN categories c ON c.id = ac.category_id
-            WHERE a.is_published = 1
-              AND (:include_nsfw = 1 OR a.is_nsfw = 0)
-              {$homeVisibilitySql}
-            {$albumLimitSql}
-            {$excludeSql}
-            GROUP BY i.id
-            ORDER BY a.id, i.sort_order
-            LIMIT :max_fetch
-        ");
-        $stmt->bindValue(':include_nsfw', $includeNsfw ? 1 : 0, \PDO::PARAM_INT);
-        $stmt->bindValue(':max_fetch', $this->calculateFetchLimit($limit), \PDO::PARAM_INT);
-        $stmt->execute();
-        $allImages = $this->normalizeCategorySlugs($stmt->fetchAll(\PDO::FETCH_ASSOC));
-
-        $excludeImageSet = array_flip(array_map(intval(...), $excludeImageIds));
-        $excludeAlbumSet = array_flip(array_map(intval(...), $excludeAlbumIds));
-
-        // Separate images into two pools:
-        // 1. Images from NEW albums (priority)
-        // 2. Images from already-shown albums (filler)
-        $newAlbumImages = [];
-        $fillerImages = [];
-
-        foreach ($allImages as $image) {
-            $imageId = (int) $image['id'];
-            $albumId = (int) $image['album_id'];
-
-            // Skip already shown images
-            if (isset($excludeImageSet[$imageId])) {
-                continue;
-            }
-
-            if (!isset($excludeAlbumSet[$albumId])) {
-                // Image from a NEW album - priority
-                if (!isset($newAlbumImages[$albumId])) {
-                    $newAlbumImages[$albumId] = [];
-                }
-                $newAlbumImages[$albumId][] = $image;
-            } else {
-                // Image from already-shown album - filler
-                $fillerImages[] = $image;
-            }
-        }
-
-        $selectedImages = [];
-        $newAlbumIds = [];
-        $remainingNewImages = [];
-        $unprocessedNewAlbumIds = [];
-
-        // Step 1: Pick one image from each new album
-        $newAlbumIdList = array_keys($newAlbumImages);
-        shuffle($newAlbumIdList);
-
-        foreach ($newAlbumIdList as $index => $albumId) {
-            if (count($selectedImages) >= $limit) {
-                $unprocessedNewAlbumIds = array_slice($newAlbumIdList, $index);
-                break;
-            }
-            $albumImages = $newAlbumImages[$albumId];
-            $randomIndex = array_rand($albumImages);
-            $selectedImages[] = $albumImages[$randomIndex];
-            $newAlbumIds[] = $albumId;
-            unset($albumImages[$randomIndex]);
-            if ($albumImages !== []) {
-                $remainingNewImages = array_merge($remainingNewImages, array_values($albumImages));
-            }
-        }
-
-        // Step 2: If batch not full, fill with remaining new-album images then filler images
-        $currentCount = count($selectedImages);
-        $fillPool = array_merge($remainingNewImages, $fillerImages);
-        $usedFromFillPool = 0;
-        if ($currentCount < $limit && $fillPool !== []) {
-            $need = $limit - $currentCount;
-            shuffle($fillPool);
-            $additionalImages = array_slice($fillPool, 0, $need);
-            $usedFromFillPool = count($additionalImages);
-            $selectedImages = array_merge($selectedImages, $additionalImages);
-        }
-
-        // Calculate remaining images after this batch
-        // Include any unprocessed new-album images when we hit the limit early
-        $remainingFromUnprocessed = 0;
-        foreach ($unprocessedNewAlbumIds as $albumId) {
-            $remainingFromUnprocessed += count($newAlbumImages[$albumId] ?? []);
-        }
-        $totalRemaining = max(0, $remainingFromUnprocessed + count($fillPool) - $usedFromFillPool);
-        $hasMore = $totalRemaining > 0;
-
-        // Final shuffle for visual variety
-        shuffle($selectedImages);
+        $pick = $this->pickAcrossAlbums($limit, $includeNsfw, $excludeImageIds, $excludeAlbumIds);
 
         return [
-            'images' => $selectedImages,
-            'newAlbumIds' => $newAlbumIds,
-            'hasMore' => $hasMore,
+            'images' => $pick['images'],
+            'newAlbumIds' => $pick['newAlbumIds'],
+            'hasMore' => $pick['available'] > count($pick['images']),
         ];
     }
 }

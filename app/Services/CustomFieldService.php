@@ -254,7 +254,7 @@ class CustomFieldService
                 ];
             }
             $value = $field['custom_value'] ?? $field['selected_value'];
-            if (!in_array($value, $result[$typeId]['values'])) {
+            if (!in_array($value, $result[$typeId]['values'], true)) {
                 $result[$typeId]['values'][] = $value;
             }
         }
@@ -263,10 +263,50 @@ class CustomFieldService
     }
 
     /**
+     * Tell chosen options from typed text, which may be any text, numbers too.
+     * A form that marks its options sends "$optionMark:ID" for them, with a mark
+     * made up for that page so that no text looks like one. Without a mark, a
+     * bare number is an option ID when this type has an option with that ID.
+     * Text equal to an option selects it.
+     *
+     * @param array<array-key, mixed> $values
+     * @return list<array{0: int|null, 1: string|null}> [field_value_id, custom_value]
+     */
+    private function resolveValues(int $fieldTypeId, array $values, ?string $optionMark): array
+    {
+        $options = [];
+        foreach ($this->getFieldValues($fieldTypeId) as $option) {
+            $options[(int) $option['id']] = (string) $option['value'];
+        }
+        $resolved = [];
+        foreach ($values as $value) {
+            if (!is_scalar($value) || (string) $value === '') {
+                continue;
+            }
+            $text = (string) $value;
+            $id = null;
+            if ($optionMark !== null && preg_match('/^' . preg_quote($optionMark, '/') . ':(\d+)$/D', $text, $match)) {
+                if (!isset($options[(int) $match[1]])) {
+                    continue; // deleted meanwhile
+                }
+                $id = (int) $match[1];
+            } elseif ($optionMark === null && preg_match('/^[1-9]\d*$/D', $text) && isset($options[(int) $text])) {
+                $id = (int) $text;
+            } elseif (($found = array_search($text, $options, true)) !== false) {
+                $id = $found;
+            }
+            $resolved[$id !== null ? 'o' . $id : 't' . $text] = [$id, $id !== null ? null : $text];
+        }
+        return array_values($resolved);
+    }
+
+    /**
      * Assign metadata to an image
      */
-    public function setImageMetadata(int $imageId, int $fieldTypeId, array $values, bool $isOverride = false): void
+    public function setImageMetadata(int $imageId, int $fieldTypeId, array $values, bool $isOverride = false, ?string $optionMark = null): void
     {
+        $resolved = $this->resolveValues($fieldTypeId, $values, $optionMark);
+
         // Remove existing values for this type
         $stmt = $this->db->prepare(
             'DELETE FROM image_custom_fields WHERE image_id = ? AND field_type_id = ?'
@@ -279,22 +319,20 @@ class CustomFieldService
             VALUES (?, ?, ?, ?, ?)
         ');
 
-        foreach ($values as $value) {
-            if (is_numeric($value)) {
-                $stmt->execute([$imageId, $fieldTypeId, (int)$value, null, $isOverride ? 1 : 0]);
-            } else {
-                $stmt->execute([$imageId, $fieldTypeId, null, $value, $isOverride ? 1 : 0]);
-            }
+        foreach ($resolved as [$valueId, $text]) {
+            $stmt->execute([$imageId, $fieldTypeId, $valueId, $text, $isOverride ? 1 : 0]);
         }
 
         // If override, propagate to album
         if ($isOverride) {
-            $this->propagateToAlbum($imageId, $fieldTypeId, $values);
+            $this->propagateToAlbum($imageId, $fieldTypeId, $resolved);
         }
     }
 
     /**
      * Propagate image override to album (auto-add)
+     *
+     * @param list<array{0: int|null, 1: string|null}> $values
      */
     private function propagateToAlbum(int $imageId, int $fieldTypeId, array $values): void
     {
@@ -318,10 +356,7 @@ class CustomFieldService
             VALUES (?, ?, ?, ?, 1)
         ');
 
-        foreach ($values as $value) {
-            $fieldValueId = is_numeric($value) ? (int)$value : null;
-            $customValue = is_numeric($value) ? null : $value;
-
+        foreach ($values as [$fieldValueId, $customValue]) {
             $checkStmt->execute([$albumId, $fieldTypeId, $fieldValueId, $customValue]);
             if ($checkStmt->fetchColumn() == 0) {
                 $insertStmt->execute([$albumId, $fieldTypeId, $fieldValueId, $customValue]);
@@ -332,8 +367,10 @@ class CustomFieldService
     /**
      * Assign multiple metadata values to an album
      */
-    public function setAlbumMetadata(int $albumId, int $fieldTypeId, array $values): void
+    public function setAlbumMetadata(int $albumId, int $fieldTypeId, array $values, ?string $optionMark = null): void
     {
+        $resolved = $this->resolveValues($fieldTypeId, $values, $optionMark);
+
         // Remove only non-auto-added values for this type
         $stmt = $this->db->prepare(
             'DELETE FROM album_custom_fields WHERE album_id = ? AND field_type_id = ? AND auto_added = 0'
@@ -346,18 +383,8 @@ class CustomFieldService
             VALUES (?, ?, ?, ?, 0)
         ');
 
-        foreach ($values as $value) {
-            if ($value === '') {
-                continue;
-            }
-            if ($value === null) {
-                continue;
-            }
-            if (is_numeric($value)) {
-                $stmt->execute([$albumId, $fieldTypeId, (int)$value, null]);
-            } else {
-                $stmt->execute([$albumId, $fieldTypeId, null, $value]);
-            }
+        foreach ($resolved as [$valueId, $text]) {
+            $stmt->execute([$albumId, $fieldTypeId, $valueId, $text]);
         }
     }
 
@@ -452,7 +479,7 @@ class CustomFieldService
             if ($row['field_value_id']) {
                 $result[$typeId]['value_ids'][] = $row['field_value_id'];
             }
-            if ($row['custom_value']) {
+            if ($row['custom_value'] !== null && $row['custom_value'] !== '') {
                 $result[$typeId]['custom_values'][] = $row['custom_value'];
             }
             if ($row['auto_added']) {

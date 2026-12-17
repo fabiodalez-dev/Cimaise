@@ -23,12 +23,14 @@ CREATE TABLE IF NOT EXISTS custom_templates (
   description TEXT,
   version TEXT NOT NULL,
   author TEXT,
+  plugin_slug TEXT,
   metadata TEXT,
   twig_path TEXT NOT NULL,
   css_paths TEXT,
   js_paths TEXT,
   preview_path TEXT,
   is_active INTEGER DEFAULT 1 CHECK(is_active IN (0, 1)),
+  show_in_switcher INTEGER DEFAULT 1 CHECK(show_in_switcher IN (0, 1)),
   installed_at TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 )
@@ -43,12 +45,14 @@ CREATE TABLE IF NOT EXISTS custom_templates (
   description TEXT NULL,
   version VARCHAR(50) NOT NULL,
   author VARCHAR(190) NULL,
+  plugin_slug VARCHAR(190) NULL,
   metadata JSON NULL,
   twig_path VARCHAR(255) NOT NULL,
   css_paths JSON NULL,
   js_paths JSON NULL,
   preview_path VARCHAR(255) NULL,
   is_active TINYINT(1) DEFAULT 1 CHECK(is_active IN (0, 1)),
+  show_in_switcher TINYINT(1) DEFAULT 1 CHECK(show_in_switcher IN (0, 1)),
   installed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -66,6 +70,9 @@ SQL;
             $db->pdo()->exec('CREATE INDEX IF NOT EXISTS idx_custom_templates_type ON custom_templates(type)');
             $db->pdo()->exec('CREATE INDEX IF NOT EXISTS idx_custom_templates_active ON custom_templates(is_active)');
         }
+
+        // Riattiva i template forniti con il plugin, spenti dalla disinstallazione
+        $db->execute("UPDATE custom_templates SET is_active = 1 WHERE plugin_slug = 'custom-templates-pro'");
 
         // 2. Crea directory uploads se non esistono
         $pluginDir = __DIR__;

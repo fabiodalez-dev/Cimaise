@@ -292,37 +292,7 @@ class SettingsController extends BaseController
         $changes['pwa.theme_color'] = $pwaThemeColor;
         $changes['pwa.background_color'] = $pwaBackgroundColor;
 
-        // Custom CSS - sanitize with maximum security
-        $customCss = '';
-        if (isset($data['custom_css'])) {
-            $customCss = (string)$data['custom_css'];
-
-            // 1. Limit length to 50,000 characters
-            if (strlen($customCss) > 50000) {
-                $customCss = substr($customCss, 0, 50000);
-            }
-
-            // 2. Strip all HTML tags (removes <script>, <style>, etc.)
-            $customCss = strip_tags($customCss);
-
-            // 3. Remove HTML comments
-            $customCss = preg_replace('/<!--.*?-->/s', '', $customCss);
-
-            // 4. Security: Remove javascript: protocol and data: URIs in url()
-            $customCss = preg_replace('/url\s*\(\s*[\'"]?\s*(?:javascript|data):/i', 'url(#blocked:', (string) $customCss);
-
-            // 5. Remove @import rules (can be used to load external malicious CSS)
-            $customCss = preg_replace('/@import\s+(?:url\s*\()?[^;]+;/i', '/* @import blocked */', (string) $customCss);
-
-            // 6. Remove expression() (old IE CSS expressions - potential XSS)
-            $customCss = preg_replace('/expression\s*\(/i', '/* expression blocked */ (', (string) $customCss);
-
-            // 7. Remove behavior: property (IE-specific, can execute scripts)
-            $customCss = preg_replace('/behavior\s*:\s*url\s*\([^)]+\)/i', '/* behavior blocked */', (string) $customCss);
-
-            // 8. Trim whitespace
-            $customCss = trim((string) $customCss);
-        }
+        $customCss = self::sanitizeCustomCss(is_string($data['custom_css'] ?? null) ? $data['custom_css'] : '');
 
         $changes['frontend.custom_css'] = $customCss;
         $changes['navigation.show_tags_in_header'] = isset($data['show_tags_in_header']);
@@ -368,6 +338,32 @@ class SettingsController extends BaseController
 
         $_SESSION['flash'][] = ['type' => 'success','message' => trans('admin.flash.settings_saved')];
         return $response->withHeader('Location', $this->redirect('/admin/settings') . '?saved=1')->withStatus(302);
+    }
+
+    /**
+     * Saving the result again changes nothing. "<" and ">" are valid CSS (range
+     * queries, child selectors) and are kept: the templates print the value with
+     * the style_text filter, which keeps it inside its <style> element.
+     */
+    public static function sanitizeCustomCss(string $css): string
+    {
+        // Browsers send line breaks as CRLF but count them as one character.
+        $css = str_replace(["\r\n", "\r"], "\n", mb_scrub($css, 'UTF-8'));
+        $css = mb_substr($css, 0, 50000, 'UTF-8');
+        do {
+            $before = $css;
+            $css = (string) preg_replace([
+                '~</?(?:style|script)\b[^<>]*>~i', // pasted with its tags
+                '/<!--.*?-->/s',
+            ], '', $css);
+        } while ($css !== $before); // a removal can join the pieces of another tag
+        // Remote code: javascript:/data: URLs, @import, old IE expression() and behavior.
+        $css = (string) preg_replace('/url\s*\(\s*[\'"]?\s*(?:javascript|data):/i', 'url(#blocked:', $css);
+        $css = (string) preg_replace('/@import\s+(?!blocked \*\/)(?:url\s*\()?[^;]+;/i', '/* @import blocked */', $css);
+        $css = (string) preg_replace('/expression\s*\(/i', '/* expression blocked */ (', $css);
+        $css = (string) preg_replace('/behavior\s*:\s*url\s*\([^)]+\)/i', '/* behavior blocked */', $css);
+        // The notes above can make it longer than what the next save accepts.
+        return trim(mb_substr(trim($css), 0, 50000, 'UTF-8'));
     }
 
     public function generateImages(Request $request, Response $response): Response

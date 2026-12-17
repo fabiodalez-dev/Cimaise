@@ -32,6 +32,15 @@ final class TwigCache
         return is_writable($directory) ? $directory : null;
     }
 
+    /**
+     * Forget every compiled template. For template files replaced within one
+     * release, such as those of an updated plugin.
+     */
+    public static function clear(string $projectRoot): void
+    {
+        self::prune($projectRoot . '/storage/cache/twig', '');
+    }
+
     private static function prune(string $cacheRoot, string $keep): void
     {
         $root = realpath($cacheRoot);

@@ -22,6 +22,9 @@ class Updater
     /** Default GitHub API base URL (override with env UPDATER_API_BASE) */
     private const DEFAULT_API_BASE = 'https://api.github.com';
 
+    /** Seconds to wait for a GitHub API answer, and limit for starting another attempt. */
+    private const API_TIMEOUT = 10;
+
     /** Default GitHub repository slug (override with env UPDATER_REPO) */
     private const DEFAULT_REPO = 'fabiodalez-dev/cimaise';
 
@@ -127,6 +130,9 @@ class Updater
         '.git',
         'node_modules',
     ];
+
+    /** @var list<string> Paths created by the running installation, in order. */
+    private array $createdPaths = [];
 
     private readonly bool $dockerDeployment;
 
@@ -571,7 +577,7 @@ class Updater
                 'http' => [
                     'method' => 'GET',
                     'header' => $this->githubHeaders($accept, $withAuth),
-                    'timeout' => 30,
+                    'timeout' => self::API_TIMEOUT,
                     'ignore_errors' => true
                 ],
                 'ssl' => [
@@ -581,9 +587,8 @@ class Updater
                 ]
             ]);
 
+            $http_response_header = []; // stays so when the connection cannot be opened
             $body = @file_get_contents($url, false, $context);
-            // $http_response_header is populated by file_get_contents() over
-            // HTTP stream wrappers and is always defined afterwards.
             $responseHeaders = $http_response_header;
 
             $status = 0;
@@ -667,6 +672,14 @@ class Updater
         // momentary. Retry the GET (idempotent) a few times with a short backoff
         // so a brief GitHub hiccup doesn't surface as a hard "update check failed"
         // (or, worse, a misleading "Version not found" downstream).
+        // An unreachable GitHub must end in a message on the page, not in PHP's
+        // time limit: no retry once the wait is already long. 0 means no limit
+        // (an update is being installed) and stays as it is.
+        $timeLimit = (int) ini_get('max_execution_time');
+        if ($timeLimit > 0) {
+            @set_time_limit(max($timeLimit, 90));
+        }
+        $startedAt = microtime(true);
         $maxAttempts = 3;
         $attempt = 0;
         $response = false;
@@ -697,7 +710,7 @@ class Updater
 
             $isTransient = self::isTransientGitHubFailure($statusCode, $response === false);
 
-            if ($isTransient && $attempt < $maxAttempts) {
+            if ($isTransient && $attempt < $maxAttempts && microtime(true) - $startedAt < self::API_TIMEOUT) {
                 $this->debugLog('WARNING', 'Transient GitHub error, retrying after backoff', [
                     'url' => $url,
                     'status_code' => $statusCode,
@@ -907,9 +920,8 @@ class Updater
                 ]
             ]);
 
+            $http_response_header = []; // stays so when the connection cannot be opened
             $content = @file_get_contents($url, false, $context);
-            // $http_response_header is populated by file_get_contents() over
-            // HTTP stream wrappers and is always defined afterwards.
             $responseHeaders = $http_response_header;
 
             $statusCode = 0;
@@ -1588,7 +1600,7 @@ class Updater
                 'error' => null
             ];
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             $this->debugLog('ERROR', 'Backup error', [
                 'message' => $e->getMessage()
             ]);
@@ -1789,7 +1801,7 @@ class Updater
             }
             return $this->backupMysqlDatabase($filepath);
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             $this->debugLog('ERROR', 'Database backup error', ['error' => $e->getMessage()]);
             return ['success' => false, 'error' => $e->getMessage()];
         }
@@ -1840,22 +1852,35 @@ class Updater
             $this->dumpWrite($handle, "-- Generated: " . date('Y-m-d H:i:s') . "\n");
             $this->dumpWrite($handle, "-- Version: " . $this->getCurrentVersion() . "\n\n");
 
-            // Get all tables
-            $tables = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN);
+            // Restoring is all or nothing, and in any table order.
+            $this->dumpWrite($handle, "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n\n");
 
-            foreach ($tables as $table) {
-                // Validate table name (alphanumeric and underscore only)
-                if (!preg_match('/^[a-zA-Z_]\w*$/', (string) $table)) {
-                    $this->debugLog('WARNING', 'Skipping table with invalid name', ['table' => $table]);
-                    continue;
+            $objects = $pdo->query("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid")->fetchAll(PDO::FETCH_ASSOC);
+            $byType = ['table' => [], 'index' => [], 'view' => [], 'trigger' => []];
+            foreach ($objects as $object) {
+                $byType[$object['type']][(string) $object['name']] = (string) $object['sql'];
+            }
+
+            // A virtual table (full-text search) creates its own storage tables.
+            $isVirtual = static fn (string $sql): bool => preg_match('/^\s*CREATE\s+VIRTUAL\s+TABLE\b/i', $sql) === 1;
+            $tables = $byType['table'];
+            foreach (array_keys(array_filter($byType['table'], $isVirtual)) as $virtual) {
+                foreach (['data', 'idx', 'content', 'docsize', 'config', 'segments', 'segdir', 'stat'] as $suffix) {
+                    unset($tables[$virtual . '_' . $suffix]);
                 }
+            }
 
-                // Get CREATE TABLE statement using prepared statement
-                $stmt = $pdo->prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?");
-                $stmt->execute([$table]);
-                $createStmt = $stmt->fetchColumn();
+            $rebuild = '';
+            foreach ($tables as $table => $createStmt) {
+                $table = str_replace('`', '``', (string) $table);
                 $this->dumpWrite($handle, "DROP TABLE IF EXISTS `{$table}`;\n");
                 $this->dumpWrite($handle, $createStmt . ";\n\n");
+
+                if ($isVirtual($createStmt) && preg_match('/\bcontent\s*=\s*[\'"]?\w/i', $createStmt) === 1) {
+                    // The text lives in another table: index it again from there.
+                    $rebuild .= "INSERT INTO `{$table}`(`{$table}`) VALUES('rebuild');\n";
+                    continue;
+                }
 
                 // Let SQLite serialize its own storage types, including binary
                 // values. quote() keeps text readable; only text holding a NUL
@@ -1873,6 +1898,28 @@ class Updater
                 $this->dumpWrite($handle, "\n");
             }
 
+            if ($pdo->query("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'")->fetchColumn() !== false) {
+                $this->dumpWrite($handle, "DELETE FROM sqlite_sequence;\n");
+                $rows = $pdo->query('SELECT quote(name), quote(seq) FROM sqlite_sequence');
+                while ($values = $rows->fetch(PDO::FETCH_NUM)) {
+                    $this->dumpWrite($handle, "INSERT INTO sqlite_sequence (name, seq) VALUES ({$values[0]}, {$values[1]});\n");
+                }
+            }
+
+            // Indexes and triggers last: rows are neither indexed one by one
+            // nor changed by a trigger while they are loaded.
+            foreach ($byType['index'] as $sql) {
+                $this->dumpWrite($handle, $sql . ";\n");
+            }
+            $this->dumpWrite($handle, $rebuild);
+            foreach ($byType['view'] as $view => $sql) {
+                $this->dumpWrite($handle, 'DROP VIEW IF EXISTS `' . str_replace('`', '``', (string) $view) . "`;\n{$sql};\n");
+            }
+            foreach ($byType['trigger'] as $sql) {
+                $this->dumpWrite($handle, $sql . ";\n");
+            }
+            $this->dumpWrite($handle, "\nCOMMIT;\n");
+
             $this->dumpClose($handle);
 
             $this->debugLog('INFO', 'SQLite backup completed', [
@@ -1882,7 +1929,7 @@ class Updater
 
             return ['success' => true, 'error' => null];
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             if (is_resource($handle)) {
                 fclose($handle);
             }
@@ -1951,7 +1998,7 @@ class Updater
 
             return ['success' => true, 'error' => null];
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             if (is_resource($handle)) {
                 fclose($handle);
             }
@@ -2003,7 +2050,7 @@ class Updater
 
             // Backup current app files
             $this->debugLog('INFO', 'Backing up application files for rollback');
-            $appBackupPath = $this->backupAppFiles();
+            $appBackupPath = $this->backupAppFiles($sourcePath);
 
             // Copy files
             $this->debugLog('INFO', 'Copying update files');
@@ -2020,13 +2067,17 @@ class Updater
             // Clean up orphan files
             $this->debugLog('INFO', 'Cleaning orphan files');
             $this->cleanupOrphanFiles($sourcePath);
+            $exposed = $this->removePublicPluginCode();
+            if ($exposed !== []) {
+                throw new Exception(sprintf('Cannot remove old plugin code from the web root: %s. Delete it, then run the update again.', $exposed[0]));
+            }
 
             // Run database migrations
             $this->debugLog('INFO', 'Running database migrations', [
                 'from' => $currentVersion,
                 'to' => $targetVersion
             ]);
-            $migrationResult = $this->runMigrations($currentVersion, $targetVersion);
+            $migrationResult = $this->runMigrations($this->migrationStartVersion($currentVersion), $targetVersion);
 
             if (!$migrationResult['success']) {
                 throw new Exception($migrationResult['error']);
@@ -2042,6 +2093,10 @@ class Updater
             // Fix file permissions
             $this->debugLog('INFO', 'Fixing file permissions');
             $this->fixPermissions();
+
+            // Last of all: until here the site still declares the old version,
+            // so an interrupted update is simply run again.
+            $this->installVersionFile($sourcePath);
 
             // Mark update as complete
             $this->logUpdateComplete($logId, true);
@@ -2059,33 +2114,65 @@ class Updater
                 'error' => null
             ];
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             $this->debugLog('ERROR', 'Installation error', [
                 'message' => $e->getMessage()
             ]);
 
-            // Attempt rollback
+            $error = $e->getMessage();
+
+            // Attempt rollback. The database is not reverted: migrations only
+            // add, are recorded one by one and are skipped by the next attempt.
             if ($appBackupPath !== null && is_dir($appBackupPath)) {
+                $this->debugLog('WARNING', 'Attempting rollback', ['backup' => $appBackupPath]);
                 try {
-                    $this->debugLog('WARNING', 'Attempting rollback', ['backup' => $appBackupPath]);
-                    $this->restoreAppFiles($appBackupPath);
+                    $failures = $this->restoreAppFiles($appBackupPath);
+                } catch (\Throwable $rollbackError) {
+                    $failures = [$rollbackError->getMessage()];
+                }
+                if ($failures === []) {
                     $this->debugLog('INFO', 'Rollback completed');
-                } catch (Exception $rollbackError) {
-                    $this->debugLog('ERROR', 'Rollback failed', [
-                        'error' => $rollbackError->getMessage()
-                    ]);
+                    $this->deleteDirectory($appBackupPath);
+                } else {
+                    $kept = $this->keepAppBackup($appBackupPath);
+                    $this->debugLog('ERROR', 'Rollback incomplete', ['backup' => $kept, 'failures' => $failures]);
+                    $error .= sprintf(
+                        ' The previous files could not all be restored (%d errors, first: %s). They are kept in %s.',
+                        count($failures),
+                        $failures[0],
+                        $kept
+                    );
+                    if ($kept === $appBackupPath) {
+                        $error .= ' That folder is temporary and is deleted after an hour: copy it elsewhere now.';
+                    }
                 }
             }
 
             if ($logId !== null) {
-                $this->logUpdateComplete($logId, false, $e->getMessage());
+                $this->logUpdateComplete($logId, false, $error);
             }
 
             return [
                 'success' => false,
-                'error' => $e->getMessage()
+                'error' => $error
             ];
         }
+    }
+
+    /**
+     * Move the saved files out of reach of cleanupOldTempDirs(). When
+     * storage/backups does not take them (another filesystem, not writable), a
+     * name the cleanup ignores protects them where they are.
+     */
+    private function keepAppBackup(string $appBackupPath): string
+    {
+        $name = '/app_files_' . date('Y-m-d_His') . '_' . bin2hex(random_bytes(4));
+        foreach ([$this->backupPath, dirname($appBackupPath)] as $dir) {
+            if (@rename($appBackupPath, $dir . $name)) {
+                return $dir . $name;
+            }
+        }
+        return $appBackupPath;
     }
 
     /**
@@ -2215,138 +2302,222 @@ class Updater
     }
 
     /**
-     * Directories saved/restored for atomic rollback.
-     * @return array<string>
+     * Everything the package may write, as relative path => item, with the
+     * skip and preserve rules applied. Shared by the copy and by the backup, so
+     * no file can be replaced without having been saved first.
+     *
+     * @return \Generator<string, \SplFileInfo>
      */
-    private function rollbackDirs(): array
+    private function packageEntries(string $source): \Generator
     {
-        return [
-            'app',
-            'public/assets',
-            'vendor',
-            'database/migrations',
-        ];
-    }
-
-    /**
-     * Single files saved/restored for atomic rollback.
-     * @return array<string>
-     */
-    private function rollbackFiles(): array
-    {
-        $files = [
-            'version.json',
-            'index.php',
-            '.htaccess',
-            'public/index.php',
-            // Installed by copyDirectory() and invoked at runtime (cache,
-            // settings, blur jobs) — must be restored on a failed update.
-            'bin/console',
-        ];
-
-        // database/schema.*.sql (sqlite + mysql, future-proof against new ones)
-        $schemas = glob($this->rootPath . '/database/schema.*.sql');
-        if (is_array($schemas)) {
-            foreach ($schemas as $schema) {
-                $files[] = 'database/' . basename($schema);
-            }
-        }
-
-        return $files;
-    }
-
-    /**
-     * Backup application files for atomic rollback
-     */
-    private function backupAppFiles(): string
-    {
-        $timestamp = date('Y-m-d_His');
-        // Use storage/tmp instead of sys_get_temp_dir() for shared hosting compatibility
-        $backupPath = $this->rootPath . '/storage/tmp/cimaise_app_backup_' . $timestamp;
-
-        if (!mkdir($backupPath, 0755, true) && !is_dir($backupPath)) {
-            throw new Exception('Cannot create application backup directory');
-        }
-
-        foreach ($this->rollbackDirs() as $dir) {
-            $sourcePath = $this->rootPath . '/' . $dir;
-            $destPath = $backupPath . '/' . $dir;
-
-            if (is_dir($sourcePath)) {
-                $this->copyDirectoryRecursive($sourcePath, $destPath);
-            }
-        }
-
-        foreach ($this->rollbackFiles() as $file) {
-            $sourceFile = $this->rootPath . '/' . $file;
-            if (file_exists($sourceFile)) {
-                $destFile = $backupPath . '/' . $file;
-                $destDir = dirname($destFile);
-                if (!is_dir($destDir)) {
-                    mkdir($destDir, 0755, true);
-                }
-                copy($sourceFile, $destFile);
-            }
-        }
-
-        return $backupPath;
-    }
-
-    /**
-     * Restore application files from backup
-     */
-    private function restoreAppFiles(string $backupPath): void
-    {
-        foreach ($this->rollbackDirs() as $dir) {
-            $sourcePath = $backupPath . '/' . $dir;
-            $destPath = $this->rootPath . '/' . $dir;
-
-            if (is_dir($sourcePath)) {
-                if (is_dir($destPath)) {
-                    $this->deleteDirectory($destPath);
-                }
-                $this->copyDirectoryRecursive($sourcePath, $destPath);
-            }
-        }
-
-        foreach ($this->rollbackFiles() as $file) {
-            $sourceFile = $backupPath . '/' . $file;
-            if (file_exists($sourceFile)) {
-                copy($sourceFile, $this->rootPath . '/' . $file);
-            }
-        }
-    }
-
-    /**
-     * Copy directory recursively
-     */
-    private function copyDirectoryRecursive(string $source, string $dest): void
-    {
-        if (!is_dir($dest)) {
-            mkdir($dest, 0755, true);
-        }
-
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($source, \RecursiveDirectoryIterator::SKIP_DOTS),
             \RecursiveIteratorIterator::SELF_FIRST
         );
 
         foreach ($iterator as $item) {
-            $relativePath = str_replace($source . '/', '', $item->getPathname());
-            $targetPath = $dest . '/' . $relativePath;
+            $relativePath = substr($item->getPathname(), strlen($source) + 1);
 
-            if ($item->isDir()) {
-                if (!is_dir($targetPath)) {
-                    mkdir($targetPath, 0755, true);
+            if (str_contains($relativePath, '..') || str_contains($relativePath, "\0")) {
+                throw new Exception(sprintf('Invalid path in package: %s', $relativePath));
+            }
+
+            // version.json is written by installVersionFile(), after everything else.
+            if ($item->isLink() || $relativePath === 'version.json') {
+                continue;
+            }
+
+            foreach ($this->skipPaths as $skipPath) {
+                if (str_starts_with($relativePath, $skipPath)) {
+                    continue 2;
                 }
-            } else {
-                $parentDir = dirname($targetPath);
-                if (!is_dir($parentDir)) {
-                    mkdir($parentDir, 0755, true);
+            }
+
+            foreach ($this->preservePaths as $preservePath) {
+                if (str_starts_with($relativePath, $preservePath) && file_exists($this->rootPath . '/' . $relativePath)) {
+                    continue 2;
                 }
-                copy($item->getPathname(), $targetPath);
+            }
+
+            yield $relativePath => $item;
+        }
+    }
+
+    /**
+     * Save every file the update may replace, change or remove. Any failure
+     * aborts the update before the first file is touched.
+     */
+    private function backupAppFiles(string $packagePath): string
+    {
+        // Use storage/tmp instead of sys_get_temp_dir() for shared hosting compatibility
+        $backupPath = $this->rootPath . '/storage/tmp/cimaise_app_backup_' . date('Y-m-d_His') . '_' . bin2hex(random_bytes(4));
+        if (!@mkdir($backupPath, 0700, true)) {
+            throw new Exception('Cannot create application backup directory');
+        }
+        $this->createdPaths = [];
+
+        try {
+            // Whole trees: cleanupOrphanFiles() deletes from these.
+            foreach (['app', 'public/assets'] as $dir) {
+                if (is_dir($this->rootPath . '/' . $dir)) {
+                    $this->backupPathTo($backupPath, $dir);
+                }
+            }
+            foreach ($this->publicPluginCode() as $relativePath) {
+                $this->backupPathTo($backupPath, $relativePath);
+            }
+            foreach ($this->packageEntries($packagePath) as $relativePath => $item) {
+                $current = $this->rootPath . '/' . $relativePath;
+                if (!$item->isDir() && (is_link($current) || file_exists($current))) {
+                    $this->backupPathTo($backupPath, $relativePath);
+                }
+            }
+            // Preserved, but mergeTranslations() adds keys to them.
+            foreach (glob($packagePath . '/storage/translations/*.json') ?: [] as $file) {
+                $relativePath = 'storage/translations/' . basename($file);
+                if (is_file($this->rootPath . '/' . $relativePath)) {
+                    $this->backupPathTo($backupPath, $relativePath);
+                }
+            }
+            if (is_file($this->rootPath . '/version.json')) {
+                $this->backupPathTo($backupPath, 'version.json');
+            }
+        } catch (\Throwable $e) {
+            $this->deleteDirectory($backupPath);
+            throw $e;
+        }
+
+        return $backupPath;
+    }
+
+    private function backupPathTo(string $backupPath, string $relativePath): void
+    {
+        $target = $backupPath . '/' . $relativePath;
+        if (is_link($target) || is_file($target)) {
+            return; // already saved with its tree
+        }
+        $parent = dirname($target);
+        if (!is_dir($parent) && !@mkdir($parent, 0755, true)) {
+            throw new Exception(sprintf('Cannot back up %s: directory not created', $relativePath));
+        }
+
+        $source = $this->rootPath . '/' . $relativePath;
+        if (is_dir($source)) {
+            // The top level may itself be a link to a directory: save the content.
+            if (!is_dir($target) && !@mkdir($target, 0755, true)) {
+                throw new Exception(sprintf('Cannot back up %s: directory not created', $relativePath));
+            }
+            foreach ($this->treeEntries($source) as $entry => $item) {
+                $this->copyEntry($item->getPathname(), $target . '/' . $entry);
+            }
+            return;
+        }
+        $this->copyEntry($source, $target);
+    }
+
+    /**
+     * Put the saved files back and remove the files this update created.
+     * Nothing else is deleted, and one failure does not stop the others.
+     *
+     * @return list<string> What could not be restored.
+     */
+    private function restoreAppFiles(string $backupPath): array
+    {
+        $failures = [];
+
+        foreach (array_reverse($this->createdPaths) as $path) {
+            if (is_dir($path) && !is_link($path)) {
+                @rmdir($path); // only when empty: someone else may have written there
+            } elseif (!$this->safeUnlink($path)) {
+                $failures[] = 'cannot remove ' . $path;
             }
         }
+
+        foreach ($this->treeEntries($backupPath) as $relativePath => $item) {
+            $target = $this->rootPath . '/' . $relativePath;
+            try {
+                if (!$item->isLink() && $item->isFile() && !is_link($target) && is_file($target)
+                    && filesize($target) === $item->getSize()
+                    && @md5_file($target) === md5_file($item->getPathname())) {
+                    continue; // not changed by the update
+                }
+                $this->copyEntry($item->getPathname(), $target);
+            } catch (\Throwable $e) {
+                $failures[] = $e->getMessage();
+            }
+        }
+
+        return $failures;
+    }
+
+    /** @return \Generator<string, \SplFileInfo> Parents first; links are not followed. */
+    private function treeEntries(string $dir): \Generator
+    {
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \RecursiveDirectoryIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($iterator as $item) {
+            yield substr($item->getPathname(), strlen($dir) + 1) => $item;
+        }
+    }
+
+    /** Copy one file, link or (empty) directory, or throw. */
+    private function copyEntry(string $source, string $target): void
+    {
+        clearstatcache();
+        if (is_link($source)) {
+            $link = readlink($source);
+            if (is_link($target) && readlink($target) === $link) {
+                return;
+            }
+            if ((is_link($target) || is_file($target)) && !$this->safeUnlink($target)) {
+                throw new Exception('Cannot replace ' . $target);
+            }
+            if ($link === false || !@symlink($link, $target)) {
+                throw new Exception('Cannot copy link ' . $source);
+            }
+            return;
+        }
+        if (is_dir($source)) {
+            if (is_file($target) && !$this->safeUnlink($target)) {
+                throw new Exception('Cannot replace ' . $target);
+            }
+            if (!is_dir($target) && !@mkdir($target, 0755, true)) {
+                throw new Exception('Cannot create directory ' . $target);
+            }
+            return;
+        }
+        if (is_link($target) && !$this->safeUnlink($target)) {
+            throw new Exception('Cannot replace ' . $target);
+        }
+        $isNew = !file_exists($target);
+        if (!@copy($source, $target) || filesize($source) !== $this->freshSize($target)) {
+            throw new Exception(sprintf('Cannot copy %s to %s', $source, $target));
+        }
+        if ($isNew) {
+            @chmod($target, fileperms($source) & 0777);
+        }
+    }
+
+    private function freshSize(string $path): int|false
+    {
+        clearstatcache(true, $path);
+        return @filesize($path);
+    }
+
+    /** Replace version.json in one step, so it is never read half written. */
+    private function installVersionFile(string $sourcePath): void
+    {
+        $target = $this->rootPath . '/version.json';
+        $temporary = $target . '.new';
+        if (!@copy($sourcePath . '/version.json', $temporary)
+            || $this->freshSize($temporary) !== filesize($sourcePath . '/version.json')
+            || !@rename($temporary, $target)) {
+            $this->safeUnlink($temporary);
+            throw new Exception('Error copying file: version.json');
+        }
+        @chmod($target, 0644);
     }
 
     /**
@@ -2403,44 +2574,63 @@ class Updater
     }
 
     /**
+     * Releases up to 1.5.1 shipped a full copy of a plugin, PHP included, under
+     * public/plugins. Everything there that is not a static file is such a
+     * leftover: published templates only contain the types listed here. Links
+     * (a git checkout, the Docker image) are neither followed nor reported.
+     *
+     * @return list<string> Paths relative to the application root
+     */
+    private function publicPluginCode(): array
+    {
+        $static = ['css', 'js', 'map', 'jpg', 'jpeg', 'png', 'svg', 'gif', 'webp', 'avif', 'ico', 'woff', 'woff2', 'ttf', 'otf'];
+        $base = $this->rootPath . '/public/plugins';
+        if (is_link($base) || !is_dir($base)) {
+            return [];
+        }
+        $code = [];
+        foreach (glob($base . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+            $slug = basename($dir);
+            if (is_link($dir) || (!is_file($dir . '/plugin.php') && !is_dir($this->rootPath . '/plugins/' . $slug))) {
+                continue;
+            }
+            foreach ($this->treeEntries($dir) as $relativePath => $item) {
+                if (!$item->isLink() && $item->isFile() && !in_array(strtolower($item->getExtension()), $static, true)) {
+                    $code[] = 'public/plugins/' . $slug . '/' . $relativePath;
+                }
+            }
+        }
+        return $code;
+    }
+
+    /** @return list<string> What could not be removed, relative to the application root */
+    private function removePublicPluginCode(): array
+    {
+        $failed = [];
+        foreach ($this->publicPluginCode() as $relativePath) {
+            if (!$this->safeUnlink($this->rootPath . '/' . $relativePath)) {
+                $failed[] = $relativePath;
+            }
+        }
+        return $failed;
+    }
+
+    /**
      * Copy directory contents, respecting preserve and skip lists
      */
     private function copyDirectory(string $source, string $dest): void
     {
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($source, \RecursiveDirectoryIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-
-        foreach ($iterator as $item) {
-            $relativePath = str_replace($source . '/', '', $item->getPathname());
-
-            if (str_contains($relativePath, '..') || str_contains($relativePath, "\0")) {
-                throw new Exception(sprintf('Invalid path in package: %s', $relativePath));
-            }
-
-            if ($item->isLink()) {
-                continue;
-            }
-
+        $realDest = realpath($dest);
+        foreach ($this->packageEntries($source) as $relativePath => $item) {
             $targetPath = $dest . '/' . $relativePath;
 
-            $realDest = realpath($dest);
             $parentTarget = realpath(dirname($targetPath));
             if ($parentTarget !== false && $realDest !== false && !str_starts_with($parentTarget, $realDest)) {
                 throw new Exception(sprintf('Invalid path in package: %s', $relativePath));
             }
-
-            foreach ($this->skipPaths as $skipPath) {
-                if (str_starts_with($relativePath, $skipPath)) {
-                    continue 2;
-                }
-            }
-
-            foreach ($this->preservePaths as $preservePath) {
-                if (str_starts_with($relativePath, $preservePath) && file_exists($targetPath)) {
-                    continue 2;
-                }
+            // Noted before writing, so a half-written file is removed as well.
+            if (!file_exists($targetPath) && !is_link($targetPath)) {
+                $this->createdPaths[] = $targetPath;
             }
 
             if ($item->isDir()) {
@@ -2451,6 +2641,12 @@ class Updater
                 $parentDir = dirname($targetPath);
                 if (!is_dir($parentDir) && (!mkdir($parentDir, 0755, true) && !is_dir($parentDir))) {
                     throw new Exception(sprintf('Cannot create directory: %s', dirname($relativePath)));
+                }
+                // Replace a link itself, never what it points to
+                if (is_link($targetPath)) {
+                    $this->debugLog('WARNING', 'Removing symlink to replace with file', ['path' => $relativePath]);
+                    $this->safeUnlink($targetPath);
+                    clearstatcache(true, $targetPath);
                 }
                 // If target is an existing directory, remove it first (file replacing dir)
                 if (is_dir($targetPath)) {
@@ -2471,11 +2667,6 @@ class Updater
                             throw new Exception(sprintf('Cannot remove directory to replace with file: %s', $relativePath));
                         }
                     }
-                }
-                // Also handle symlinks pointing to directories
-                if (is_link($targetPath)) {
-                    $this->debugLog('WARNING', 'Removing symlink to replace with file', ['path' => $relativePath]);
-                    $this->safeUnlink($targetPath);
                 }
                 if (!copy($item->getPathname(), $targetPath)) {
                     throw new Exception(sprintf('Error copying file: %s', $relativePath));
@@ -2498,6 +2689,7 @@ class Updater
         $fromVersion = $schemaVersion($fromVersion);
         $toVersion = $schemaVersion($toVersion);
         $executed = [];
+        $inTransaction = false;
 
         $this->debugLog('INFO', 'Starting migrations', [
             'from' => $fromVersion,
@@ -2552,9 +2744,14 @@ class Updater
 
                         $this->debugLog('INFO', 'Executing migration', ['file' => $filename]);
 
-                        $sql = file_get_contents($file);
+                        $sql = @file_get_contents($file);
+                        if ($sql === false) {
+                            throw new Exception(sprintf('Cannot read migration %s', $filename));
+                        }
 
-                        if ($sql !== false && trim($sql) !== '') {
+                        $inTransaction = $this->beginMigration($sql);
+
+                        if (trim($sql) !== '') {
                             // Migrations carrying triggers/stored routines use
                             // DELIMITER directives and BEGIN...END bodies with
                             // inner ';' — the naive explode(';') splitter would
@@ -2632,6 +2829,11 @@ class Updater
                         }
 
                         $this->recordMigration($migrationVersion, $filename);
+                        if ($inTransaction) {
+                            $this->db->pdo()->exec('COMMIT');
+                            $this->db->pdo()->exec('PRAGMA foreign_keys = ON');
+                            $inTransaction = false;
+                        }
                         $executed[] = $filename;
                         $this->debugLog('INFO', 'Migration completed', ['file' => $filename]);
                     }
@@ -2644,7 +2846,14 @@ class Updater
                 'error' => null
             ];
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
+            if ($inTransaction) {
+                try {
+                    $this->db->pdo()->exec('ROLLBACK');
+                } catch (\Throwable) {
+                    // SQLite already rolled back on its own
+                }
+            }
             $this->debugLog('ERROR', 'Migration error', [
                 'error' => $e->getMessage(),
                 'executed_so_far' => $executed
@@ -2654,6 +2863,118 @@ class Updater
                 'executed' => $executed,
                 'error' => $e->getMessage()
             ];
+        } finally {
+            // On every way out, a BEGIN that never got its lock included: the
+            // request that repairs a site goes on with this connection.
+            if ($this->db->isSqlite()) {
+                $this->db->pdo()->exec('PRAGMA foreign_keys = ON');
+            }
+        }
+    }
+
+    /**
+     * Make a SQLite migration atomic together with its record. MySQL commits at
+     * every DDL statement, so there a migration must be safe to run again.
+     */
+    private function beginMigration(string $sql): bool
+    {
+        if (!$this->db->isSqlite() || $this->db->pdo()->inTransaction()
+            || preg_match('/^\s*(?:BEGIN(?:\s+\w+)*|COMMIT|SAVEPOINT\b.*)\s*;/im', $sql) === 1) {
+            return false;
+        }
+        // Ignored inside a transaction, so a table rebuild needs it set before.
+        if (preg_match('/^\s*PRAGMA\s+foreign_keys\s*=\s*(?:OFF|0)\s*;/im', $sql) === 1) {
+            $this->db->pdo()->exec('PRAGMA foreign_keys = OFF');
+        }
+        $this->db->pdo()->exec('BEGIN IMMEDIATE');
+        return true;
+    }
+
+    /**
+     * The version migrations start from. version.json alone is not enough: an
+     * interrupted update could leave the new one in place without its
+     * migrations, so go back to where the oldest unfinished update began.
+     * Migrations already recorded are skipped. An install without unfinished
+     * updates keeps its version: a fresh one has the full schema and no history.
+     *
+     * @throws \PDOException when the log exists but cannot be read: that is not
+     *                       the same as having nothing to repair
+     */
+    private function migrationStartVersion(string $currentVersion): string
+    {
+        $start = $currentVersion;
+        try {
+            $rows = $this->db->pdo()->query(
+                "SELECT DISTINCT from_version FROM update_logs WHERE status <> 'completed' AND to_version <> 'backup'"
+            )->fetchAll(PDO::FETCH_COLUMN);
+        } catch (\PDOException $e) {
+            if ($e->getCode() === '42S02' || str_contains($e->getMessage(), 'no such table')) {
+                return $start; // no update was ever logged
+            }
+            throw $e;
+        }
+        foreach ($rows as $version) {
+            if (preg_match('/^[1-9]\d*\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/D', (string) $version) === 1
+                && version_compare((string) $version, $start, '<')) {
+                $start = (string) $version;
+            }
+        }
+        return $start;
+    }
+
+    /**
+     * Run the migrations an interrupted update left behind, on installs that
+     * already declare the new version, and take plugin code left by earlier
+     * releases out of the web root. Called by public/index.php, at most once
+     * per content of version.json; never throws.
+     */
+    public static function repairMissedMigrations(Database $db, string $rootPath, string $marker, string $fingerprint): void
+    {
+        if (DockerEnvironment::detected()) {
+            return; // the container runs its own migrations at start
+        }
+        $failed = $marker . '.failed';
+        if (is_file($failed) && time() - (int) @filemtime($failed) < 600) {
+            return;
+        }
+        $lockFile = $rootPath . '/storage/cache/update.lock';
+        @mkdir(dirname($lockFile), 0755, true);
+        $lock = @fopen($lockFile, 'c');
+        if ($lock === false) {
+            return;
+        }
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                return; // an update is running
+            }
+            $updater = new self($db);
+            // The update to this version ran on the code of the previous one.
+            $exposed = $updater->removePublicPluginCode();
+            if ($exposed !== []) {
+                error_log('[Updater] Cannot remove old plugin code from the web root: ' . implode(', ', $exposed));
+            }
+            $current = $updater->getCurrentVersion();
+            $start = $updater->migrationStartVersion($current);
+            $result = ['success' => true, 'executed' => [], 'error' => null];
+            if ($start !== $current) {
+                $result = $updater->runMigrations($start, $current);
+                if ($result['executed'] !== []) {
+                    $updater->clearRenderCaches();
+                }
+            }
+            if ($result['success'] && $exposed === []) {
+                @file_put_contents($marker, $fingerprint, LOCK_EX);
+                if (is_file($failed)) {
+                    $updater->safeUnlink($failed);
+                }
+            } else {
+                @touch($failed);
+            }
+        } catch (\Throwable $e) {
+            @touch($failed);
+            error_log('[Updater] Missed migrations check failed: ' . $e->getMessage());
+        } finally {
+            fclose($lock);
         }
     }
 
@@ -3071,7 +3392,8 @@ class Updater
 
         foreach ($files as $file) {
             $path = $dir . '/' . $file;
-            if (is_dir($path)) {
+            // A link is removed as a link: its target is not ours to empty.
+            if (is_dir($path) && !is_link($path)) {
                 $this->deleteDirectory($path);
             } else {
                 $this->safeUnlink($path);
@@ -3445,7 +3767,7 @@ class Updater
             $this->debugLog('INFO', '=== UPDATE COMPLETED SUCCESSFULLY ===');
             $this->debugLog('INFO', '========================================');
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             $this->debugLog('ERROR', 'UPDATE FAILED', [
                 'message' => $e->getMessage()
             ]);

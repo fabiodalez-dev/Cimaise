@@ -4,12 +4,34 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\Database;
 use App\Support\Logger;
 use PDO;
 use GeoIp2\Database\Reader;
 
 class AnalyticsService
 {
+    /** Settings the admin form may change. */
+    private const BOOLEAN_SETTINGS = [
+        'analytics_enabled', 'ip_anonymization', 'real_time_enabled',
+        'geolocation_enabled', 'bot_detection_enabled', 'export_enabled',
+    ];
+    /** Allowed range of the numeric settings; a retention of 0 means "never delete". */
+    private const INTEGER_SETTINGS = [
+        'data_retention_days' => [0, 36500],
+        'session_timeout_minutes' => [1, 1440],
+    ];
+    /**
+     * Set by a new installation and by saving the settings. Sites updated from
+     * a version that never deleted anything keep their statistics until the
+     * admin has saved the retention period once.
+     */
+    public const RETENTION_CONFIRMED = 'retention_confirmed';
+    private const CLEANUP_BATCH = 500;
+    private const CLEANUP_INTERVAL = 86400;
+    /** Wait before continuing a clean-up that ran out of time. */
+    private const CLEANUP_RESUME = 600;
+
     private array $settings;
     private ?Reader $geoReader = null;
     private string $driver = 'mysql';
@@ -74,6 +96,10 @@ class AnalyticsService
 
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $value = $row['setting_value'];
+                if ($row['setting_key'] === 'data_retention_days') {
+                    $this->settings['data_retention_days'] = self::retentionFrom($value);
+                    continue;
+                }
                 // Convert string booleans to actual booleans
                 if ($value === 'true') {
                     $value = true;
@@ -85,11 +111,12 @@ class AnalyticsService
 
                 $this->settings[$row['setting_key']] = $value;
             }
-        } catch (\PDOException) {
+        } catch (\PDOException $e) {
             // Analytics tables don't exist yet - use default settings
             // This happens with existing installations that predate the analytics system
+            // Any other failure must not switch tracking back on behind the admin.
             $this->settings = [
-                'analytics_enabled' => true,
+                'analytics_enabled' => $this->isMissingTableError($e),
                 'ip_anonymization' => true,
                 'data_retention_days' => 365,
                 'real_time_enabled' => true,
@@ -102,11 +129,21 @@ class AnalyticsService
     }
 
     /**
+     * Days of retention in a stored value. Older versions could save values
+     * such as "1.5": anything the form would refuse means "never delete".
+     */
+    private static function retentionFrom(mixed $value): int
+    {
+        [$min, $max] = self::INTEGER_SETTINGS['data_retention_days'];
+        return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]) ?: 0;
+    }
+
+    /**
      * Initialize GeoIP reader if geolocation is enabled
      */
     private function initGeoReader(): void
     {
-        if (!$this->getSetting('geolocation_enabled', true)) {
+        if (!$this->flag('geolocation_enabled')) {
             return;
         }
 
@@ -134,7 +171,81 @@ class AnalyticsService
      */
     public function isEnabled(): bool
     {
-        return $this->getSetting('analytics_enabled', true);
+        return $this->flag('analytics_enabled');
+    }
+
+    public function isRealtimeEnabled(): bool
+    {
+        return $this->isEnabled() && $this->flag('real_time_enabled');
+    }
+
+    private function flag(string $key): bool
+    {
+        return SettingsService::boolean($this->getSetting($key), true);
+    }
+
+    /**
+     * Editable settings as a key/value map of strings, for the admin form.
+     *
+     * @return array<string, string>
+     */
+    public function settingsMap(): array
+    {
+        $map = [];
+        foreach (self::BOOLEAN_SETTINGS as $key) {
+            $map[$key] = $this->flag($key) ? 'true' : 'false';
+        }
+        $map['data_retention_days'] = (string) $this->getSetting('data_retention_days', 365);
+        $map['session_timeout_minutes'] = (string) $this->getSetting('session_timeout_minutes', 30);
+        $map[self::RETENTION_CONFIRMED] = $this->retentionConfirmed() ? 'true' : 'false';
+        return $map;
+    }
+
+    /**
+     * Save editable settings. Unknown keys, missing keys and out-of-range
+     * values leave the stored setting untouched.
+     *
+     * @param array<array-key, mixed> $values
+     */
+    public function updateSettings(array $values): void
+    {
+        $clean = [];
+        foreach (self::BOOLEAN_SETTINGS as $key) {
+            if (isset($values[$key]) && is_scalar($values[$key])) {
+                $clean[$key] = SettingsService::boolean($values[$key]) ? 'true' : 'false';
+            }
+        }
+        foreach (self::INTEGER_SETTINGS as $key => [$min, $max]) {
+            $number = filter_var($values[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+            if ($number !== false) {
+                $clean[$key] = (string) $number;
+            }
+        }
+
+        if (isset($clean['data_retention_days'])) {
+            // The admin has seen the period: automatic deletion may start.
+            $clean[self::RETENTION_CONFIRMED] = 'true';
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $exists = $this->db->prepare('SELECT 1 FROM analytics_settings WHERE setting_key = ?');
+            $update = $this->db->prepare('UPDATE analytics_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?');
+            $insert = $this->db->prepare('INSERT INTO analytics_settings (setting_value, setting_key) VALUES (?, ?)');
+            foreach ($clean as $key => $value) {
+                $exists->execute([$key]);
+                $found = $exists->fetchColumn() !== false;
+                $exists->closeCursor();
+                ($found ? $update : $insert)->execute([$value, $key]);
+            }
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+        $this->loadSettings();
     }
 
     /**
@@ -156,22 +267,36 @@ class AnalyticsService
      */
     public function hashIp(string $ip): string
     {
-        if ($this->getSetting('ip_anonymization', true)) {
-            // Anonymize IP by removing last octet for IPv4 or last 80 bits for IPv6
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-                $parts = explode('.', $ip);
-                $parts[3] = '0';
-                $ip = implode('.', $parts);
-            } elseif (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-                // For IPv6, keep only first 48 bits
-                $ip = substr($ip, 0, 19) . '::';
+        if ($this->flag('ip_anonymization')) {
+            // Anonymize IP by removing last octet for IPv4 or last 80 bits for IPv6.
+            // Masking the packed form makes every spelling of an address match.
+            $packed = self::packIp($ip);
+            if ($packed !== null) {
+                $ip = strlen($packed) === 4
+                    ? (string) inet_ntop(substr($packed, 0, 3) . "\0")
+                    : (string) inet_ntop(substr($packed, 0, 6) . str_repeat("\0", 10));
             }
+        } elseif (($packed = self::packIp($ip)) !== null) {
+            $ip = (string) inet_ntop($packed);
         }
 
         // F043: resolve a real, per-install salt. Fails closed if no salt is
         // available — we refuse to fall back to a public/predictable value.
         $salt = $this->getIpSalt();
         return hash('sha256', $ip . $salt);
+    }
+
+    /** Binary form of an address; IPv4-mapped IPv6 (::ffff:a.b.c.d) counts as IPv4. */
+    private static function packIp(string $ip): ?string
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+        $packed = inet_pton($ip);
+        if ($packed === false) {
+            return null;
+        }
+        return str_starts_with($packed, str_repeat("\0", 10) . "\xff\xff") ? substr($packed, 12) : $packed;
     }
 
     /**
@@ -443,7 +568,7 @@ class AnalyticsService
             'city' => null
         ];
 
-        if (!$this->geoReader || !$this->getSetting('geolocation_enabled', true)) {
+        if (!$this->geoReader || !$this->flag('geolocation_enabled')) {
             return $geoData;
         }
 
@@ -464,7 +589,20 @@ class AnalyticsService
      */
     public function getOrCreateSession(array $data): string
     {
-        $sessionId = $data['session_id'] ?? $this->generateSessionId();
+        $sessionId = (string) ($data['session_id'] ?? $this->generateSessionId());
+        $this->storeSession($sessionId, $data);
+        return $sessionId;
+    }
+
+    /**
+     * Create or refresh the session row.
+     *
+     * @param array<string, mixed> $data
+     * @return bool False when no row exists (filtered bot, database error):
+     *              page views and events of that session have no parent row.
+     */
+    private function storeSession(string $sessionId, array $data): bool
+    {
 
         try {
             // Check if session exists
@@ -479,7 +617,7 @@ class AnalyticsService
                     WHERE session_id = ?
                 ');
                 $updateStmt->execute([$sessionId]);
-                return $sessionId;
+                return true;
             }
 
             // Create new session
@@ -492,8 +630,8 @@ class AnalyticsService
             $geoData = $this->getGeoData($ip);
 
             // Skip bots if bot detection is enabled
-            if ($this->getSetting('bot_detection_enabled', true) && $userAgentData['is_bot']) {
-                return $sessionId; // Return but don't store
+            if ($this->flag('bot_detection_enabled') && $userAgentData['is_bot']) {
+                return false;
             }
 
             $referrerDomain = $referrer ? parse_url((string) $referrer, PHP_URL_HOST) : null;
@@ -516,6 +654,7 @@ class AnalyticsService
                 // session insert — cast explicitly.
                 $referrer, $data['landing_page'] ?? '', (int)$userAgentData['is_bot']
             ]);
+            return true;
         } catch (\PDOException $e) {
             // Missing analytics tables are tolerated (plugin-less installs);
             // anything else must surface in the logs or tracking dies silently.
@@ -524,7 +663,82 @@ class AnalyticsService
             }
         }
 
-        return $sessionId;
+        return false;
+    }
+
+    private function sessionExists(string $sessionId): bool
+    {
+        $stmt = $this->db->prepare('SELECT 1 FROM analytics_sessions WHERE session_id = ?');
+        $stmt->execute([$sessionId]);
+        $found = $stmt->fetchColumn() !== false;
+        $stmt->closeCursor();
+        return $found;
+    }
+
+    /**
+     * Heartbeat / page end. The browser only knows the time spent on the
+     * current page, so the length of the visit is measured from its start.
+     * A visit silent for longer than the session timeout is over: a tab woken
+     * up hours later must change neither the visit nor its pages.
+     *
+     * @param string|null $pageUrl Page the beacon comes from; null for trackers
+     *                             cached before they sent it.
+     * @param string|null $viewId Made up by the tracker for each page view;
+     *                            null for trackers cached before they sent it.
+     */
+    public function recordActivity(string $sessionId, int $timeOnPage, ?string $pageUrl = null, ?string $viewId = null): void
+    {
+        if (!$this->isEnabled()) {
+            return;
+        }
+        $timeout = max(1, (int) $this->getSetting('session_timeout_minutes', 30));
+        $elapsed = $this->isSqlite()
+            ? "CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', started_at) AS INTEGER)"
+            : 'TIMESTAMPDIFF(SECOND, started_at, NOW())';
+        $cutoff = $this->isSqlite()
+            ? "datetime('now', '-" . $timeout . " minutes')"
+            : 'DATE_SUB(NOW(), INTERVAL ' . $timeout . ' MINUTE)';
+        try {
+            $active = $this->db->prepare("SELECT 1 FROM analytics_sessions WHERE session_id = ? AND last_activity >= {$cutoff}");
+            $active->execute([$sessionId]);
+            $isActive = $active->fetchColumn() !== false;
+            $active->closeCursor();
+            if (!$isActive) {
+                return;
+            }
+            $this->db->prepare("UPDATE analytics_sessions SET duration = {$elapsed}, last_activity = CURRENT_TIMESTAMP WHERE session_id = ?")
+                ->execute([$sessionId]);
+
+            $timeOnPage = min(max(0, $timeOnPage), 86400);
+            if ($viewId !== null) {
+                $this->db->prepare('UPDATE analytics_pageviews SET time_on_page = ? WHERE session_id = ? AND view_id = ?')
+                    ->execute([$timeOnPage, $sessionId, $viewId]);
+                return;
+            }
+
+            // The beacon of a page can arrive after the next page view. Among
+            // the views of its page, prefer the newest one that is old enough
+            // for the time reported (a reload), allowing for network delays.
+            $age = max(0, $timeOnPage - 5);
+            $viewedBefore = $this->isSqlite()
+                ? "datetime('now', '-{$age} seconds')"
+                : "DATE_SUB(NOW(), INTERVAL {$age} SECOND)";
+            $view = $this->db->prepare(
+                'SELECT id FROM analytics_pageviews WHERE session_id = ?' . ($pageUrl === null ? '' : ' AND page_url = ?')
+                . " ORDER BY CASE WHEN viewed_at <= {$viewedBefore} THEN 0 ELSE 1 END, id DESC LIMIT 1"
+            );
+            $view->execute($pageUrl === null ? [$sessionId] : [$sessionId, $pageUrl]);
+            $pageviewId = (int) $view->fetchColumn();
+            $view->closeCursor();
+            if ($pageviewId > 0) {
+                $this->db->prepare('UPDATE analytics_pageviews SET time_on_page = ? WHERE id = ?')
+                    ->execute([$timeOnPage, $pageviewId]);
+            }
+        } catch (\PDOException $e) {
+            if (!$this->isMissingTableError($e)) {
+                Logger::error('Analytics activity update failed', ['error' => $e->getMessage()], 'analytics');
+            }
+        }
     }
 
     /**
@@ -550,17 +764,21 @@ class AnalyticsService
         }
 
         try {
-            $sessionId = $this->getOrCreateSession($data);
+            $sessionId = (string) ($data['session_id'] ?? $this->generateSessionId());
+            if (!$this->storeSession($sessionId, $data)) {
+                return;
+            }
 
             $stmt = $this->db->prepare('
                 INSERT INTO analytics_pageviews (
-                    session_id, page_url, page_title, page_type, album_id, 
+                    session_id, view_id, page_url, page_title, page_type, album_id, 
                     category_id, tag_id, viewport_width, viewport_height
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ');
 
             $stmt->execute([
                 $sessionId,
+                $data['view_id'] ?? null,
                 $data['page_url'] ?? '',
                 $data['page_title'] ?? '',
                 $data['page_type'] ?? 'page',
@@ -589,6 +807,10 @@ class AnalyticsService
         }
 
         try {
+            // Filtered bots and expired visits have no session to attach to.
+            if (!$this->sessionExists((string) ($data['session_id'] ?? ''))) {
+                return;
+            }
             $stmt = $this->db->prepare('
                 INSERT INTO analytics_events (
                     session_id, event_type, event_category, event_action, 
@@ -907,21 +1129,147 @@ class AnalyticsService
     }
 
     /**
-     * Cleanup old data based on retention settings
+     * Delete the visits older than the retention period, with their page
+     * views and events. A retention of 0 means "never delete".
+     *
+     * Works in short batches so a large backlog never holds a long write lock.
+     *
+     * @param int $timeBudget Seconds after which no further batch starts (0: until done).
+     * @param bool $complete Set to false when expired visits may be left (error, no time).
+     * @return int Deleted sessions.
      */
-    public function cleanupOldData(): int
+    public function cleanupOldData(int $timeBudget = 0, bool &$complete = true): int
+    {
+        $deleted = 0;
+        $complete = $this->purgeExpired($timeBudget, $deleted);
+        return $deleted;
+    }
+
+    /** @return bool True when nothing older than the retention period is left. */
+    private function purgeExpired(int $timeBudget, int &$deleted): bool
+    {
+        $deadline = $timeBudget > 0 ? microtime(true) + $timeBudget : null;
+        try {
+            do {
+                $count = $deadline === null
+                    ? $this->purgeBatch()
+                    : Database::withLockTimeout($this->db, (int) (($deadline - microtime(true)) * 1000), $this->purgeBatch(...));
+                if ($count === null) {
+                    return true;
+                }
+                $deleted += $count;
+            } while ($deadline === null || microtime(true) < $deadline);
+            return false;
+        } catch (\PDOException $e) {
+            // Without visits there is nothing to delete. Any other missing
+            // table leaves the expired ones where they are.
+            if ($this->isMissingTableError($e) && !$this->hasSessionsTable()) {
+                return true;
+            }
+            Logger::warning('Analytics cleanup failed', ['error' => $e->getMessage()], 'analytics');
+            return false;
+        }
+    }
+
+    private function hasSessionsTable(): bool
     {
         try {
-            $retentionDays = $this->getSetting('data_retention_days', 365);
-            $expr = $this->isSqlite()
-                ? "datetime('now', '-" . (int)$retentionDays . " days')"
-                : 'DATE_SUB(NOW(), INTERVAL ' . (int)$retentionDays . ' DAY)';
-            $stmt = $this->db->prepare('DELETE FROM analytics_sessions WHERE started_at < ' . $expr);
-            $stmt->execute();
-            return $stmt->rowCount();
+            $this->db->query('SELECT 1 FROM analytics_sessions LIMIT 1')->closeCursor();
+            return true;
+        } catch (\PDOException $e) {
+            return !$this->isMissingTableError($e);
+        }
+    }
+
+    /**
+     * One batch in its own transaction. The period is read under the same lock
+     * that saving the settings needs: once "never delete" is saved, nothing
+     * more goes away.
+     *
+     * @return int|null Deleted sessions, null when there is nothing to delete.
+     */
+    private function purgeBatch(): ?int
+    {
+        $this->db->beginTransaction();
+        try {
+            $setting = $this->db->query("SELECT setting_value FROM analytics_settings WHERE setting_key = 'data_retention_days'"
+                . ($this->isSqlite() ? '' : ' FOR UPDATE'));
+            $value = $setting->fetchColumn();
+            $setting->closeCursor();
+            $days = $value === false ? 365 : self::retentionFrom($value);
+
+            $ids = [];
+            if ($days > 0) {
+                $expired = $this->isSqlite()
+                    ? "datetime('now', '-{$days} days')"
+                    : "DATE_SUB(NOW(), INTERVAL {$days} DAY)";
+                $ids = $this->db->query("SELECT session_id FROM analytics_sessions WHERE started_at < {$expired} LIMIT " . self::CLEANUP_BATCH)
+                    ->fetchAll(PDO::FETCH_COLUMN);
+            }
+            $deleted = null;
+            if ($ids !== []) {
+                $in = implode(',', array_fill(0, count($ids), '?'));
+                // Children first: not every older install has the cascades.
+                foreach (['analytics_events', 'analytics_pageviews', 'analytics_sessions'] as $table) {
+                    $stmt = $this->db->prepare("DELETE FROM {$table} WHERE session_id IN ({$in})");
+                    $stmt->execute($ids);
+                    $deleted = $stmt->rowCount();
+                }
+            }
+            $this->db->commit();
+            return $deleted;
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /** Read from the database each time: saving the settings must count at once. */
+    public function retentionConfirmed(): bool
+    {
+        try {
+            $stmt = $this->db->prepare('SELECT setting_value FROM analytics_settings WHERE setting_key = ?');
+            $stmt->execute([self::RETENTION_CONFIRMED]);
+            $value = $stmt->fetchColumn();
+            $stmt->closeCursor();
+            return $value === 'true';
         } catch (\PDOException) {
-            // Analytics tables don't exist - return 0
-            return 0;
+            return false;
+        }
+    }
+
+    /**
+     * Apply the retention period without cron: called by the tracking beacon
+     * and the analytics dashboard, does real work at most once a day. Nothing
+     * is deleted until the period has been confirmed, see RETENTION_CONFIRMED.
+     */
+    public function cleanupIfDue(?string $marker = null, int $timeBudget = 2): void
+    {
+        $marker ??= dirname(__DIR__, 2) . '/storage/tmp/analytics-cleanup.next';
+        $next = @file_get_contents($marker);
+        if ($next !== false && (int) $next > time()) {
+            return;
+        }
+        if (!is_dir(dirname($marker))) {
+            @mkdir(dirname($marker), 0775, true);
+        }
+        $handle = @fopen($marker, 'c+');
+        if ($handle === false) {
+            return;
+        }
+        try {
+            if (!flock($handle, LOCK_EX | LOCK_NB) || (int) stream_get_contents($handle) > time()) {
+                return;
+            }
+            $deleted = 0;
+            $done = $this->retentionConfirmed() && $this->purgeExpired($timeBudget, $deleted);
+            ftruncate($handle, 0);
+            rewind($handle);
+            fwrite($handle, (string) (time() + ($done ? self::CLEANUP_INTERVAL : self::CLEANUP_RESUME)));
+        } finally {
+            fclose($handle);
         }
     }
 
@@ -1106,8 +1454,8 @@ class AnalyticsService
                 SELECT
                     e.image_id,
                     e.album_id,
-                    i.filename,
-                    i.title as image_title,
+                    i.original_path as filename,
+                    i.caption as image_title,
                     a.title as album_title,
                     COUNT(*) as download_count
                 FROM analytics_events e
@@ -1116,7 +1464,7 @@ class AnalyticsService
                 WHERE e.event_type = 'download'
                 AND e.image_id IS NOT NULL
                 AND e.occurred_at >= ? AND e.occurred_at < ?
-                GROUP BY e.image_id, e.album_id, i.filename, i.title, a.title
+                GROUP BY e.image_id, e.album_id, i.original_path, i.caption, a.title
                 ORDER BY download_count DESC
                 LIMIT 10
             ");
@@ -1128,8 +1476,8 @@ class AnalyticsService
                 SELECT
                     e.image_id,
                     e.album_id,
-                    i.filename,
-                    i.title as image_title,
+                    i.original_path as filename,
+                    i.caption as image_title,
                     a.title as album_title,
                     COUNT(*) as view_count
                 FROM analytics_events e
@@ -1138,7 +1486,7 @@ class AnalyticsService
                 WHERE e.event_type = 'lightbox_open'
                 AND e.image_id IS NOT NULL
                 AND e.occurred_at >= ? AND e.occurred_at < ?
-                GROUP BY e.image_id, e.album_id, i.filename, i.title, a.title
+                GROUP BY e.image_id, e.album_id, i.original_path, i.caption, a.title
                 ORDER BY view_count DESC
                 LIMIT 10
             ");

@@ -207,7 +207,9 @@ class ImagesService
         $dst = imagecreatetruecolor($newW, $newH);
         imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $w, $h);
         self::ensureDir(dirname($destPath));
-        imagejpeg($dst, $destPath, 82);
+        if (imagejpeg($dst, $destPath, 82)) {
+            Imaging\ColorProfile::copyJpegProfile($srcPath, $destPath);
+        }
         imagedestroy($src);
         imagedestroy($dst);
         return $destPath;

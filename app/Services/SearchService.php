@@ -232,9 +232,9 @@ final readonly class SearchService
                 WHERE a.is_published = 1
                   AND (a.password_hash IS NULL OR a.password_hash = '')"
                   . $this->nsfwClause($includeNsfw) . "
-                  AND (a.title LIKE :q OR a.excerpt LIKE :q OR a.body LIKE :q)
+                  AND (a.title LIKE :q1 OR a.excerpt LIKE :q2 OR a.body LIKE :q3)
                 LIMIT " . self::CANDIDATE_LIMIT;
-        return $this->fetchScored($sql, [':q' => $like]);
+        return $this->fetchScored($sql, [':q1' => $like, ':q2' => $like, ':q3' => $like]);
     }
 
     /** @return array<int, array{album_id:int, image_id:int, score:float}> */
@@ -247,10 +247,10 @@ final readonly class SearchService
                 WHERE a.is_published = 1
                   AND (a.password_hash IS NULL OR a.password_hash = '')"
                   . $this->nsfwClause($includeNsfw) . "
-                  AND (i.caption LIKE :q OR i.alt_text LIKE :q
-                       OR i.custom_camera LIKE :q OR i.custom_lens LIKE :q OR i.custom_film LIKE :q)
+                  AND (i.caption LIKE :q1 OR i.alt_text LIKE :q2
+                       OR i.custom_camera LIKE :q3 OR i.custom_lens LIKE :q4 OR i.custom_film LIKE :q5)
                 LIMIT " . self::CANDIDATE_LIMIT;
-        return $this->fetchScored($sql, [':q' => $like]);
+        return $this->fetchScored($sql, [':q1' => $like, ':q2' => $like, ':q3' => $like, ':q4' => $like, ':q5' => $like]);
     }
 
     // --- shared helpers -----------------------------------------------------

@@ -6,6 +6,7 @@ namespace App\Controllers\Frontend;
 
 use App\Controllers\BaseController;
 use App\Support\Database;
+use App\Support\QueryParam;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
@@ -22,17 +23,34 @@ class ApiController extends BaseController
         $pdo = $this->db->pdo();
         $q = $request->getQueryParams();
 
-        $page = max(1, (int)($q['page'] ?? 1));
-        $perPage = min(50, max(1, (int)($q['per_page'] ?? 12)));
+        if ($this->hasMalformedText($q, ['category', 'tag', 'sort'])) {
+            return $this->badRequest($response);
+        }
+
+        $page = QueryParam::page($q['page'] ?? 1);
+        $perPage = min(50, max(1, QueryParam::int($q['per_page'] ?? null, 12)));
         $offset = ($page - 1) * $perPage;
-        $category = $q['category'] ?? null;
-        $tag = $q['tag'] ?? null; // simple single tag for now
-        $sort = $q['sort'] ?? 'published_desc';
+        $category = QueryParam::text($q['category'] ?? '');
+        $tag = QueryParam::text($q['tag'] ?? ''); // simple single tag for now
+        $sort = QueryParam::text($q['sort'] ?? '');
+        $isAdmin = $this->isAdmin();
+        $nsfwConsent = $this->hasNsfwConsent();
 
         // Build base SQL
         $wheres = ['a.is_published = 1'];
         $params = [];
         $joins = ['JOIN categories c ON c.id = a.category_id'];
+        if (!$isAdmin) {
+            // Locked albums are left out here and not after paging: dropping
+            // them later gave short pages and totals that revealed them.
+            $visible = ['a.password_hash IS NULL', "a.password_hash = ''"];
+            foreach ($this->unlockedAlbums() as $id => $hash) {
+                // With the hash: the password may change before the list is read.
+                $visible[] = "(a.id = {$id} AND a.password_hash = :unlocked{$id})";
+                $params[":unlocked{$id}"] = $hash;
+            }
+            $wheres[] = '(' . implode(' OR ', $visible) . ')';
+        }
         if ($category) {
             $wheres[] = 'c.slug = :category';
             $params[':category'] = $category;
@@ -63,7 +81,7 @@ class ApiController extends BaseController
         $sql = 'SELECT DISTINCT a.*, c.name AS category_name, c.slug AS category_slug
                 FROM albums a ' . implode(' ', $joins) . '
                 WHERE ' . implode(' AND ', $wheres) . '
-                ORDER BY ' . $orderBy . '
+                ORDER BY ' . $orderBy . ', a.id DESC
                 LIMIT :limit OFFSET :offset';
         $stmt = $pdo->prepare($sql);
         foreach ($params as $k => $v) {
@@ -74,20 +92,12 @@ class ApiController extends BaseController
         $stmt->execute();
         $albums = $stmt->fetchAll();
 
-        $isAdmin = $this->isAdmin();
-        $nsfwConsent = $this->hasNsfwConsent();
-
         // Enrich albums minimally (cover + tags)
-        $visibleAlbums = [];
-        foreach ($albums as $album) {
+        foreach ($albums as &$album) {
             $this->enrichAlbum($album);
-            if (!$isAdmin && !empty($album['password_hash']) && !$this->hasAlbumPasswordAccess((int)$album['id'], (string)$album['password_hash'])) {
-                continue;
-            }
             $album = $this->sanitizeAlbumCoverForNsfw($album, $isAdmin, $nsfwConsent);
-            $visibleAlbums[] = $album;
         }
-        $albums = $visibleAlbums;
+        unset($album);
 
         // Render itemsHtml via Twig partial
         $itemsHtml = '';
@@ -112,8 +122,49 @@ class ApiController extends BaseController
             ],
         ];
 
-        $response->getBody()->write(json_encode($payload));
+        $response->getBody()->write(json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
         return $response->withHeader('Content-Type', 'application/json');
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     * @param list<string> $names
+     */
+    private function hasMalformedText(array $query, array $names): bool
+    {
+        foreach ($names as $name) {
+            $value = $query[$name] ?? '';
+            if (is_array($value) || QueryParam::isMalformed($value)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function badRequest(Response $response): Response
+    {
+        $response->getBody()->write((string) json_encode(['error' => 'Invalid parameters']));
+        return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+    }
+
+    /**
+     * Password-protected albums this visitor has unlocked, grants re-checked
+     * against the current passwords.
+     *
+     * @return array<int, string> Album ID => password hash the grant was checked against
+     */
+    private function unlockedAlbums(): array
+    {
+        $granted = $_SESSION['album_access'] ?? null;
+        $ids = is_array($granted) ? array_values(array_filter(array_map(intval(...), array_keys($granted)))) : [];
+        if ($ids === []) {
+            return [];
+        }
+        $rows = $this->db->pdo()->query('SELECT id, password_hash FROM albums WHERE id IN (' . implode(',', $ids) . ')')->fetchAll();
+        $rows = array_filter($rows, fn (array $row): bool => $this->hasAlbumPasswordAccess((int) $row['id'], (string) $row['password_hash']));
+
+        return array_map(strval(...), array_column($rows, 'password_hash', 'id'));
     }
 
     public function albumImages(Request $request, Response $response, array $args): Response
@@ -145,10 +196,13 @@ class ApiController extends BaseController
         }
 
         $q = $request->getQueryParams();
-        $process = $q['process'] ?? null;
-        $camera = $q['camera'] ?? null; // matches custom_camera only for demo
-        $page = max(1, (int)($q['page'] ?? 1));
-        $perPage = min(100, max(1, (int)($q['per_page'] ?? 30)));
+        if ($this->hasMalformedText($q, ['process', 'camera'])) {
+            return $this->badRequest($response);
+        }
+        $process = QueryParam::text($q['process'] ?? '');
+        $camera = QueryParam::text($q['camera'] ?? ''); // matches custom_camera only for demo
+        $page = QueryParam::page($q['page'] ?? 1);
+        $perPage = min(100, max(1, QueryParam::int($q['per_page'] ?? null, 30)));
         $offset = ($page - 1) * $perPage;
 
         $wheres = ['i.album_id = :album_id'];
@@ -218,7 +272,7 @@ class ApiController extends BaseController
                 'has_prev' => $page > 1,
             ],
         ];
-        $response->getBody()->write(json_encode($payload));
+        $response->getBody()->write(json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
         return $response->withHeader('Content-Type', 'application/json');
     }
 

@@ -25,6 +25,8 @@ class DashboardController extends BaseController
             return $response->withHeader('Location', $this->redirect('/admin/login'))->withStatus(302);
         }
 
+        (new \App\Services\DataRepairService($this->db))->runPending();
+
         return $this->view->render($response, 'admin/dashboard.twig', [
             'userId' => $_SESSION['admin_id'],
             'userName' => $_SESSION['admin_name'] ?? '',

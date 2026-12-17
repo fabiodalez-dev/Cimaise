@@ -24,7 +24,6 @@ spl_autoload_register(function ($class) {
 class CimaiseAnalyticsProPlugin
 {
     private ?\CimaiseAnalyticsPro\AnalyticsPro $analytics = null;
-    private ?Database $db = null;
 
     public function __construct(bool $registerHooks = true)
     {
@@ -54,16 +53,8 @@ class CimaiseAnalyticsProPlugin
         // Search tracking
         Hooks::addAction('search_performed', [$this, 'trackSearch'], 10, 'cimaise-analytics-pro');
 
-        // Filter: Aggiunge dati extra alle pageviews
-        Hooks::addFilter('analytics_pageview_data', [$this, 'enhancePageviewData'], 10, 'cimaise-analytics-pro');
-
-        // Admin UI hooks
-        Hooks::addFilter('admin_menu_items', [$this, 'addAdminMenuItem'], 20, 'cimaise-analytics-pro');
-        Hooks::addFilter('admin_dashboard_widgets', [$this, 'addDashboardWidgets'], 10, 'cimaise-analytics-pro');
-
         // Sidebar entry: the core admin menu is built by the
-        // `admin_sidebar_navigation` action (each plugin prints its own link),
-        // not the admin_menu_items filter above — so register here too.
+        // `admin_sidebar_navigation` action (each plugin prints its own link).
         Hooks::addAction('admin_sidebar_navigation', [$this, 'renderSidebarLink'], 20, 'cimaise-analytics-pro');
     }
 
@@ -76,8 +67,8 @@ class CimaiseAnalyticsProPlugin
             return;
         }
 
-        $this->db = $db;
         $this->analytics = new \CimaiseAnalyticsPro\AnalyticsPro($db);
+        $this->analytics->scheduleCleanup();
     }
 
     /**
@@ -151,10 +142,11 @@ class CimaiseAnalyticsProPlugin
             return;
         }
 
+        // Field names only: the values can be whole texts or a password hash.
         $changes = [];
         foreach ($newData as $key => $value) {
-            if (isset($oldData[$key]) && $oldData[$key] !== $value) {
-                $changes[$key] = ['from' => $oldData[$key], 'to' => $value];
+            if (array_key_exists($key, $oldData) && (string) $oldData[$key] !== (string) $value) {
+                $changes[] = $key;
             }
         }
 
@@ -164,7 +156,7 @@ class CimaiseAnalyticsProPlugin
             'label' => $newData['title'] ?? "Album #{$albumId}",
             'value' => $albumId,
             'metadata' => [
-                'changes' => $changes,
+                'changed_fields' => $changes,
             ]
         ]);
     }
@@ -272,10 +264,12 @@ class CimaiseAnalyticsProPlugin
             'category' => 'engagement',
             'action' => 'view_page',
             'label' => $path,
-            'metadata' => array_merge($pageData, [
-                'referrer' => $_SERVER['HTTP_REFERER'] ?? null,
-                'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
-            ])
+            // Where the visitor came from; the Referer header of the beacon is this site.
+            'referrer' => (string) ($pageData['referrer'] ?? ''),
+            // The raw referrer, user agent and session id never belong here:
+            // the event columns hold what the privacy settings allow.
+            'metadata' => ['referrer_category' => $this->categorizeReferrer((string) ($pageData['referrer'] ?? ''))]
+                + array_diff_key($pageData, array_flip(['referrer', 'user_agent', 'ip', 'session_id'])),
         ]);
     }
 
@@ -293,9 +287,6 @@ class CimaiseAnalyticsProPlugin
             'action' => 'view_album',
             'label' => $albumData['title'] ?? "Album #{$albumId}",
             'value' => $albumId,
-            'metadata' => [
-                'image_count' => $albumData['image_count'] ?? 0,
-            ]
         ]);
     }
 
@@ -321,7 +312,7 @@ class CimaiseAnalyticsProPlugin
      */
     public function trackImageDownload(int $imageId, array $imageData): void
     {
-        if (!$this->analytics) {
+        if (!$this->analytics?->tracksVisitors()) {
             return;
         }
 
@@ -342,7 +333,7 @@ class CimaiseAnalyticsProPlugin
      */
     public function trackSearch(string $query, array $results): void
     {
-        if (!$this->analytics) {
+        if (!$this->analytics?->tracksVisitors()) {
             return;
         }
 
@@ -356,132 +347,6 @@ class CimaiseAnalyticsProPlugin
                 'query_length' => strlen($query),
             ]
         ]);
-    }
-
-    /**
-     * Enhance pageview data with extra analytics
-     */
-    public function enhancePageviewData(array $data): array
-    {
-        // Add device type detection
-        $userAgent = (string)($data['user_agent'] ?? $_SERVER['HTTP_USER_AGENT'] ?? '');
-        $data['device_type'] = $this->detectDeviceType($userAgent);
-
-        // Add browser detection
-        $data['browser'] = $this->detectBrowser($userAgent);
-
-        // Add geographic data (if available from headers)
-        if (isset($_SERVER['HTTP_CF_IPCOUNTRY'])) {
-            $data['country'] = $_SERVER['HTTP_CF_IPCOUNTRY'];
-        }
-
-        // Add session duration tracking
-        if (isset($_SESSION['session_start'])) {
-            $data['session_duration'] = time() - $_SESSION['session_start'];
-        }
-
-        // Add referrer category
-        $data['referrer_category'] = $this->categorizeReferrer($_SERVER['HTTP_REFERER'] ?? '');
-
-        return $data;
-    }
-
-    /**
-     * Add admin menu item
-     */
-    public function addAdminMenuItem(array $menuItems): array
-    {
-        $menuItems[] = [
-            'title' => 'Analytics Pro',
-            'url' => '/admin/analytics-pro',
-            'icon' => '📊',
-            'position' => 45,
-            'badge' => 'PRO',
-        ];
-
-        return $menuItems;
-    }
-
-    /**
-     * Add dashboard widgets
-     */
-    public function addDashboardWidgets(array $widgets): array
-    {
-        if (!$this->analytics) {
-            return $widgets;
-        }
-
-        // Get real-time statistics
-        $stats = $this->analytics->getRealtimeStats();
-
-        $widgets['analytics_pro'] = [
-            'title' => 'Analytics Pro - Real-time',
-            'priority' => 5,
-            'content' => $this->renderDashboardWidget($stats),
-        ];
-
-        return $widgets;
-    }
-
-    /**
-     * Render dashboard widget
-     */
-    private function renderDashboardWidget(array $stats): string
-    {
-        ob_start();
-        ?>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div class="text-center">
-                <div class="text-3xl font-bold text-blue-600"><?= $stats['active_users'] ?? 0 ?></div>
-                <div class="text-sm text-gray-600"><?= htmlspecialchars(trans('admin.analytics_pro.active_users', [], 'Active users (5 min)'), ENT_QUOTES, 'UTF-8') ?></div>
-            </div>
-            <div class="text-center">
-                <div class="text-3xl font-bold text-green-600"><?= $stats['events_today'] ?? 0 ?></div>
-                <div class="text-sm text-gray-600"><?= htmlspecialchars(trans('admin.analytics_pro.events_today', [], 'Events today'), ENT_QUOTES, 'UTF-8') ?></div>
-            </div>
-            <div class="text-center">
-                <div class="text-3xl font-bold text-purple-600"><?= $stats['pageviews_today'] ?? 0 ?></div>
-                <div class="text-sm text-gray-600"><?= htmlspecialchars(trans('admin.analytics_pro.pageviews_today', [], 'Pageviews today'), ENT_QUOTES, 'UTF-8') ?></div>
-            </div>
-            <div class="text-center">
-                <div class="text-3xl font-bold text-orange-600"><?= number_format($stats['avg_session_duration'] ?? 0) ?>s</div>
-                <div class="text-sm text-gray-600"><?= htmlspecialchars(trans('admin.analytics_pro.avg_duration', [], 'Average session duration (s)'), ENT_QUOTES, 'UTF-8') ?></div>
-            </div>
-        </div>
-        <div class="mt-4">
-            <a href="/admin/analytics-pro" class="text-sm text-blue-600 hover:text-blue-800">
-                <?= htmlspecialchars(trans('admin.analytics_pro.full_report', [], 'View full report'), ENT_QUOTES, 'UTF-8') ?> →
-            </a>
-        </div>
-        <?php
-        return ob_get_clean();
-    }
-
-    /**
-     * Detect device type from user agent
-     */
-    private function detectDeviceType(string $userAgent): string
-    {
-        if (preg_match('/mobile|android|iphone|ipad|tablet/i', $userAgent)) {
-            if (preg_match('/tablet|ipad/i', $userAgent)) {
-                return 'tablet';
-            }
-            return 'mobile';
-        }
-        return 'desktop';
-    }
-
-    /**
-     * Detect browser from user agent
-     */
-    private function detectBrowser(string $userAgent): string
-    {
-        if (strpos($userAgent, 'Firefox') !== false) return 'Firefox';
-        if (strpos($userAgent, 'Chrome') !== false) return 'Chrome';
-        if (strpos($userAgent, 'Safari') !== false) return 'Safari';
-        if (strpos($userAgent, 'Edge') !== false) return 'Edge';
-        if (strpos($userAgent, 'Opera') !== false) return 'Opera';
-        return 'Unknown';
     }
 
     /**

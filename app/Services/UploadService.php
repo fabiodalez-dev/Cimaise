@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Imaging\JpegStructure;
 use App\Support\Database;
 use App\Support\Logger;
 use App\Traits\RegistersImageVariants;
@@ -129,15 +130,58 @@ class UploadService
      *
      * Call AFTER the owning images row(s) have been deleted from the DB.
      * Returns true when the file is gone or intentionally kept (still
-     * referenced), false only on an actual failed unlink.
+     * referenced), false when it is still on disk: the unlink failed, or the
+     * file was in use and the image job queue will try again.
      */
-    public static function deleteOriginalIfUnreferenced(Database $db, string $originalPath): bool
+    public static function deleteOriginalIfUnreferenced(Database $db, string $originalPath, float $wait = 5.0): bool
     {
         $originalPath = trim($originalPath);
         if ($originalPath === '') {
             return true; // legacy blank row — nothing on disk to clean up
         }
 
+        $lock = self::lockOriginal(basename($originalPath), $wait);
+        if ($lock === null) {
+            Logger::warning('UploadService: original is in use, deletion postponed', ['path' => $originalPath], 'upload');
+            (new ImageJobQueue($db))->postponeOriginalCleanup($originalPath);
+            return false;
+        }
+        try {
+            return self::deleteUnreferencedOriginal($db, $originalPath);
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    /**
+     * Uploading a file and deleting its last reference touch the same shared
+     * original: both hold this lock. Null when it stays busy past $wait seconds.
+     *
+     * @return resource|null
+     */
+    private static function lockOriginal(string $basename, float $wait)
+    {
+        $dir = \App\Support\ImageProcessingLock::directory();
+        ImagesService::ensureDir($dir);
+        // One file per bucket, not per photo
+        $bucket = substr(md5(pathinfo($basename, PATHINFO_FILENAME)), 0, 2);
+        $lock = @fopen($dir . '/original-' . $bucket . '.lock', 'c');
+        if ($lock === false) {
+            return null;
+        }
+        $deadline = microtime(true) + $wait;
+        while (!flock($lock, LOCK_EX | LOCK_NB)) {
+            if (microtime(true) >= $deadline) {
+                fclose($lock);
+                return null;
+            }
+            usleep(50000);
+        }
+        return $lock;
+    }
+
+    private static function deleteUnreferencedOriginal(Database $db, string $originalPath): bool
+    {
         $stmt = $db->pdo()->prepare('SELECT 1 FROM images WHERE original_path = :p LIMIT 1');
         $stmt->execute([':p' => $originalPath]);
         if ($stmt->fetchColumn() !== false) {
@@ -332,121 +376,16 @@ class UploadService
         ImagesService::ensureDir($storageDir);
         $dest = $storageDir . '/' . $hash . $ext;
 
-        // Fallback for CLI env
-        if (!@move_uploaded_file($tmp, $dest) && !@rename($tmp, $dest)) {
-            // Final fallback: copy+unlink (works across filesystems)
-            if (!@copy($tmp, $dest)) {
-                throw new RuntimeException('Failed to move uploaded file');
-            }
-            if (!self::safeUnlink($tmp)) {
-                Logger::warning('UploadService: Failed to cleanup temp file after copy', [
-                    'tmp' => $tmp,
-                    'dest' => $dest,
-                ], 'upload');
-            }
+        $lock = self::lockOriginal(basename($dest), 60.0);
+        if ($lock === null) {
+            throw new RuntimeException('The same photo is already being uploaded. Try again.');
         }
-
-        // Verify file was moved successfully and re-validate
-        if (!is_file($dest)) {
-            throw new RuntimeException('File upload verification failed');
-        }
-
-        // Re-validate the moved file for additional security
         try {
-            $this->validateImageFile($dest);
-        } catch (RuntimeException $e) {
-            // Clean up the invalid file
-            self::safeUnlink($dest);
-            throw new RuntimeException('File validation failed after upload: ' . $e->getMessage(), $e->getCode(), $e);
+            [$imageId, $width, $height] = $this->storeOriginal($albumId, $tmp, $dest, $hash, $mime);
+        } finally {
+            fclose($lock);
         }
-
-        // HEIC-aware: getimagesize() can't read HEIC, so use the helper that
-        // falls back to Imagick for those originals.
-        [$width, $height] = $this->readImageDimensions($dest, $mime) ?? [0, 0];
-        // Extract EXIF and map lookups (best effort)
-        $exifSvc = new \App\Services\ExifService($this->db);
-        $exif = $exifSvc->extract($dest);
-        $map = $exifSvc->mapToLookups($exif);
-
-        // Normalize image orientation if needed
-        if (isset($exif['Orientation']) && $exif['Orientation'] > 1) {
-            $exifSvc->normalizeOrientation($dest, (int)$exif['Orientation']);
-            // Re-read dimensions after rotation via the HEIC-aware reader
-            // (bare getimagesize() can't measure HEIC originals). Keep prior
-            // values if the re-read fails — never zero out the dimensions.
-            $redims = $this->readImageDimensions($dest, $mime);
-            if ($redims !== null) {
-                [$width, $height] = $redims;
-            }
-        }
-
-        // Insert DB record with EXIF editor fields
         $pdo = $this->db->pdo();
-        $insertSql = 'INSERT INTO images(
-            album_id, original_path, file_hash, width, height, mime, alt_text, caption, exif,
-            camera_id, lens_id, iso, shutter_speed, aperture, sort_order,
-            exif_make, exif_model, exif_lens_maker, exif_lens_model, software,
-            focal_length, exposure_bias, flash, white_balance, exposure_program,
-            metering_mode, exposure_mode, date_original, color_space, contrast,
-            saturation, sharpness, scene_capture_type, light_source,
-            gps_lat, gps_lng, artist, copyright
-        ) VALUES(
-            :a, :p, :h, :w, :h2, :m, NULL, NULL, :exif,
-            :cam, :lens, :iso, :sh, :ap, :s,
-            :exif_make, :exif_model, :exif_lens_maker, :exif_lens_model, :software,
-            :focal_length, :exposure_bias, :flash, :white_balance, :exposure_program,
-            :metering_mode, :exposure_mode, :date_original, :color_space, :contrast,
-            :saturation, :sharpness, :scene_capture_type, :light_source,
-            :gps_lat, :gps_lng, :artist, :copyright
-        )';
-
-        // Extract GPS coordinates if available
-        $gpsLat = null;
-        $gpsLng = null;
-        if (!empty($exif['GPS'])) {
-            $gpsLat = $exif['GPS']['lat'] ?? null;
-            $gpsLng = $exif['GPS']['lng'] ?? null;
-        }
-
-        $this->db->execute($insertSql, [
-            ':a' => $albumId,
-            ':p' => str_replace(dirname(__DIR__, 2), '', $dest),
-            ':h' => $hash,
-            ':w' => $width,
-            ':h2' => $height,
-            ':m' => $mime,
-            ':exif' => json_encode($exif, JSON_UNESCAPED_SLASHES),
-            ':cam' => $map['camera_id'],
-            ':lens' => $map['lens_id'],
-            ':iso' => isset($exif['ISOSpeedRatings']) ? (int)(is_array($exif['ISOSpeedRatings']) ? ($exif['ISOSpeedRatings'][0] ?? 0) : $exif['ISOSpeedRatings']) : null,
-            ':sh' => $exifSvc->formatShutterSpeed($exif['ExposureTime'] ?? null),
-            ':ap' => $exif['FNumber'] ?? null,
-            ':s' => 0,
-            ':exif_make' => $exif['Make'] ?? null,
-            ':exif_model' => $exif['Model'] ?? null,
-            ':exif_lens_maker' => $exif['LensMake'] ?? null,
-            ':exif_lens_model' => $exif['LensModel'] ?? null,
-            ':software' => $exif['Software'] ?? null,
-            ':focal_length' => isset($exif['FocalLength']) ? (float)$exif['FocalLength'] : null,
-            ':exposure_bias' => isset($exif['ExposureBiasValue']) ? (float)$exif['ExposureBiasValue'] : null,
-            ':flash' => isset($exif['Flash']) ? (int)$exif['Flash'] : null,
-            ':white_balance' => isset($exif['WhiteBalance']) ? (int)$exif['WhiteBalance'] : null,
-            ':exposure_program' => isset($exif['ExposureProgram']) ? (int)$exif['ExposureProgram'] : null,
-            ':metering_mode' => isset($exif['MeteringMode']) ? (int)$exif['MeteringMode'] : null,
-            ':exposure_mode' => isset($exif['ExposureMode']) ? (int)$exif['ExposureMode'] : null,
-            ':date_original' => $exif['DateTimeOriginal'] ?? null,
-            ':color_space' => isset($exif['ColorSpace']) ? (int)$exif['ColorSpace'] : null,
-            ':contrast' => isset($exif['Contrast']) ? (int)$exif['Contrast'] : null,
-            ':saturation' => isset($exif['Saturation']) ? (int)$exif['Saturation'] : null,
-            ':sharpness' => isset($exif['Sharpness']) ? (int)$exif['Sharpness'] : null,
-            ':scene_capture_type' => isset($exif['SceneCaptureType']) ? (int)$exif['SceneCaptureType'] : null,
-            ':light_source' => isset($exif['LightSource']) ? (int)$exif['LightSource'] : null,
-            ':gps_lat' => $gpsLat,
-            ':gps_lng' => $gpsLng,
-            ':artist' => $exif['Artist'] ?? null,
-            ':copyright' => $exif['Copyright'] ?? null,
-        ]);
-        $imageId = (int)$pdo->lastInsertId();
         if ($uploadToken !== null) {
             (new ImageJobQueue($this->db))->trackUpload($imageId, $uploadToken);
         }
@@ -518,6 +457,220 @@ class UploadService
         return ['id' => $imageId,'path' => $dest,'mime' => $mime,'width' => $width,'height' => $height,'preview_url' => $previewRel];
     }
 
+    /**
+     * Store the uploaded file as a shared original and insert its image row.
+     * The caller holds the lock of this original.
+     *
+     * @return array{0: int, 1: int, 2: int} Image ID, width, height
+     */
+    private function storeOriginal(int $albumId, string $tmp, string $dest, string $hash, string $mime): array
+    {
+        $relativePath = str_replace(dirname(__DIR__, 2), '', $dest);
+        // A file with this hash may already be stored and hold EXIF edits made in
+        // the admin: it is the same photo, so keep the stored copy.
+        $reused = false;
+        if (is_file($dest)) {
+            try {
+                $this->validateImageFile($dest);
+                $reused = self::isIntactCopy($dest, $tmp, $hash, $mime);
+            } catch (RuntimeException) {
+                // damaged copy: replace it
+            }
+        }
+        $uploadedExif = $reused ? (new \App\Services\ExifService($this->db))->extract($tmp) : [];
+
+        if ($reused) {
+            self::safeUnlink($tmp);
+        } else {
+            $this->publishOriginal($tmp, $dest);
+        }
+
+        // HEIC-aware: getimagesize() can't read HEIC, so use the helper that
+        // falls back to Imagick for those originals.
+        [$width, $height] = $this->readImageDimensions($dest, $mime) ?? [0, 0];
+        // Extract EXIF and map lookups (best effort)
+        $exifSvc = new \App\Services\ExifService($this->db);
+        $exif = $exifSvc->extract($dest);
+        if ($reused && (int)($uploadedExif['Orientation'] ?? 1) > 1 && !$exifSvc->hasExifBlock($dest)) {
+            // Rotating with GD dropped the EXIF of the stored copy: read the new
+            // upload instead. The stored pixels are already upright. A copy that
+            // still has a block may hold edits, removed values included.
+            $exif = ['Orientation' => 1] + $uploadedExif;
+        }
+        $map = $exifSvc->mapToLookups($exif);
+
+        // Normalize image orientation if needed
+        if (isset($exif['Orientation']) && $exif['Orientation'] > 1) {
+            $exifSvc->normalizeOrientation($dest, (int)$exif['Orientation']);
+            // Re-read dimensions after rotation via the HEIC-aware reader
+            // (bare getimagesize() can't measure HEIC originals). Keep prior
+            // values if the re-read fails — never zero out the dimensions.
+            $redims = $this->readImageDimensions($dest, $mime);
+            if ($redims !== null) {
+                [$width, $height] = $redims;
+            }
+        }
+
+        // Insert DB record with EXIF editor fields
+        $insertSql = 'INSERT INTO images(
+            album_id, original_path, file_hash, width, height, mime, alt_text, caption, exif,
+            camera_id, lens_id, iso, shutter_speed, aperture, sort_order,
+            exif_make, exif_model, exif_lens_maker, exif_lens_model, software,
+            focal_length, exposure_bias, flash, white_balance, exposure_program,
+            metering_mode, exposure_mode, date_original, color_space, contrast,
+            saturation, sharpness, scene_capture_type, light_source,
+            gps_lat, gps_lng, artist, copyright
+        ) VALUES(
+            :a, :p, :h, :w, :h2, :m, NULL, NULL, :exif,
+            :cam, :lens, :iso, :sh, :ap, :s,
+            :exif_make, :exif_model, :exif_lens_maker, :exif_lens_model, :software,
+            :focal_length, :exposure_bias, :flash, :white_balance, :exposure_program,
+            :metering_mode, :exposure_mode, :date_original, :color_space, :contrast,
+            :saturation, :sharpness, :scene_capture_type, :light_source,
+            :gps_lat, :gps_lng, :artist, :copyright
+        )';
+
+        $sortStmt = $this->db->pdo()->prepare('SELECT MAX(sort_order) FROM images WHERE album_id = ?');
+        $sortStmt->execute([$albumId]);
+        $lastPosition = $sortStmt->fetchColumn();
+        $sortStmt->closeCursor();
+
+        $values = [
+            ':a' => $albumId,
+            ':p' => $relativePath,
+            ':h' => $hash,
+            ':w' => $width,
+            ':h2' => $height,
+            ':m' => $mime,
+            ':exif' => json_encode($exif, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR) ?: '{}',
+            ':cam' => $map['camera_id'],
+            ':lens' => $map['lens_id'],
+            ':sh' => self::exifText($exifSvc->formatShutterSpeed($exif['ExposureTime'] ?? null), 40),
+            // Positions may not exceed a signed 32-bit INT
+            ':s' => is_numeric($lastPosition) ? min((int)$lastPosition + 1, 2147483647) : 0,
+        ] + self::exifColumns($exif);
+
+        try {
+            $this->db->execute($insertSql, $values);
+        } catch (\Throwable $e) {
+            // The lock is already held here
+            self::deleteUnreferencedOriginal($this->db, $relativePath);
+            throw $e;
+        }
+
+        return [(int)$this->db->pdo()->lastInsertId(), $width, $height];
+    }
+
+    /**
+     * Whether the stored original may stand for an upload with the same hash.
+     * Only JPEGs are edited after storing (EXIF); any other difference is damage,
+     * or a rotation that is done again on the new file.
+     */
+    private static function isIntactCopy(string $stored, string $uploaded, string $hash, string $mime): bool
+    {
+        if (sha1_file($stored) === $hash) {
+            return true;
+        }
+        // An upload that itself lacks its end cannot repair anything
+        return $mime === 'image/jpeg'
+            && (JpegStructure::isComplete($stored) || !JpegStructure::isComplete($uploaded));
+    }
+
+    /**
+     * Move the upload beside the original and rename: other photos may share
+     * this original, so it is never seen, or left, half written.
+     */
+    private function publishOriginal(string $tmp, string $dest): void
+    {
+        $staged = $dest . '.tmp-' . bin2hex(random_bytes(6));
+        $size = filesize($tmp);
+        try {
+            // Fallback for CLI env, then copy (works across filesystems)
+            if (!@move_uploaded_file($tmp, $staged) && !@rename($tmp, $staged)) {
+                if (!@copy($tmp, $staged)) {
+                    throw new RuntimeException('Failed to move uploaded file');
+                }
+                if (!self::safeUnlink($tmp)) {
+                    Logger::warning('UploadService: Failed to cleanup temp file after copy', [
+                        'tmp' => $tmp,
+                        'dest' => $dest,
+                    ], 'upload');
+                }
+            }
+            clearstatcache();
+            if (!is_file($staged) || filesize($staged) !== $size) {
+                throw new RuntimeException('File upload verification failed');
+            }
+            // Re-validate the moved file for additional security
+            try {
+                $this->validateImageFile($staged);
+            } catch (RuntimeException $e) {
+                throw new RuntimeException('File validation failed after upload: ' . $e->getMessage(), $e->getCode(), $e);
+            }
+            if (!@rename($staged, $dest)) {
+                throw new RuntimeException('Failed to store uploaded file');
+            }
+        } finally {
+            if (is_file($staged)) {
+                self::safeUnlink($staged);
+            }
+        }
+    }
+
+    /**
+     * EXIF comes from the file: keep every value inside its MySQL column, so a
+     * strange tag costs that tag and not the upload.
+     *
+     * @param array<string, mixed> $exif
+     * @return array<string, mixed>
+     */
+    private static function exifColumns(array $exif): array
+    {
+        $int = static function (string $key) use ($exif): ?int {
+            $value = $exif[$key] ?? null;
+            $value = is_array($value) ? reset($value) : $value;
+            return is_numeric($value) && abs((float)$value) <= 2147483647 ? (int)$value : null;
+        };
+        $decimal = static function (mixed $value, float $limit): ?float {
+            return is_numeric($value) && is_finite((float)$value) && abs((float)$value) < $limit ? (float)$value : null;
+        };
+        $lat = $decimal($exif['GPS']['lat'] ?? null, 90.000001);
+        $lng = $decimal($exif['GPS']['lng'] ?? null, 180.000001);
+
+        return [
+            ':iso' => $int('ISOSpeedRatings'),
+            ':ap' => $decimal($exif['FNumber'] ?? null, 99.995),
+            ':exif_make' => self::exifText($exif['Make'] ?? null, 255),
+            ':exif_model' => self::exifText($exif['Model'] ?? null, 255),
+            ':exif_lens_maker' => self::exifText($exif['LensMake'] ?? null, 255),
+            ':exif_lens_model' => self::exifText($exif['LensModel'] ?? null, 255),
+            ':software' => self::exifText($exif['Software'] ?? null, 255),
+            ':focal_length' => $decimal($exif['FocalLength'] ?? null, 99999999.0),
+            ':exposure_bias' => $decimal($exif['ExposureBiasValue'] ?? null, 999.995),
+            ':flash' => $int('Flash'),
+            ':white_balance' => $int('WhiteBalance'),
+            ':exposure_program' => $int('ExposureProgram'),
+            ':metering_mode' => $int('MeteringMode'),
+            ':exposure_mode' => $int('ExposureMode'),
+            ':date_original' => $exif['DateTimeOriginal'] ?? null,
+            ':color_space' => $int('ColorSpace'),
+            ':contrast' => $int('Contrast'),
+            ':saturation' => $int('Saturation'),
+            ':sharpness' => $int('Sharpness'),
+            ':scene_capture_type' => $int('SceneCaptureType'),
+            ':light_source' => $int('LightSource'),
+            ':gps_lat' => $lng === null ? null : $lat,
+            ':gps_lng' => $lat === null ? null : $lng,
+            ':artist' => self::exifText($exif['Artist'] ?? null, 255),
+            ':copyright' => self::exifText($exif['Copyright'] ?? null, 500),
+        ];
+    }
+
+    private static function exifText(mixed $value, int $length): ?string
+    {
+        return is_scalar($value) && (string)$value !== '' ? mb_substr((string)$value, 0, $length) : null;
+    }
+
     private function resizeWithImagick(string $src, string $dest, int $targetW, string $format, int $quality): bool
     {
         // Fast path (#109): libvips when available; on failure delegates to
@@ -540,7 +693,7 @@ class UploadService
         try {
             self::applyImagickLimits();
             $im = new \Imagick($src);
-            $im->setImageColorspace(\Imagick::COLORSPACE_RGB);
+            $profile = \App\Services\Imaging\ColorProfile::convertToSrgb($im);
             $im->setInterlaceScheme(\Imagick::INTERLACE_JPEG);
             $im->thumbnailImage($targetW, 0);
             $im->setImageFormat($format);
@@ -553,6 +706,9 @@ class UploadService
             // Original file keeps EXIF for archival purposes
             if ($this->envFlag('STRIP_EXIF', true)) {
                 $im->stripImage();
+            }
+            if ($profile !== null) {
+                $im->setImageProfile('icc', $profile);
             }
             @mkdir(dirname($dest), 0775, true);
             $ok = $im->writeImage($dest);
@@ -603,6 +759,9 @@ class UploadService
         imagecopyresampled($dst, $srcImg, 0, 0, 0, 0, $newW, $newH, $w, $h);
         @mkdir(dirname($dest), 0775, true);
         $ok = imagejpeg($dst, $dest, $quality);
+        if ($ok) {
+            \App\Services\Imaging\ColorProfile::copyJpegProfile($src, $dest);
+        }
         imagedestroy($srcImg);
         imagedestroy($dst);
         return $ok;
@@ -1268,7 +1427,13 @@ class UploadService
             $fileExisted = is_file($blurPath);
 
             if ($fileExisted) {
-                self::safeUnlink($blurPath);
+                // Photos attached by older versions may point at this same file
+                $shared = $pdo->prepare('SELECT 1 FROM image_variants WHERE path = ? AND image_id <> ? LIMIT 1');
+                $shared->execute(["/media/{$image['id']}_blur.jpg", $image['id']]);
+                if ($shared->fetchColumn() === false) {
+                    self::safeUnlink($blurPath);
+                }
+                $shared->closeCursor();
 
                 // Remove from DB only if blur variant existed
                 $pdo->prepare('DELETE FROM image_variants WHERE image_id = ? AND variant = ?')

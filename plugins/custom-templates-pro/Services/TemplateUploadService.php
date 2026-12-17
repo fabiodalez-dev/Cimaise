@@ -144,26 +144,18 @@ class TemplateUploadService
                 continue;
             }
 
-            try {
-                $metadata = json_decode(file_get_contents($metadataPath), true, 512, JSON_THROW_ON_ERROR);
-            } catch (\JsonException $e) {
-                $results['errors'][] = $this->t('ctp.upload.error_metadata_invalid', ['folder' => $folder]);
+            // Same checks as a single-template ZIP: validateZip() only looks
+            // at the first folder's metadata.
+            $this->validator->errors = [];
+            $metadataJson = (string) file_get_contents($metadataPath);
+            if (!$this->validator->validateMetadata($metadataJson, $type)) {
+                $results['errors'][] = $this->t('ctp.upload.error_validation_failed', [
+                    'slug' => $folder,
+                    'error' => $this->validator->getFirstError()
+                ]);
                 continue;
             }
-            if (!$metadata || !isset($metadata['slug'])) {
-                $results['errors'][] = $this->t('ctp.upload.error_metadata_invalid', ['folder' => $folder]);
-                continue;
-            }
-
-            // Validate the slug FORMAT before it ever reaches a filesystem path.
-            // validateZip() only checks the first folder's metadata, so folders
-            // 2..N would otherwise carry an arbitrary slug straight into
-            // getExtractPath() (…/uploads/{type}/{slug}) — a slug like
-            // "../../../../tmp/pwn" escapes the uploads dir (path traversal).
-            if (!is_string($metadata['slug']) || !preg_match('/^[a-z0-9-]+$/', $metadata['slug'])) {
-                $results['errors'][] = $this->t('ctp.upload.error_metadata_invalid', ['folder' => $folder]);
-                continue;
-            }
+            $metadata = (array) json_decode($metadataJson, true);
 
             // Verifica slug univoco
             if ($this->slugExists($metadata['slug'])) {
@@ -171,16 +163,8 @@ class TemplateUploadService
                 continue;
             }
 
-            // Copia nella directory di destinazione
-            $extractPath = $this->getExtractPath($type, $metadata['slug']);
-            if (!$this->copyDirectory($folderPath, $extractPath)) {
-                $results['errors'][] = $this->t('ctp.upload.error_copy_failed', ['slug' => $metadata['slug']]);
-                continue;
-            }
-
-            // Valida contenuti
-            if (!$this->validateExtractedContent($extractPath, $metadata, $type)) {
-                $this->cleanup($extractPath);
+            // Valida contenuti prima che raggiungano la directory servita
+            if (!$this->validateExtractedContent($folderPath, $metadata, $type)) {
                 $results['errors'][] = $this->t('ctp.upload.error_validation_failed', [
                     'slug' => $metadata['slug'],
                     'error' => $this->validator->getFirstError()
@@ -188,8 +172,21 @@ class TemplateUploadService
                 continue;
             }
 
-            // Salva nel database
-            $templateId = $this->saveTemplateWithTransaction($metadata, $type, $extractPath);
+            // Copia nella directory di destinazione
+            $extractPath = $this->getExtractPath($type, $metadata['slug']);
+            if (!$this->copyDirectory($folderPath, $extractPath)) {
+                $this->cleanup($extractPath);
+                $results['errors'][] = $this->t('ctp.upload.error_copy_failed', ['slug' => $metadata['slug']]);
+                continue;
+            }
+
+            // Salva nel database: un errore non deve fermare gli altri template
+            try {
+                $templateId = $this->saveTemplateWithTransaction($metadata, $type, $extractPath);
+            } catch (\Throwable $e) {
+                error_log('Custom Templates Pro: cannot save template ' . $metadata['slug'] . ': ' . $e->getMessage());
+                $templateId = null;
+            }
             if (!$templateId) {
                 $this->cleanup($extractPath);
                 $results['errors'][] = $this->t('ctp.upload.error_db_save_failed', ['slug' => $metadata['slug']]);
@@ -578,29 +575,32 @@ class TemplateUploadService
             }
         }
 
-        // Valida CSS se presente
-        if (isset($metadata['assets']['css'])) {
-            foreach ($metadata['assets']['css'] as $cssFile) {
-                $cssPath = $extractPath . '/' . $cssFile;
-                if (file_exists($cssPath)) {
-                    $cssContent = file_get_contents($cssPath);
-                    if (!$this->validator->validateCSS($cssContent)) {
-                        return false;
-                    }
+        // Assets named in the metadata end up in <link>/<script> tags
+        foreach (['css', 'js'] as $kind) {
+            $assets = $metadata['assets'][$kind] ?? [];
+            foreach (is_array($assets) ? $assets : [null] as $asset) {
+                if (!is_string($asset) || str_contains($asset, '..')
+                    || preg_match('#^[a-zA-Z0-9_][a-zA-Z0-9/_.-]*\.' . $kind . '$#i', $asset) !== 1) {
+                    $this->validator->addError($this->t('ctp.upload.error_asset_path', [
+                        'file' => is_string($asset) ? $asset : $kind,
+                    ]));
+                    return false;
                 }
             }
         }
 
-        // Valida JS se presente
-        if (isset($metadata['assets']['js'])) {
-            foreach ($metadata['assets']['js'] as $jsFile) {
-                $jsPath = $extractPath . '/' . $jsFile;
-                if (file_exists($jsPath)) {
-                    $jsContent = file_get_contents($jsPath);
-                    if (!$this->validator->validateJavaScript($jsContent)) {
-                        return false;
-                    }
-                }
+        // Every CSS/JS file becomes public, whether the metadata names it or not
+        foreach ($twigIter as $fileInfo) {
+            $extension = strtolower($fileInfo->getExtension());
+            if (!$fileInfo->isFile() || !in_array($extension, ['css', 'js'], true)) {
+                continue;
+            }
+            $content = (string) file_get_contents($fileInfo->getPathname());
+            $valid = $extension === 'css'
+                ? $this->validator->validateCSS($content)
+                : $this->validator->validateJavaScript($content);
+            if (!$valid) {
+                return false;
             }
         }
 
@@ -716,6 +716,8 @@ class TemplateUploadService
             if ($started && $pdo->inTransaction()) {
                 $pdo->commit();
             }
+            // The admin list shows the preview; pages publish again if this fails.
+            (new TemplateAssetPublisher($this->pluginDir))->publish(str_replace($this->pluginDir . '/', '', $extractPath));
 
             return $templateId;
         } catch (\Throwable $e) {
@@ -768,11 +770,14 @@ class TemplateUploadService
             'UPDATE custom_templates SET is_active = :status, updated_at = :updated_at WHERE id = :id'
         );
 
-        return $stmt->execute([
+        $updated = $stmt->execute([
             ':status' => $newStatus,
             ':updated_at' => $now,
             ':id' => $id
         ]);
+        $this->clearPageCache();
+
+        return $updated;
     }
 
     /**
@@ -785,27 +790,58 @@ class TemplateUploadService
             return false;
         }
 
-        // Elimina file fisici
-        $extractPath = $this->pluginDir . '/' . dirname($template['twig_path']);
+        // Elimina file fisici. Il record resta finché non sono spariti tutti,
+        // così l'eliminazione si può ripetere (la directory può già mancare).
+        $extractPath = $this->pluginDir . '/' . dirname((string) $template['twig_path']);
         $realExtractPath = realpath($extractPath);
         $uploadsDir = realpath($this->pluginDir . '/uploads');
 
         // Append the separator so a sibling like "…/uploads-evil" can't pass the
         // prefix check (str_starts_with("…/uploads-evil", "…/uploads") is true).
-        if (!$realExtractPath || !$uploadsDir
+        if ($realExtractPath && (!$uploadsDir
             || ($realExtractPath !== $uploadsDir
-                && !str_starts_with($realExtractPath, $uploadsDir . DIRECTORY_SEPARATOR))) {
+                && !str_starts_with($realExtractPath, $uploadsDir . DIRECTORY_SEPARATOR)))) {
             return false;
         }
 
-        $this->cleanup($realExtractPath);
+        $assets = new TemplateAssetPublisher($this->pluginDir);
+        $assetPath = dirname((string) $template['twig_path']);
+        if (!$assets->unpublish($assetPath)) {
+            return false;
+        }
+        if ($realExtractPath) {
+            $this->cleanup($realExtractPath);
+        }
+        // Again: a page rendered meanwhile may have published the files.
+        clearstatcache();
+        if (is_dir($extractPath) || !$assets->unpublish($assetPath)) {
+            $this->clearPageCache();
+            return false;
+        }
 
         // Elimina dal database
         $stmt = $this->db->pdo()->prepare(
             'DELETE FROM custom_templates WHERE id = :id'
         );
 
-        return $stmt->execute([':id' => $id]);
+        $deleted = $stmt->execute([':id' => $id]);
+        // A template uploaded later under the same name has the same paths.
+        \App\Support\TwigCache::clear(dirname($this->pluginDir, 2));
+        $this->clearPageCache();
+
+        return $deleted;
+    }
+
+    /**
+     * Pages are cached with the template they were rendered with.
+     */
+    private function clearPageCache(): void
+    {
+        try {
+            (new \App\Services\PageCacheService(new \App\Services\SettingsService($this->db), $this->db))->clearAll();
+        } catch (\Throwable $e) {
+            error_log('Custom Templates Pro: cannot clear the page cache: ' . $e->getMessage());
+        }
     }
 
     /**

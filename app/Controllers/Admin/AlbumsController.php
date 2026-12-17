@@ -13,6 +13,8 @@ use App\Services\CustomFieldService;
 use App\Services\PageCacheService;
 use App\Services\SettingsService;
 use App\Services\HomeAlbumVisibility;
+use App\Services\ImageAttachmentService;
+use App\Services\ImageJobQueue;
 use App\Services\SitemapService;
 use App\Support\Hooks;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -30,6 +32,8 @@ class AlbumsController extends BaseController
         $stmt->closeCursor();
         return $id;
     }
+    private const SLUG_MAX = 220;
+
     private ?CustomFieldService $customFieldService = null;
     private ?PageCacheService $pageCacheService = null;
 
@@ -177,6 +181,9 @@ class AlbumsController extends BaseController
         $perPage = 10;
         $offset = ($page - 1) * $perPage;
 
+        $this->repairEmptySlugs();
+        (new \App\Services\DataRepairService($this->db))->runPending();
+
         $pdo = $this->db->pdo();
         // Count must match query JOIN to avoid pagination mismatch
         $total = (int)$pdo->query('SELECT COUNT(*) FROM albums a JOIN categories c ON c.id = a.category_id')->fetchColumn();
@@ -313,7 +320,6 @@ class AlbumsController extends BaseController
         $slug = trim((string)($d['slug'] ?? ''));
         $categoryIds = array_values(array_filter(array_map(intval(...), (array)($d['categories'] ?? [])), static fn ($id) => $id > 0));
         $category_id = (int)($d['category_id'] ?? ($categoryIds[0] ?? 0));
-        if ($category_id <= 0) { $category_id = $this->fallbackCategory(); }
         $excerpt = trim(strip_tags((string)($d['excerpt'] ?? ''))) ?: null;
         $bodyRaw = trim((string)($d['body'] ?? '')) ?: null;
         $body = $bodyRaw ? \App\Support\Sanitizer::html($bodyRaw) : null;
@@ -369,49 +375,38 @@ class AlbumsController extends BaseController
             $allow_template_switch = 0;
         }
 
-        if ($title === '' || $category_id <= 0) {
+        if ($title === '') {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.title_category_required')];
             return $response->withHeader('Location', $this->redirect('/admin/albums/create'))->withStatus(302);
         }
-        $slug = $slug !== '' ? \App\Support\Str::slug($slug) : \App\Support\Str::slug($title);
+        [$title, $seoTitle, $ogTitle, $ogImagePath, $canonicalUrl, $schemaType] = $this->fitAlbumFields([
+            'title' => $title, 'seo_title' => $seoTitle, 'og_title' => $ogTitle,
+            'og_image_path' => $ogImagePath, 'canonical_url' => $canonicalUrl, 'schema_type' => $schemaType,
+        ], []);
+        $slug = substr(\App\Support\Str::slugOr($slug !== '' ? $slug : $title, 'album'), 0, self::SLUG_MAX);
         $published_at = $is_published ? date('Y-m-d H:i:s') : null;
         $pdo = $this->db->pdo();
 
-        // H7: Wrap slug check + album creation + pivot inserts in transaction
-        $pdo->beginTransaction();
-
-        // Ensure unique slug by appending numeric suffix if needed
-        $baseSlug = $slug;
-        $counter = 2;
-        $checkStmt = $pdo->prepare('SELECT COUNT(*) FROM albums WHERE slug = :s');
-        $checkStmt->execute([':s' => $slug]);
-        while ((int)$checkStmt->fetchColumn() > 0) {
-            $slug = $baseSlug . '-' . $counter++;
-            $checkStmt->execute([':s' => $slug]);
-        }
-
-        // Try with template_id/custom_template_id, custom equipment fields, and SEO fields
         try {
-            $stmt = $pdo->prepare('INSERT INTO albums(title, slug, category_id, excerpt, body, shoot_date, show_date, is_published, published_at, sort_order, template_id, custom_template_id, album_page_template, custom_cameras, custom_lenses, custom_films, custom_developers, custom_labs, allow_downloads, is_nsfw, allow_template_switch, password_hash, seo_title, seo_description, seo_keywords, og_title, og_description, og_image_path, schema_type, schema_data, canonical_url, robots_index, robots_follow) VALUES(:t,:s,:c,:e,:b,:sd,:sh,:p,:pa,:o,:ti,:cti,:apt,:cc,:cl,:cf,:cd,:clab,:dl,:nsfw,:ats,:ph,:seo_title,:seo_desc,:seo_kw,:og_title,:og_desc,:og_img,:schema_type,:schema_data,:canonical_url,:robots_index,:robots_follow)');
-            $stmt->execute([
-                ':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order,':ti' => $template_id, ':cti' => $custom_template_id, ':apt' => $albumPageTemplate,':cc' => $customCameras,':cl' => $customLenses,':cf' => $customFilms,':cd' => $customDevelopers,':clab' => $customLabs, ':dl' => $allow_downloads, ':nsfw' => $is_nsfw, ':ats' => $allow_template_switch, ':ph' => $password_hash,
-                ':seo_title' => $seoTitle, ':seo_desc' => $seoDescription, ':seo_kw' => $seoKeywords,
-                ':og_title' => $ogTitle, ':og_desc' => $ogDescription, ':og_img' => $ogImagePath,
-                ':schema_type' => $schemaType, ':schema_data' => $schemaData, ':canonical_url' => $canonicalUrl,
-                ':robots_index' => $robotsIndex, ':robots_follow' => $robotsFollow
+            // H7: Wrap slug check + album creation + pivot inserts in transaction
+            $pdo->beginTransaction();
+            if ($category_id <= 0) { $category_id = $this->fallbackCategory(); }
+            $slug = $this->uniqueSlug($slug);
+
+            // The shorter statements are for schemas older than these columns.
+            $this->executeForSchema([
+                ['INSERT INTO albums(title, slug, category_id, excerpt, body, shoot_date, show_date, is_published, published_at, sort_order, template_id, custom_template_id, album_page_template, custom_cameras, custom_lenses, custom_films, custom_developers, custom_labs, allow_downloads, is_nsfw, allow_template_switch, password_hash, seo_title, seo_description, seo_keywords, og_title, og_description, og_image_path, schema_type, schema_data, canonical_url, robots_index, robots_follow) VALUES(:t,:s,:c,:e,:b,:sd,:sh,:p,:pa,:o,:ti,:cti,:apt,:cc,:cl,:cf,:cd,:clab,:dl,:nsfw,:ats,:ph,:seo_title,:seo_desc,:seo_kw,:og_title,:og_desc,:og_img,:schema_type,:schema_data,:canonical_url,:robots_index,:robots_follow)', [
+                    ':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order,':ti' => $template_id, ':cti' => $custom_template_id, ':apt' => $albumPageTemplate,':cc' => $customCameras,':cl' => $customLenses,':cf' => $customFilms,':cd' => $customDevelopers,':clab' => $customLabs, ':dl' => $allow_downloads, ':nsfw' => $is_nsfw, ':ats' => $allow_template_switch, ':ph' => $password_hash,
+                    ':seo_title' => $seoTitle, ':seo_desc' => $seoDescription, ':seo_kw' => $seoKeywords,
+                    ':og_title' => $ogTitle, ':og_desc' => $ogDescription, ':og_img' => $ogImagePath,
+                    ':schema_type' => $schemaType, ':schema_data' => $schemaData, ':canonical_url' => $canonicalUrl,
+                    ':robots_index' => $robotsIndex, ':robots_follow' => $robotsFollow
+                ]],
+                ['INSERT INTO albums(title, slug, category_id, excerpt, body, shoot_date, show_date, is_published, published_at, sort_order, template_id, allow_downloads, is_nsfw, allow_template_switch, password_hash) VALUES(:t,:s,:c,:e,:b,:sd,:sh,:p,:pa,:o,:ti,:dl,:nsfw,:ats,:ph)',
+                    [':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order,':ti' => $template_id, ':dl' => $allow_downloads, ':nsfw' => $is_nsfw, ':ats' => $allow_template_switch, ':ph' => $password_hash]],
+                ['INSERT INTO albums(title, slug, category_id, excerpt, body, shoot_date, show_date, is_published, published_at, sort_order, allow_downloads) VALUES(:t,:s,:c,:e,:b,:sd,:sh,:p,:pa,:o,:dl)',
+                    [':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order, ':dl' => $allow_downloads]],
             ]);
-        } catch (\Throwable $e) {
-            // Fallback for old DB schema without custom fields
-            try {
-                $stmt = $pdo->prepare('INSERT INTO albums(title, slug, category_id, excerpt, body, shoot_date, show_date, is_published, published_at, sort_order, template_id, allow_downloads, is_nsfw, allow_template_switch, password_hash) VALUES(:t,:s,:c,:e,:b,:sd,:sh,:p,:pa,:o,:ti,:dl,:nsfw,:ats,:ph)');
-                $stmt->execute([':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order,':ti' => $template_id, ':dl' => $allow_downloads, ':nsfw' => $is_nsfw, ':ats' => $allow_template_switch, ':ph' => $password_hash]);
-            } catch (\Throwable) {
-                // Final fallback
-                $stmt = $pdo->prepare('INSERT INTO albums(title, slug, category_id, excerpt, body, shoot_date, show_date, is_published, published_at, sort_order, allow_downloads) VALUES(:t,:s,:c,:e,:b,:sd,:sh,:p,:pa,:o,:dl)');
-                $stmt->execute([':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order, ':dl' => $allow_downloads]);
-            }
-        }
-        try {
             $albumId = (int)$pdo->lastInsertId();
 
             // Presentation flag only: the equipment metadata itself is always
@@ -497,11 +492,12 @@ class AlbumsController extends BaseController
             if ($this->customFieldService) {
                 try {
                     $customFields = (array)($d['custom_fields'] ?? []);
+                    $optionMark = $this->customFieldOptionMark($d);
                     foreach ($customFields as $typeId => $values) {
                         // Filter empty values, keep both numeric IDs and string values
                         $values = array_filter((array)$values, fn ($v) => $v !== '' && $v !== null);
                         if ($values !== []) {
-                            $this->customFieldService->setAlbumMetadata($albumId, (int)$typeId, array_values($values));
+                            $this->customFieldService->setAlbumMetadata($albumId, (int)$typeId, array_values($values), $optionMark);
                         }
                     }
                 } catch (\Throwable) {
@@ -543,7 +539,7 @@ class AlbumsController extends BaseController
                 $response->getBody()->write(json_encode(['ok' => false,'error' => $e->getMessage()]));
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error: '.$e->getMessage()];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
             return $response->withHeader('Location', $this->redirect('/admin/albums/create'))->withStatus(302);
         }
     }
@@ -781,24 +777,11 @@ class AlbumsController extends BaseController
             return $response->withHeader('Location', $this->redirect('/admin/albums/'.$id.'/edit'))->withStatus(302);
         }
 
-        // H7: Wrap old album read + slug check + update + pivot sync in transaction
-        $pdo = $this->db->pdo();
-        $pdo->beginTransaction();
-
-        // Get old album data to detect protection status changes (NSFW or password) and slug changes
-        $oldAlbum = $pdo->prepare('SELECT slug, is_nsfw, password_hash, published_at FROM albums WHERE id = ?');
-        $oldAlbum->execute([$id]);
-        $oldAlbumData = $oldAlbum->fetch(\PDO::FETCH_ASSOC) ?: [];
-        $oldNsfw = (int)($oldAlbumData['is_nsfw'] ?? 0);
-        $oldHasPassword = !empty($oldAlbumData['password_hash']);
-        $wasProtected = $oldNsfw === 1 || $oldHasPassword;
-
         $d = (array)$request->getParsedBody();
         $title = trim((string)($d['title'] ?? ''));
         $slug = trim((string)($d['slug'] ?? ''));
         $categoryIds = array_values(array_filter(array_map(intval(...), (array)($d['categories'] ?? [])), static fn ($id) => $id > 0));
         $category_id = (int)($d['category_id'] ?? ($categoryIds[0] ?? 0));
-        if ($category_id <= 0) { $category_id = $this->fallbackCategory(); }
         $excerpt = trim(strip_tags((string)($d['excerpt'] ?? ''))) ?: null;
         $bodyRaw = trim((string)($d['body'] ?? '')) ?: null;
         $body = $bodyRaw ? \App\Support\Sanitizer::html($bodyRaw) : null;
@@ -854,104 +837,78 @@ class AlbumsController extends BaseController
             $allow_template_switch = 0;
         }
 
-        if ($title === '' || $category_id <= 0) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
+        if ($title === '') {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.title_category_required')];
             return $response->withHeader('Location', $this->redirect('/admin/albums/'.$id.'/edit'))->withStatus(302);
         }
-        $slug = $slug !== '' ? \App\Support\Str::slug($slug) : \App\Support\Str::slug($title);
-        // Preserve the original publication timestamp when re-saving an already-published
-        // album; only stamp "now" the first time it becomes published.
-        $published_at = $is_published
-            ? (empty($oldAlbumData['published_at']) ? date('Y-m-d H:i:s') : (string) $oldAlbumData['published_at'])
-            : null;
 
-        // Ensure unique slug by appending numeric suffix if needed (exclude current album)
-        $baseSlug = $slug;
-        $counter = 2;
-        $checkStmt = $pdo->prepare('SELECT COUNT(*) FROM albums WHERE slug = :s AND id != :id');
-        $checkStmt->execute([':s' => $slug, ':id' => $id]);
-        while ((int)$checkStmt->fetchColumn() > 0) {
-            $slug = $baseSlug . '-' . $counter++;
-            $checkStmt->execute([':s' => $slug, ':id' => $id]);
-        }
-
-        // Try with template_id/custom_template_id, custom equipment fields, and SEO fields
+        $pdo = $this->db->pdo();
         try {
-            $stmt = $pdo->prepare('UPDATE albums SET title=:t, slug=:s, category_id=:c, excerpt=:e, body=:b, shoot_date=:sd, show_date=:sh, is_published=:p, published_at=:pa, sort_order=:o, template_id=:ti, custom_template_id=:cti, album_page_template=:apt, allow_template_switch=:ats, custom_cameras=:cc, custom_lenses=:cl, custom_films=:cf, custom_developers=:cd, custom_labs=:clab, seo_title=:seo_title, seo_description=:seo_desc, seo_keywords=:seo_kw, og_title=:og_title, og_description=:og_desc, og_image_path=:og_img, schema_type=:schema_type, schema_data=:schema_data, canonical_url=:canonical_url, robots_index=:robots_index, robots_follow=:robots_follow WHERE id=:id');
-            $stmt->execute([
-                ':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order,':ti' => $template_id, ':cti' => $custom_template_id, ':apt' => $albumPageTemplate,':ats' => $allow_template_switch,':cc' => $customCameras,':cl' => $customLenses,':cf' => $customFilms,':cd' => $customDevelopers,':clab' => $customLabs, ':id' => $id,
-                ':seo_title' => $seoTitle, ':seo_desc' => $seoDescription, ':seo_kw' => $seoKeywords,
-                ':og_title' => $ogTitle, ':og_desc' => $ogDescription, ':og_img' => $ogImagePath,
-                ':schema_type' => $schemaType, ':schema_data' => $schemaData, ':canonical_url' => $canonicalUrl,
-                ':robots_index' => $robotsIndex, ':robots_follow' => $robotsFollow
-            ]);
-        } catch (\Throwable $e) {
-            // Fallback for old DB schema without custom fields and SEO fields
-            try {
-                $stmt = $pdo->prepare('UPDATE albums SET title=:t, slug=:s, category_id=:c, excerpt=:e, body=:b, shoot_date=:sd, show_date=:sh, is_published=:p, published_at=:pa, sort_order=:o, template_id=:ti WHERE id=:id');
-                $stmt->execute([':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order,':ti' => $template_id, ':id' => $id]);
-            } catch (\Throwable) {
-                // Final fallback
-                $stmt = $pdo->prepare('UPDATE albums SET title=:t, slug=:s, category_id=:c, excerpt=:e, body=:b, shoot_date=:sd, show_date=:sh, is_published=:p, published_at=:pa, sort_order=:o WHERE id=:id');
-                $stmt->execute([':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order, ':id' => $id]);
-            }
+            // H7: Wrap old album read + slug check + update + pivot sync in transaction
+            $pdo->beginTransaction();
+            if ($category_id <= 0) { $category_id = $this->fallbackCategory(); }
 
-            // Try to update SEO fields separately if main query failed
-            try {
-                $seoStmt = $pdo->prepare('UPDATE albums SET seo_title=:seo_title, seo_description=:seo_desc, seo_keywords=:seo_kw, og_title=:og_title, og_description=:og_desc, og_image_path=:og_img, schema_type=:schema_type, schema_data=:schema_data, canonical_url=:canonical_url, robots_index=:robots_index, robots_follow=:robots_follow WHERE id=:id');
-                $seoStmt->execute([
+            // Get old album data to detect protection status changes (NSFW or password) and slug changes
+            $albumStmt = $pdo->prepare('SELECT * FROM albums WHERE id = ?');
+            $albumStmt->execute([$id]);
+            $oldAlbumData = $albumStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+            $albumStmt->closeCursor();
+            $oldNsfw = (int)($oldAlbumData['is_nsfw'] ?? 0);
+            $oldHasPassword = !empty($oldAlbumData['password_hash']);
+            $wasProtected = $oldNsfw === 1 || $oldHasPassword;
+
+            [$title, $seoTitle, $ogTitle, $ogImagePath, $canonicalUrl, $schemaType] = $this->fitAlbumFields([
+                'title' => $title, 'seo_title' => $seoTitle, 'og_title' => $ogTitle,
+                'og_image_path' => $ogImagePath, 'canonical_url' => $canonicalUrl, 'schema_type' => $schemaType,
+            ], $oldAlbumData);
+            $slug = substr(\App\Support\Str::slugOr($slug !== '' ? $slug : $title, 'album'), 0, self::SLUG_MAX);
+            $slug = $this->uniqueSlug($slug, $id);
+            // Only the first publication stamps "now"; the date also survives a
+            // period offline, like in unpublish().
+            $published_at = $is_published
+                ? (empty($oldAlbumData['published_at']) ? date('Y-m-d H:i:s') : (string) $oldAlbumData['published_at'])
+                : ($oldAlbumData['published_at'] ?? null);
+
+            // The shorter statements are for schemas older than these columns.
+            $used = $this->executeForSchema([
+                ['UPDATE albums SET title=:t, slug=:s, category_id=:c, excerpt=:e, body=:b, shoot_date=:sd, show_date=:sh, is_published=:p, published_at=:pa, sort_order=:o, template_id=:ti, custom_template_id=:cti, album_page_template=:apt, allow_template_switch=:ats, custom_cameras=:cc, custom_lenses=:cl, custom_films=:cf, custom_developers=:cd, custom_labs=:clab, seo_title=:seo_title, seo_description=:seo_desc, seo_keywords=:seo_kw, og_title=:og_title, og_description=:og_desc, og_image_path=:og_img, schema_type=:schema_type, schema_data=:schema_data, canonical_url=:canonical_url, robots_index=:robots_index, robots_follow=:robots_follow WHERE id=:id', [
+                    ':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order,':ti' => $template_id, ':cti' => $custom_template_id, ':apt' => $albumPageTemplate,':ats' => $allow_template_switch,':cc' => $customCameras,':cl' => $customLenses,':cf' => $customFilms,':cd' => $customDevelopers,':clab' => $customLabs, ':id' => $id,
                     ':seo_title' => $seoTitle, ':seo_desc' => $seoDescription, ':seo_kw' => $seoKeywords,
                     ':og_title' => $ogTitle, ':og_desc' => $ogDescription, ':og_img' => $ogImagePath,
                     ':schema_type' => $schemaType, ':schema_data' => $schemaData, ':canonical_url' => $canonicalUrl,
-                    ':robots_index' => $robotsIndex, ':robots_follow' => $robotsFollow, ':id' => $id
-                ]);
-            } catch (\Throwable) {
-                // SEO fields don't exist yet, continue without error
+                    ':robots_index' => $robotsIndex, ':robots_follow' => $robotsFollow
+                ]],
+                ['UPDATE albums SET title=:t, slug=:s, category_id=:c, excerpt=:e, body=:b, shoot_date=:sd, show_date=:sh, is_published=:p, published_at=:pa, sort_order=:o, template_id=:ti WHERE id=:id',
+                    [':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order,':ti' => $template_id, ':id' => $id]],
+                ['UPDATE albums SET title=:t, slug=:s, category_id=:c, excerpt=:e, body=:b, shoot_date=:sd, show_date=:sh, is_published=:p, published_at=:pa, sort_order=:o WHERE id=:id',
+                    [':t' => $title,':s' => $slug,':c' => $category_id,':e' => $excerpt,':b' => $body,':sd' => $shoot_date,':sh' => $show_date,':p' => $is_published,':pa' => $published_at,':o' => $sort_order, ':id' => $id]],
+            ]);
+            if ($used > 0) {
+                $this->executeForSchema([
+                    ['UPDATE albums SET seo_title=:seo_title, seo_description=:seo_desc, seo_keywords=:seo_kw, og_title=:og_title, og_description=:og_desc, og_image_path=:og_img, schema_type=:schema_type, schema_data=:schema_data, canonical_url=:canonical_url, robots_index=:robots_index, robots_follow=:robots_follow WHERE id=:id', [
+                        ':seo_title' => $seoTitle, ':seo_desc' => $seoDescription, ':seo_kw' => $seoKeywords,
+                        ':og_title' => $ogTitle, ':og_desc' => $ogDescription, ':og_img' => $ogImagePath,
+                        ':schema_type' => $schemaType, ':schema_data' => $schemaData, ':canonical_url' => $canonicalUrl,
+                        ':robots_index' => $robotsIndex, ':robots_follow' => $robotsFollow, ':id' => $id
+                    ]],
+                ], true);
             }
-        }
-        // Try to update downloads, NSFW, template switch and password when columns exist
-        try {
-            $set = 'allow_downloads = :dl, is_nsfw = :nsfw, allow_template_switch = :ats';
-            $params = [':dl' => $allow_downloads, ':nsfw' => $is_nsfw, ':ats' => $allow_template_switch, ':id' => $id];
-            if ($clearPassword) {
-                $set .= ', password_hash = NULL';
-            } elseif ($passwordRaw !== '') {
-                $set .= ', password_hash = :ph';
-                $params[':ph'] = password_hash($passwordRaw, PASSWORD_ARGON2ID);
-            }
-            $pdo->prepare('UPDATE albums SET '.$set.' WHERE id=:id')->execute($params);
-        } catch (\Throwable $e) {
-            // Legacy schema: some optional columns may be missing. A requested
-            // password change must never silently no-op, so retry it alone and
-            // fail loudly if even that is impossible (password_hash missing).
-            if ($clearPassword || $passwordRaw !== '') {
-                try {
-                    if ($clearPassword) {
-                        $pdo->prepare('UPDATE albums SET password_hash = NULL WHERE id = :id')->execute([':id' => $id]);
-                    } else {
-                        $pdo->prepare('UPDATE albums SET password_hash = :ph WHERE id = :id')
-                            ->execute([':ph' => password_hash($passwordRaw, PASSWORD_ARGON2ID), ':id' => $id]);
-                    }
-                } catch (\Throwable $e2) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-                    $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error: '.$e2->getMessage()];
-                    return $response->withHeader('Location', $this->redirect('/admin/albums/'.$id.'/edit'))->withStatus(302);
+
+            // Downloads, NSFW, template switch and password have their own columns history.
+            $passwordSql = $clearPassword ? 'password_hash = NULL' : ($passwordRaw !== '' ? 'password_hash = :ph' : '');
+            $passwordParams = !$clearPassword && $passwordRaw !== '' ? [':ph' => password_hash($passwordRaw, PASSWORD_ARGON2ID)] : [];
+            $used = $this->executeForSchema([
+                ['UPDATE albums SET allow_downloads = :dl, is_nsfw = :nsfw, allow_template_switch = :ats' . ($passwordSql !== '' ? ', ' . $passwordSql : '') . ' WHERE id = :id',
+                    [':dl' => $allow_downloads, ':nsfw' => $is_nsfw, ':ats' => $allow_template_switch, ':id' => $id] + $passwordParams],
+            ], true);
+            if ($used === -1) {
+                // A requested password change must never silently do nothing.
+                if ($passwordSql !== '') {
+                    $this->executeForSchema([['UPDATE albums SET ' . $passwordSql . ' WHERE id = :id', [':id' => $id] + $passwordParams]]);
                 }
+                $this->executeForSchema([['UPDATE albums SET is_nsfw = :nsfw WHERE id = :id', [':nsfw' => $is_nsfw, ':id' => $id]]], true);
             }
-            // Fallback: update NSFW flag alone if other columns are missing
-            try {
-                $pdo->prepare('UPDATE albums SET is_nsfw = :nsfw WHERE id = :id')
-                    ->execute([':nsfw' => $is_nsfw, ':id' => $id]);
-            } catch (\Throwable) {
-                // ignore if column not present
-            }
-        }
-        try {
+
             // sync tags
             $pdo->prepare('DELETE FROM album_tag WHERE album_id=:a')->execute([':a' => $id]);
             if ($tagIds) {
@@ -1045,12 +1002,13 @@ class AlbumsController extends BaseController
             if ($this->customFieldService) {
                 try {
                     $customFields = (array)($d['custom_fields'] ?? []);
+                    $optionMark = $this->customFieldOptionMark($d);
                     foreach ($customFields as $typeId => $values) {
                         // Filter empty values, keep both numeric IDs and string values
                         $values = array_filter((array)$values, fn ($v) => $v !== '' && $v !== null);
                         // Always call setAlbumMetadata even with empty values to clear manual entries
                         // while preserving auto_added values from plugins
-                        $this->customFieldService->setAlbumMetadata($id, (int)$typeId, array_values($values));
+                        $this->customFieldService->setAlbumMetadata($id, (int)$typeId, array_values($values), $optionMark);
                     }
                 } catch (\Throwable) {
                     // Custom fields table may not exist yet
@@ -1068,6 +1026,10 @@ class AlbumsController extends BaseController
             if (isset($d['home_visibility_present'])) {
                 (new HomeAlbumVisibility($this->db))->save($id, isset($d['hide_from_home']));
             }
+            // Read before the commit: later the row may hold somebody else's changes.
+            $albumStmt->execute([$id]);
+            $newAlbumData = $albumStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+            $albumStmt->closeCursor();
             $pdo->commit();
 
             // Handle blur variant generation when protection status changes (NSFW or password)
@@ -1104,12 +1066,15 @@ class AlbumsController extends BaseController
             // Publish state / slug / content may have changed — refresh the sitemap.
             $this->regenerateSitemap();
 
+            unset($oldAlbumData['password_hash'], $newAlbumData['password_hash']);
+            \App\Support\Hooks::doAction('album_updated', $id, $oldAlbumData, $newAlbumData);
+
             $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.album_updated')];
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error: '.$e->getMessage()];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
         }
         return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
     }
@@ -1126,9 +1091,10 @@ class AlbumsController extends BaseController
         $pdo = $this->db->pdo();
 
         // Get album slug BEFORE deleting (for cache invalidation)
-        $slugStmt = $pdo->prepare('SELECT slug FROM albums WHERE id = ?');
+        $slugStmt = $pdo->prepare('SELECT slug, title FROM albums WHERE id = ?');
         $slugStmt->execute([$id]);
-        $albumSlug = $slugStmt->fetchColumn() ?: null;
+        $deletedAlbum = $slugStmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+        $albumSlug = $deletedAlbum['slug'] ?? null;
         // Release the WAL read snapshot before a concurrent worker can write.
         $slugStmt->closeCursor();
 
@@ -1210,9 +1176,12 @@ class AlbumsController extends BaseController
                 $flashMessage .= ' — ' . count($failedDeletions)
                     . ' file(s) could not be removed from disk (orphaned files, see server error log).';
             }
+            if ($deletedAlbum !== null) {
+                \App\Support\Hooks::doAction('album_deleted', $id, $deletedAlbum);
+            }
             $_SESSION['flash'][] = ['type' => 'success', 'message' => $flashMessage];
         } catch (\Throwable $e) {
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error: '.$e->getMessage()];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
         }
         return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
     }
@@ -1232,6 +1201,7 @@ class AlbumsController extends BaseController
         $slugStmt = $pdo->prepare('SELECT slug FROM albums WHERE id = ?');
         $slugStmt->execute([$id]);
         $albumSlug = $slugStmt->fetchColumn() ?: null;
+        $slugStmt->closeCursor(); // an open read would make SQLite refuse the write below
 
         // Use portable CURRENT_TIMESTAMP instead of MySQL-specific NOW().
         // COALESCE preserves the original publication date on re-publish
@@ -1264,6 +1234,7 @@ class AlbumsController extends BaseController
         $slugStmt = $pdo->prepare('SELECT slug FROM albums WHERE id = ?');
         $slugStmt->execute([$id]);
         $albumSlug = $slugStmt->fetchColumn() ?: null;
+        $slugStmt->closeCursor(); // an open read would make SQLite refuse the write below
 
         // Keep published_at: re-publishing preserves the original publication date
         // (update()/publish() reuse the existing stamp when present).
@@ -1480,6 +1451,7 @@ class AlbumsController extends BaseController
         foreach ($variantPaths as $p) {
             $protectedStorage->deleteVariantCopies((string)$p);
         }
+        \App\Support\Hooks::doAction('image_deleted', $imageId, ['filename' => basename((string)$row['original_path']), 'album_id' => $albumId]);
         $response->getBody()->write(json_encode(['ok' => true]));
         return $response->withHeader('Content-Type', 'application/json');
     }
@@ -1542,6 +1514,9 @@ class AlbumsController extends BaseController
                 \App\Services\UploadService::deleteOriginalIfUnreferenced($this->db, (string)$p);
             }
         }
+        foreach ($rows as $r) {
+            \App\Support\Hooks::doAction('image_deleted', (int)$r['id'], ['filename' => basename((string)$r['original_path']), 'album_id' => $albumId]);
+        }
         $response->getBody()->write(json_encode(['ok' => true]));
         return $response->withHeader('Content-Type', 'application/json');
     }
@@ -1569,17 +1544,17 @@ class AlbumsController extends BaseController
             return $response->withStatus(404);
         }
 
-        // Don't re-home a protected (password/NSFW) source image into a less-protected
-        // album — the duplicated row points at the same original file and would expose it.
+        // Never make a protected photo easier to reach than in its own album.
         $flagsStmt = $pdo->prepare('SELECT is_nsfw, password_hash FROM albums WHERE id = :id');
         $flagsStmt->execute([':id' => (int) $src['album_id']]);
-        $srcAlbum = $flagsStmt->fetch();
+        $srcAlbum = $flagsStmt->fetch() ?: [];
         $flagsStmt->execute([':id' => $albumId]);
         $tgtAlbum = $flagsStmt->fetch();
-        $isProtected = static fn ($a): bool => $a && ((int) $a['is_nsfw'] === 1 || !empty($a['password_hash']));
-        if ($isProtected($srcAlbum) && !$isProtected($tgtAlbum)) {
-            $response->getBody()->write(json_encode(['ok' => false, 'error' => trans('admin.flash.error_generic')]));
-            return $response->withHeader('Content-Type', 'application/json')->withStatus(403);
+        if (!$tgtAlbum) {
+            return $response->withStatus(404);
+        }
+        if (!ImageAttachmentService::keepsProtection($srcAlbum, $tgtAlbum)) {
+            return $this->jsonResponse($response, ['ok' => false, 'error' => trans('admin.flash.attach_less_protected')], 403);
         }
 
         // Check for duplicates: same file_hash already in this album
@@ -1590,79 +1565,129 @@ class AlbumsController extends BaseController
             return $response->withHeader('Content-Type', 'application/json')->withStatus(409);
         }
 
-        // Duplicate row for target album. Run image + variant inserts in one
-        // transaction so a failure cannot leave a variant-less (broken) image.
-        $pdo->beginTransaction();
         try {
-            $ins = $pdo->prepare('INSERT INTO images(album_id, original_path, file_hash, width, height, mime, alt_text, caption, exif, camera_id, lens_id, film_id, developer_id, lab_id, custom_camera, custom_lens, custom_film, custom_development, custom_lab, custom_scanner, scan_resolution_dpi, scan_bit_depth, process, development_date, iso, shutter_speed, aperture, sort_order)
-                                  VALUES(:album,:p,:h,:w,:hh,:m,:alt,:cap,:ex,:cam,:lens,:film,:dev,:lab,:ccam,:clens,:cfilm,:cdev,:clab,:cscan,:dpi,:bit,:proc,:ddate,:iso,:sh,:ap,:sort)');
-            $ins->execute([
-                ':album' => $albumId,
-                ':p' => $src['original_path'],
-                ':h' => $src['file_hash'],
-                ':w' => $src['width'],
-                ':hh' => $src['height'],
-                ':m' => $src['mime'],
-                ':alt' => $src['alt_text'],
-                ':cap' => $src['caption'],
-                ':ex' => $src['exif'],
-                ':cam' => $src['camera_id'],
-                ':lens' => $src['lens_id'],
-                ':film' => $src['film_id'],
-                ':dev' => $src['developer_id'],
-                ':lab' => $src['lab_id'],
-                ':ccam' => $src['custom_camera'],
-                ':clens' => $src['custom_lens'],
-                ':cfilm' => $src['custom_film'],
-                ':cdev' => $src['custom_development'],
-                ':clab' => $src['custom_lab'],
-                ':cscan' => $src['custom_scanner'],
-                ':dpi' => $src['scan_resolution_dpi'],
-                ':bit' => $src['scan_bit_depth'],
-                ':proc' => $src['process'],
-                ':ddate' => $src['development_date'],
-                ':iso' => $src['iso'],
-                ':sh' => $src['shutter_speed'],
-                ':ap' => $src['aperture'],
-                ':sort' => 0,
-            ]);
-            $newId = (int)$pdo->lastInsertId();
-
-            // Copy image variants from source to new image
-            $variantsStmt = $pdo->prepare('SELECT * FROM image_variants WHERE image_id = :source_id');
-            $variantsStmt->execute([':source_id' => $sourceId]);
-            $variants = $variantsStmt->fetchAll();
-
-            if ($variants && count($variants) > 0) {
-                $insertVariant = $pdo->prepare('INSERT INTO image_variants (image_id, variant, format, path, width, height, size_bytes) VALUES (:image_id, :variant, :format, :path, :width, :height, :size_bytes)');
-                foreach ($variants as $v) {
-                    $insertVariant->execute([
-                        ':image_id' => $newId,
-                        ':variant' => $v['variant'],
-                        ':format' => $v['format'],
-                        ':path' => $v['path'],
-                        ':width' => $v['width'],
-                        ':height' => $v['height'],
-                        ':size_bytes' => $v['size_bytes'],
-                    ]);
-                }
-            }
-            $pdo->commit();
-        } catch (\Throwable) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            $response->getBody()->write(json_encode(['ok' => false, 'error' => trans('admin.flash.error_generic')]));
-            return $response->withHeader('Content-Type', 'application/json')->withStatus(500);
+            $attached = (new ImageAttachmentService($this->db))->attach($src, $albumId);
+        } catch (\Throwable $e) {
+            \App\Support\Logger::error('Photo not attached', ['image_id' => $sourceId, 'album_id' => $albumId, 'error' => $e->getMessage()], 'admin');
+            return $this->jsonResponse($response, ['ok' => false, 'error' => trans('admin.flash.error_generic')], 500);
         }
+        (new ImageJobQueue($this->db))->drainAfterResponse();
 
         // Invalidate page caches — new image added to album
         $this->invalidatePageCaches($this->getAlbumSlug($albumId), $albumId);
         // Image set changed — refresh the image sitemap.
         $this->regenerateSitemap();
 
-        $response->getBody()->write(json_encode(['ok' => true,'id' => $newId]));
-        return $response->withHeader('Content-Type', 'application/json');
+        $payload = ['ok' => true, 'id' => $attached['id']];
+        if (!$attached['complete']) {
+            $payload['warning'] = trans('admin.flash.attach_incomplete');
+        }
+        return $this->jsonResponse($response, $payload);
+    }
+
+    /**
+     * Run the first statement this database's schema supports. Only a missing
+     * column moves on to the next one: any other error is a real failure and
+     * must not be saved around.
+     *
+     * @param list<array{0: string, 1: array<string, mixed>}> $statements Most complete first.
+     * @param bool $optional Return -1 instead of failing when none is supported.
+     * @return int Index of the statement that ran.
+     */
+    private function executeForSchema(array $statements, bool $optional = false): int
+    {
+        foreach ($statements as $index => [$sql, $params]) {
+            try {
+                $this->db->pdo()->prepare($sql)->execute($params);
+                return $index;
+            } catch (\PDOException $e) {
+                $missingColumn = $e->getCode() === '42S22'
+                    || preg_match('/no such column|has no column named/i', $e->getMessage()) === 1;
+                if (!$missingColumn || (!$optional && $index === count($statements) - 1)) {
+                    throw $e;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Keep album fields inside their MySQL columns. A value that is too long
+     * is left as it was and reported; everything else is still saved. The
+     * title is mandatory, so a new one is shortened instead.
+     *
+     * @param array<string, string|null> $values Keyed by column.
+     * @param array<string, mixed> $current Stored album row, empty for a new album.
+     * @return list<string|null> In the order given.
+     */
+    private function fitAlbumFields(array $values, array $current): array
+    {
+        $fields = [
+            'title' => [200, 'admin.albums.title_field'],
+            'seo_title' => [255, 'admin.albums.seo_title'],
+            'og_title' => [255, 'admin.albums.og_title'],
+            'og_image_path' => [500, 'admin.albums.og_image_path'],
+            'canonical_url' => [500, 'admin.albums.canonical_url'],
+            'schema_type' => [100, 'admin.albums.schema_type'],
+        ];
+        foreach ($values as $column => $value) {
+            [$max, $label] = $fields[$column];
+            if ($value === null || mb_strlen($value, 'UTF-8') <= $max) {
+                continue;
+            }
+            $shortened = $column === 'title' && ($current['title'] ?? '') === '';
+            $values[$column] = $shortened
+                ? mb_substr($value, 0, $max, 'UTF-8')
+                : ($current[$column] ?? ($column === 'schema_type' ? 'ImageGallery' : null));
+            $_SESSION['flash'][] = ['type' => 'warning', 'message' => trans(
+                $shortened ? 'admin.flash.field_shortened' : 'admin.flash.field_too_long',
+                ['field' => trans($label), 'max' => $max]
+            )];
+        }
+        return array_values($values);
+    }
+
+    /** Append a numeric suffix until no other album uses the slug. */
+    private function uniqueSlug(string $slug, int $albumId = 0): string
+    {
+        $base = $slug;
+        $counter = 2;
+        $check = $this->db->pdo()->prepare('SELECT COUNT(*) FROM albums WHERE slug = :s AND id <> :id');
+        $check->execute([':s' => $slug, ':id' => $albumId]);
+        while ((int) $check->fetchColumn() > 0) {
+            $suffix = '-' . $counter++;
+            $slug = substr($base, 0, self::SLUG_MAX - strlen($suffix)) . $suffix;
+            $check->execute([':s' => $slug, ':id' => $albumId]);
+        }
+        return $slug;
+    }
+
+    /**
+     * What the form put before the IDs of its custom field options, or null
+     * when it does not mark them.
+     *
+     * @param array<array-key, mixed> $form
+     */
+    private function customFieldOptionMark(array $form): ?string
+    {
+        $mark = $form['custom_fields_marked'] ?? null;
+        return is_string($mark) && $mark !== '' ? $mark : null;
+    }
+
+    /** Albums saved by older versions under a title without Latin letters have no address. */
+    private function repairEmptySlugs(): void
+    {
+        try {
+            $pdo = $this->db->pdo();
+            $update = $pdo->prepare("UPDATE albums SET slug = ? WHERE id = ? AND slug = ''");
+            foreach ($pdo->query("SELECT id, title FROM albums WHERE slug = ''")->fetchAll(\PDO::FETCH_ASSOC) as $album) {
+                $slug = $this->uniqueSlug(substr(\App\Support\Str::slugOr((string) $album['title'], 'album'), 0, self::SLUG_MAX), (int) $album['id']);
+                $update->execute([$slug, $album['id']]);
+                $this->invalidatePageCaches($slug, (int) $album['id']);
+            }
+        } catch (\Throwable $e) {
+            \App\Support\Logger::warning('Empty album addresses not repaired', ['error' => $e->getMessage()], 'admin');
+        }
     }
 
     private function normalizeTemplateSelection($rawTemplateId): array

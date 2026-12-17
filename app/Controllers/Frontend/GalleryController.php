@@ -9,6 +9,7 @@ use App\Services\BaseUrlService;
 use App\Services\NavigationService;
 use App\Services\SettingsService;
 use App\Support\Database;
+use App\Support\QueryParam;
 use App\Support\Logger;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -111,8 +112,8 @@ class GalleryController extends BaseController
     public function gallery(Request $request, Response $response): Response
     {
         $params = $request->getQueryParams();
-        $albumParam = $params['album'] ?? null; // slug or id
-        $templateId = isset($params['template']) ? (int)$params['template'] : null;
+        $albumParam = isset($params['album']) ? QueryParam::text($params['album']) : null; // slug or id
+        $templateId = isset($params['template']) ? QueryParam::int($params['template']) : null;
 
         $pdo = $this->db->pdo();
         $templateService = new \App\Services\TemplateService($this->db);
@@ -149,7 +150,7 @@ class GalleryController extends BaseController
                 $navService = new NavigationService($this->db);
                 $query = $request->getQueryParams();
                 // Pass error type: '1' for wrong password, 'nsfw' for NSFW confirmation required
-                $error = $query['error'] ?? null;
+                $error = QueryParam::text($query['error'] ?? '');
                 return $this->view->render($response, 'frontend/album_password.twig', [
                     'album' => $album,
                     'categories' => $navService->getNavigationCategories(),
@@ -157,8 +158,9 @@ class GalleryController extends BaseController
                     'page_title' => $album['title'] . ' — Protected',
                     'error' => $error,
                     'csrf' => $_SESSION['csrf'] ?? '',
-                    'is_admin' => $isAdmin
-                ]);
+                    'is_admin' => $isAdmin,
+                    'robots' => 'noindex,nofollow',
+                ])->withHeader('Cache-Control', 'private, no-store, must-revalidate');
             }
         }
         // NSFW server-side enforcement for albums without password protection
@@ -171,7 +173,7 @@ class GalleryController extends BaseController
                 'page_title' => $album['title'] . ' — Age Verification Required',
                 'csrf' => $_SESSION['csrf'] ?? '',
                 'robots' => 'noindex,nofollow'
-            ]);
+            ])->withHeader('Cache-Control', 'private, no-store, must-revalidate');
         }
         $albumRef = $album['slug'] ?? (string)$album['id'];
 
@@ -689,10 +691,10 @@ class GalleryController extends BaseController
             'template_custom_twig' => $templateCustomTwig,
         ]);
 
-        // Same rule as PageController::album: a gated album page must be
-        // revalidated on every visit so a revoked grant is noticed at once.
+        // Same rule as PageController::album: a gated album page is never
+        // stored, so a revoked grant is noticed at once.
         if ($isProtectedAlbum) {
-            $rendered = $rendered->withHeader('Cache-Control', 'private, no-cache, must-revalidate');
+            $rendered = $rendered->withHeader('Cache-Control', 'private, no-store, must-revalidate');
         }
 
         return $rendered;
@@ -707,8 +709,8 @@ class GalleryController extends BaseController
             }
 
             $params = $request->getQueryParams();
-            $albumParam = $params['album'] ?? null; // slug or id
-            $templateId = isset($params['template']) ? (int)$params['template'] : null;
+            $albumParam = QueryParam::text($params['album'] ?? ''); // slug or id
+            $templateId = isset($params['template']) ? QueryParam::int($params['template']) : null;
 
             if (!$templateId || !$albumParam) {
                 $response->getBody()->write('Template or album parameter missing');

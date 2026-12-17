@@ -23,25 +23,12 @@ class TemplateValidationService
     private const ALLOWED_EXTENSIONS = ['twig', 'json', 'css', 'js', 'md', 'jpg', 'jpeg', 'png', 'svg'];
     private const REQUIRED_FILES = ['metadata.json'];
 
+    // For JavaScript, the only content scanned. PHP function names are not
+    // listed: without an opening tag PHP cannot run, while exec() or assert()
+    // are ordinary JavaScript methods (RegExp.prototype.exec).
     private const MALWARE_PATTERNS = [
         '/eval\s*\(/i',
-        '/base64_decode/i',
-        '/system\s*\(/i',
-        '/exec\s*\(/i',
-        '/passthru\s*\(/i',
-        '/shell_exec/i',
-        '/proc_open/i',
-        '/popen\s*\(/i',
-        '/<\?php/i',
-        '/\$_GET/i',
-        '/\$_POST/i',
-        '/\$_REQUEST/i',
-        '/file_get_contents\s*\(/i',
-        '/file_put_contents\s*\(/i',
-        '/fopen\s*\(/i',
-        '/preg_replace\s*\(.*\/e/i',
-        '/\bassert\s*\(/i',
-        '/curl_exec/i',
+        '/<\?(?:php|=|\s)/i', // PHP opening tags
         '/\.\.\//', // Path traversal
     ];
 
@@ -236,12 +223,23 @@ class TemplateValidationService
             $this->errors[] = 'metadata.json non è un JSON valido: ' . json_last_error_msg();
             return false;
         }
+        if (!is_array($metadata)) {
+            $this->errors[] = 'metadata.json deve contenere un oggetto';
+            return false;
+        }
 
         // Campi obbligatori
         $required = ['type', 'name', 'slug', 'version'];
         foreach ($required as $field) {
-            if (!isset($metadata[$field]) || empty($metadata[$field])) {
+            if (empty($metadata[$field]) || !is_string($metadata[$field])) {
                 $this->errors[] = "Campo obbligatorio mancante in metadata.json: {$field}";
+                return false;
+            }
+        }
+
+        foreach (['description', 'author'] as $field) {
+            if (isset($metadata[$field]) && !is_string($metadata[$field])) {
+                $this->errors[] = "Campo non valido in metadata.json: {$field}";
                 return false;
             }
         }
@@ -253,13 +251,13 @@ class TemplateValidationService
         }
 
         // Valida slug
-        if (!preg_match('/^[a-z0-9-]+$/', $metadata['slug'])) {
+        if (!preg_match('/^[a-z0-9-]+$/D', $metadata['slug'])) {
             $this->errors[] = 'Lo slug deve contenere solo lettere minuscole, numeri e trattini';
             return false;
         }
 
         // Valida versione
-        if (!preg_match('/^\d+\.\d+\.\d+$/', $metadata['version'])) {
+        if (!preg_match('/^\d+\.\d+\.\d+$/D', $metadata['version'])) {
             $this->errors[] = 'La versione deve essere in formato semver (es. 1.0.0)';
             return false;
         }

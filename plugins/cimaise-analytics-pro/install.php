@@ -27,13 +27,6 @@ return function (Database $db): array {
                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                    PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
 
-        // Default funnels (compatible with both SQLite and MySQL)
-        $insertSql = $db->isSqlite()
-            ? 'INSERT OR IGNORE INTO analytics_pro_funnels (name, description, steps, is_active) VALUES (?, ?, ?, 1)'
-            : 'INSERT IGNORE INTO analytics_pro_funnels (name, description, steps, is_active) VALUES (?, ?, ?, 1)';
-
-        $stmt = $db->pdo()->prepare($insertSql);
-
         $defaultFunnels = [
             [
                 'name' => 'Album Purchase Funnel',
@@ -52,8 +45,31 @@ return function (Database $db): array {
             ]
         ];
 
-        foreach ($defaultFunnels as $funnel) {
-            $stmt->execute([$funnel['name'], $funnel['description'], $funnel['steps']]);
+        // The table has no unique key on the name: seed it only when empty, all
+        // or nothing. SQLite transactions already run one at a time; on MySQL two
+        // installations would both see an empty table.
+        $pdo = $db->pdo();
+        $lock = "CONCAT('cimaise_apro_', MD5(DATABASE()))";
+        if (!$db->isSqlite() && (int) $pdo->query("SELECT GET_LOCK({$lock}, 10)")->fetchColumn() !== 1) {
+            throw new RuntimeException('another installation is in progress');
+        }
+        try {
+            $pdo->beginTransaction();
+            $isEmpty = (int) $pdo->query('SELECT COUNT(*) FROM analytics_pro_funnels')->fetchColumn() === 0;
+            $stmt = $pdo->prepare('INSERT INTO analytics_pro_funnels (name, description, steps, is_active) VALUES (?, ?, ?, 1)');
+            foreach ($isEmpty ? $defaultFunnels : [] as $funnel) {
+                $stmt->execute([$funnel['name'], $funnel['description'], $funnel['steps']]);
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        } finally {
+            if (!$db->isSqlite()) {
+                $pdo->query("SELECT RELEASE_LOCK({$lock})")->fetchColumn();
+            }
         }
 
         return [

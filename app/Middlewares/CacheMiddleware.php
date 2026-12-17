@@ -12,11 +12,14 @@ use App\Services\SettingsService;
 use App\Services\PageCacheService;
 use App\Services\HtmlPageCache;
 use App\Support\LazySession;
+use App\Support\PagePermalinks;
 use App\Support\Database;
 
 class CacheMiddleware implements MiddlewareInterface
 {
     private ?PageCacheService $pageCacheService = null;
+
+    private const FEED_MAX_AGE = 900;
 
     /**
      * Per-request memo for the parts of the HTML validator that cannot change
@@ -69,6 +72,9 @@ class CacheMiddleware implements MiddlewareInterface
             $cacheEnabled
             && in_array($method, ['GET', 'HEAD'], true)
             && !$this->isSessionDependent()
+            // The consent cookie restores an expired session inside the
+            // controller, so its page is not the anonymous one.
+            && empty($request->getCookieParams()['nsfw_consent'])
             && !str_starts_with($path, '/admin')
             && !str_starts_with($path, '/api/')
         ) {
@@ -154,6 +160,14 @@ class CacheMiddleware implements MiddlewareInterface
             }
             // Frontend API: short private cache for infinite scroll, template switching, EXIF
             return $this->addApiCache($response);
+        }
+
+        // Feeds change with every published album: the .xml address must not
+        // fall into the static branch (a month, immutable).
+        if ($path === '/feed.xml' || $path === '/feed/atom') {
+            return $response
+                ->withHeader('Cache-Control', 'public, max-age=' . self::FEED_MAX_AGE)
+                ->withHeader('Expires', gmdate('D, d M Y H:i:s', time() + self::FEED_MAX_AGE) . ' GMT');
         }
 
         // Dynamic routes that look like static assets (e.g., /fonts/typography.css)
@@ -332,13 +346,13 @@ class CacheMiddleware implements MiddlewareInterface
             return $response;
         }
 
-        $maxAge = $this->settings->get('performance.html_cache_max_age', 3600); // 1 hour default
+        // What this visitor may see (unlocked albums, NSFW consent, admin) and
+        // pages with the visitor's own CSRF token must never be replayed.
+        if ($this->isSessionDependent() || $this->embedsCsrfToken($response)) {
+            return $this->addVaryHeader($this->addPrivateHeaders($response), 'Accept-Encoding, Cookie');
+        }
 
-        // Determine cache visibility: use 'private' when the session contains user-specific
-        // access control data (password-protected albums, NSFW consent, admin login).
-        // This prevents CDN/proxies from serving session-dependent content to other users.
-        $isSessionDependent = $this->isSessionDependent();
-        $visibility = $isSessionDependent ? 'private' : 'public';
+        $maxAge = $this->settings->get('performance.html_cache_max_age', 3600); // 1 hour default
 
         // Try to generate ETag from page cache (database or file) if available
         $etag = $this->generateHtmlEtag($normalizedPath, $request->getQueryParams());
@@ -350,7 +364,7 @@ class CacheMiddleware implements MiddlewareInterface
         // one exists now: this request may have built it, or another request
         // may have stored a newer one while this body was rendered from older
         // data. The two cases cannot be told apart here, so hash the body.
-        if ($isSessionDependent || $etag !== $etagBeforeRendering) {
+        if ($etag !== $etagBeforeRendering) {
             $etag = null;
         }
         if (!$etag) {
@@ -406,31 +420,35 @@ class CacheMiddleware implements MiddlewareInterface
                     ->withStatus(304)
                     ->withBody($emptyBody)
                     ->withHeader('ETag', $etag)
-                    ->withHeader('Cache-Control', "{$visibility}, no-cache, max-age={$maxAge}, must-revalidate");
-                $vary304 = 'Accept-Encoding';
-                if ($isSessionDependent) {
-                    $vary304 .= ', Cookie';
-                }
-                return $this->addVaryHeader($notModifiedResponse, $vary304);
+                    ->withHeader('Cache-Control', "public, no-cache, max-age={$maxAge}, must-revalidate");
+                return $this->addVaryHeader($notModifiedResponse, 'Accept-Encoding');
             }
         }
 
         // Keep stored HTML, but validate its content ID before every reuse.
         $result = $response
-            ->withHeader('Cache-Control', "{$visibility}, no-cache, max-age={$maxAge}, must-revalidate")
+            ->withHeader('Cache-Control', "public, no-cache, max-age={$maxAge}, must-revalidate")
             ->withHeader('Expires', gmdate('D, d M Y H:i:s', time() + $maxAge) . ' GMT');
 
         if ($etag) {
             $result = $result->withHeader('ETag', $etag);
         }
 
-        // M1: Include Vary: Cookie for session-dependent responses
-        $varyValues = 'Accept-Encoding';
-        if ($isSessionDependent) {
-            $varyValues .= ', Cookie';
-        }
+        return $this->addVaryHeader($result, 'Accept-Encoding');
+    }
 
-        return $this->addVaryHeader($result, $varyValues);
+    private function embedsCsrfToken(Response $response): bool
+    {
+        $token = $_SESSION['csrf'] ?? null;
+        $stream = $response->getBody();
+        if (!is_string($token) || $token === '' || !$stream->isSeekable()) {
+            return false;
+        }
+        $stream->rewind();
+        $found = str_contains($stream->getContents(), $token);
+        $stream->rewind();
+
+        return $found;
     }
 
     /**
@@ -446,27 +464,27 @@ class CacheMiddleware implements MiddlewareInterface
 
         // Path is already normalized (basePath stripped) by process()
 
-        // Get configurable galleries slug (default: /galleries)
-        $galleriesPath = '/' . trim((string) $this->settings->get('galleries.slug', 'galleries'), '/');
 
         // The validator must describe the entry the page is rendered from. A
         // query string selects something else (home ?template= preview,
         // filtered galleries listing, album ?template= variant) that is not
         // rendered from these entries, so those requests hash the body.
+        // Paths are compared exactly: the router does not serve /galleries/,
+        // and a validator would answer 304 where it answers 404.
         $cacheType = null;
         if ($path === '/' || $path === '') {
             if ($query !== []) {
                 return null;
             }
             $cacheType = 'home';
-        } elseif ($path === $galleriesPath || $path === $galleriesPath . '/') {
+        } elseif (in_array($path, ['/galleries', '/' . PagePermalinks::slug($this->settings, 'galleries')], true)) {
             if ($query !== []) {
                 return null;
             }
             $cacheType = PageCacheService::galleriesPageKey(
                 (string) ($this->settings->get('galleries.template', 'classic') ?? 'classic')
             );
-        } elseif (preg_match('#^/album/([^/]+)/?$#', $path, $matches)) {
+        } elseif (preg_match('#^/album/([^/]+)$#D', $path, $matches)) {
             // The ETag must come from the entry the page is rendered from
             // (PageCacheService::albumPageKey). A ?template=N request renders a
             // different variant, so it falls back to hashing the body.
@@ -603,6 +621,14 @@ class CacheMiddleware implements MiddlewareInterface
         return preg_replace('/-(gzip|br|zstd|deflate)$/', '', $etag) ?? $etag;
     }
 
+    private function addPrivateHeaders(Response $response): Response
+    {
+        return $response
+            ->withHeader('Cache-Control', 'private, no-store, max-age=0')
+            ->withHeader('Pragma', 'no-cache')
+            ->withHeader('Expires', '0');
+    }
+
     private function addNoCacheHeaders(Response $response): Response
     {
         return $response
@@ -649,37 +675,34 @@ class CacheMiddleware implements MiddlewareInterface
 
     private function addApiCache(Response $response): Response
     {
-        $maxAge = $this->settings->get('performance.api_cache_max_age', 60); // 1 minute default
-
-        $result = $response
-            ->withHeader('Cache-Control', "private, max-age={$maxAge}, stale-while-revalidate=30");
-
-        // Include Vary: Cookie for session-dependent API responses (e.g. /api/album/* that
-        // depend on password unlock, NSFW consent, or admin session). Without this, shared
-        // caches or browser back/forward may serve another session's response.
+        // Answers that depend on this visitor's session (password unlock, NSFW
+        // consent, admin) must not outlive it; a controller's own no-store wins.
         $varyValues = 'Accept-Encoding';
         if ($this->isSessionDependent()) {
             $varyValues .= ', Cookie';
+            $response = $this->addPrivateHeaders($response);
+        } elseif (!str_contains(strtolower($response->getHeaderLine('Cache-Control')), 'no-store')) {
+            $maxAge = (int) $this->settings->get('performance.api_cache_max_age', 60); // 1 minute default
+            $response = $response
+                ->withHeader('Cache-Control', "private, max-age={$maxAge}, stale-while-revalidate=30")
+                ->withHeader('Expires', gmdate('D, d M Y H:i:s', time() + $maxAge) . ' GMT');
         }
 
-        return $this->addVaryHeader($result, $varyValues);
+        return $this->addVaryHeader($response, $varyValues);
     }
 
     /**
      * Determine whether the current response is session-dependent.
      *
-     * Shared by addHtmlCache() and addApiCache() to ensure consistent Vary: Cookie
-     * and cache visibility decisions when the session holds user-specific access
-     * state (password-protected album access, NSFW consent, admin login).
+     * True when the session holds access state of this visitor (password-protected
+     * album access, NSFW consent, admin login). The data counts even when the
+     * session was already written and closed.
      */
     private function isSessionDependent(): bool
     {
-        return session_status() === PHP_SESSION_ACTIVE
-            && (
-                !empty($_SESSION['album_access'])
-                || !empty($_SESSION['nsfw_confirmed'])
-                || !empty($_SESSION['nsfw_confirmed_global'])
-                || !empty($_SESSION['admin_id'])
-            );
+        return !empty($_SESSION['album_access'])
+            || !empty($_SESSION['nsfw_confirmed'])
+            || !empty($_SESSION['nsfw_confirmed_global'])
+            || !empty($_SESSION['admin_id']);
     }
 }

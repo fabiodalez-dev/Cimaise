@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Middlewares;
 
-use App\Support\Logger;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Server\MiddlewareInterface;
@@ -24,6 +23,7 @@ class FileBasedRateLimitMiddleware implements MiddlewareInterface
     private const AUTH_RESULT_HEADER = 'X-Auth-Result';
 
     private readonly string $storageDir;
+    private readonly AttemptLedger $ledger;
 
     /**
      * @param bool $countAllRequests When true every request consumes one slot of
@@ -34,12 +34,13 @@ class FileBasedRateLimitMiddleware implements MiddlewareInterface
      */
     public function __construct(
         string $storageDir,
-        private readonly int $maxAttempts = 5,
+        int $maxAttempts = 5,
         private readonly int $windowSec = 600,
         private readonly string $keyPrefix = 'rate_limit',
         private readonly bool $countAllRequests = false
     ) {
         $this->storageDir = rtrim($storageDir, '/');
+        $this->ledger = new AttemptLedger($maxAttempts, $windowSec);
 
         // Ensure storage directory exists
         if (!is_dir($this->storageDir)) {
@@ -69,29 +70,31 @@ class FileBasedRateLimitMiddleware implements MiddlewareInterface
         // handler runs, so neither concurrent requests nor a slow/failing
         // handler can slip past the window.
         if ($this->countAllRequests) {
-            if (!$this->reserveSlot($filePath, $now)) {
+            if ($this->ledger->hit($filePath, $now) !== null) {
                 return $this->createRateLimitResponse();
             }
 
             return $handler->handle($request)->withoutHeader(self::AUTH_RESULT_HEADER);
         }
 
-        $attempts = $this->loadAttempts($filePath, $now);
-
-        // Check if rate limit exceeded
-        if (count($attempts) >= $this->maxAttempts) {
+        // The attempt takes its slot BEFORE the handler runs: password checks
+        // are slow, so parallel guesses would otherwise all pass the check
+        // before the first failure is written.
+        $slot = $this->ledger->reserve($filePath, $now);
+        if (is_int($slot)) {
             return $this->createRateLimitResponse();
         }
 
-        // Process the request
-        $response = $handler->handle($request);
-
-        // First clear on success, then record failures
-        if ($this->isSuccessfulAttempt($request, $response)) {
-            $this->clearAttempts($filePath);
-        } elseif ($this->isFailedAttempt($request, $response)) {
-            $attempts[] = $now;
-            $this->saveAttempts($filePath, $attempts);
+        $success = null;
+        try {
+            $response = $handler->handle($request);
+            if ($this->isSuccessfulAttempt($request, $response)) {
+                $success = true;
+            } elseif ($this->isFailedAttempt($request, $response)) {
+                $success = false;
+            }
+        } finally {
+            $this->ledger->settle($filePath, $slot, $success, time());
         }
 
         // Never leak the internal auth-outcome signal to the client.
@@ -122,108 +125,6 @@ class FileBasedRateLimitMiddleware implements MiddlewareInterface
     private function isLoginEndpoint(Request $request): bool
     {
         return $this->keyPrefix === 'login' || str_contains($this->canonicalPath($request), '/login');
-    }
-
-    /**
-     * Count-all mode: read, check and append under a single exclusive lock.
-     * Returns true when the request is admitted (and recorded), false when the
-     * window is full. Falls back to best-effort when no lock can be taken.
-     */
-    private function reserveSlot(string $filePath, int $now): bool
-    {
-        $fp = @fopen($filePath, 'c+');
-        $locked = $fp !== false && flock($fp, LOCK_EX);
-
-        if ($locked) {
-            $raw = stream_get_contents($fp);
-            $data = $raw ? json_decode($raw, true) : [];
-            $attempts = is_array($data) && isset($data['attempts']) && is_array($data['attempts']) ? $data['attempts'] : [];
-            $attempts = array_values(array_filter($attempts, fn ($ts) => ($now - (int) $ts) < $this->windowSec));
-        } else {
-            if ($fp !== false) {
-                fclose($fp);
-            }
-            $attempts = $this->loadAttempts($filePath, $now);
-        }
-
-        if (count($attempts) >= $this->maxAttempts) {
-            if ($locked) {
-                flock($fp, LOCK_UN);
-                fclose($fp);
-            }
-            return false;
-        }
-
-        $attempts[] = $now;
-        if ($locked) {
-            rewind($fp);
-            ftruncate($fp, 0);
-            fwrite($fp, (string) json_encode(['attempts' => $attempts, 'last_updated' => $now], JSON_PRETTY_PRINT));
-            flock($fp, LOCK_UN);
-            fclose($fp);
-        } else {
-            $this->saveAttempts($filePath, $attempts);
-        }
-
-        return true;
-    }
-
-    /** Load the stored attempt timestamps, dropping any outside the current window. */
-    private function loadAttempts(string $filePath, int $currentTime): array
-    {
-        if (!file_exists($filePath)) {
-            return [];
-        }
-
-        try {
-            $content = file_get_contents($filePath);
-            if ($content === false) {
-                return [];
-            }
-
-            $data = json_decode($content, true);
-            if (!is_array($data) || !isset($data['attempts'])) {
-                return [];
-            }
-
-            // Filter out expired attempts (outside window)
-            $validAttempts = array_filter(
-                $data['attempts'],
-                fn ($timestamp) => ($currentTime - $timestamp) < $this->windowSec
-            );
-
-            return array_values($validAttempts);
-        } catch (\Throwable) {
-            return [];
-        }
-    }
-
-    /** Persist the attempt timestamps to the counter file (best-effort, file-locked). */
-    private function saveAttempts(string $filePath, array $attempts): void
-    {
-        try {
-            $data = [
-                'attempts' => $attempts,
-                'last_updated' => time()
-            ];
-
-            file_put_contents($filePath, json_encode($data, JSON_PRETTY_PRINT), LOCK_EX);
-        } catch (\Throwable) {
-            // Fail silently if we can't write (don't break the application)
-            Logger::warning('FileBasedRateLimitMiddleware: Failed to save attempts', ['file' => $filePath], 'security');
-        }
-    }
-
-    /** Delete the counter file, resetting the attempt count for this key. */
-    private function clearAttempts(string $filePath): void
-    {
-        try {
-            if (file_exists($filePath)) {
-                unlink($filePath);
-            }
-        } catch (\Throwable) {
-            Logger::warning('FileBasedRateLimitMiddleware: Failed to clear attempts file', ['file' => $filePath], 'security');
-        }
     }
 
     /**
@@ -284,7 +185,7 @@ class FileBasedRateLimitMiddleware implements MiddlewareInterface
     public function cleanup(): int
     {
         $cleaned = 0;
-        $cutoffTime = time() - ($this->windowSec * 2); // Clean files older than 2x window
+        $cutoffTime = time() - max($this->windowSec * 2, AttemptLedger::PENDING_MAX_SEC); // Nothing in the file counts any more
 
         try {
             $files = glob($this->storageDir . '/' . $this->keyPrefix . '_*.json');

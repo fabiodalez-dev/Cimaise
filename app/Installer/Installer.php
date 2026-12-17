@@ -12,8 +12,13 @@ class Installer
     private ?Database $db = null;
     private array $config = [];
     private bool $envWritten = false;
-    private bool $dbCreated = false;
+    private ?string $previousEnv = null;
+    private bool $markerExisted = false;
+    /** SQLite file claimed by this run (it was missing or empty before). */
     private ?string $createdDbPath = null;
+    private bool $sqliteFileExisted = false;
+    /** The MySQL database was empty and is locked by this run. */
+    private bool $mysqlClaimed = false;
     private bool $permissionsFixed = false;
 
     public function __construct(private readonly string $rootPath)
@@ -64,6 +69,7 @@ class Installer
                     password: $this->config['DB_PASSWORD'] ?? '',
                     charset: $this->config['DB_CHARSET'] ?? 'utf8mb4',
                     collation: $this->config['DB_COLLATION'] ?? 'utf8mb4_unicode_ci',
+                    pinnedIp: ($this->config['DB_HOST_PINNED_IP'] ?? '') ?: null,
                 );
             }
 
@@ -103,13 +109,42 @@ class Installer
         }
     }
 
-    public function install(array $data): bool
+    /**
+     * @param bool $reinstall Whether a site that is already installed may be
+     *                        replaced by a new one on an empty database
+     */
+    public function install(array $data, bool $reinstall = true): bool
+    {
+        $databaseDir = $this->rootPath . '/database';
+        if (!is_dir($databaseDir)) {
+            @mkdir($databaseDir, 0755, true);
+        }
+        $lock = InstallGuard::acquireLock($this->rootPath);
+        try {
+            // Checked again: another run may have finished since the questions.
+            if (!$reinstall && $this->isInstalled()) {
+                throw new \RuntimeException('Cimaise has been installed in the meantime; nothing was changed.');
+            }
+            return $this->runInstall($data);
+        } finally {
+            InstallGuard::releaseLock($lock);
+        }
+    }
+
+    /** @param array<string, mixed> $data */
+    private function runInstall(array $data): bool
     {
         // Reset state tracking
         $this->envWritten = false;
-        $this->dbCreated = false;
         $this->createdDbPath = null;
+        $this->sqliteFileExisted = false;
+        $this->mysqlClaimed = false;
         $this->permissionsFixed = false;
+        // isInstalled() may have left a connection to the existing site here.
+        $this->db = null;
+        $envPath = $this->rootPath . '/.env';
+        $this->previousEnv = is_file($envPath) ? (string) file_get_contents($envPath) : null;
+        $this->markerExisted = file_exists($this->rootPath . '/storage/tmp/.installed');
 
         try {
             $this->createPermissionsFixTokenFile();
@@ -134,47 +169,46 @@ class Installer
     }
 
     /**
-     * Rollback partial installation on failure
+     * Undo a failed installation: only what this run created, never data that
+     * was there before it.
      */
     private function rollback(): void
     {
-        // Remove installed marker if it exists
         $markerPath = $this->rootPath . '/storage/tmp/.installed';
-        if (file_exists($markerPath)) {
+        if (!$this->markerExisted && file_exists($markerPath)) {
             @unlink($markerPath);
         }
 
-        // Remove .env if we created it
         if ($this->envWritten) {
             $envPath = $this->rootPath . '/.env';
-            if (file_exists($envPath)) {
-                @unlink($envPath);
+            if ($this->previousEnv !== null) {
+                @file_put_contents($envPath, $this->previousEnv);
+            } elseif (is_file($envPath)) {
+                // In Docker .env is a link into the storage volume: keep the link.
+                @unlink(is_link($envPath) ? (string) realpath($envPath) : $envPath);
             }
         }
 
-        // Remove SQLite database if we created it
-        if ($this->dbCreated && $this->createdDbPath && file_exists($this->createdDbPath)) {
-            @unlink($this->createdDbPath);
-        }
-
-        // For MySQL, drop tables if schema was partially applied
-        if ($this->db instanceof \App\Support\Database && !$this->db->isSqlite()) {
+        if ($this->mysqlClaimed && $this->db instanceof \App\Support\Database && !$this->db->isSqlite()) {
             try {
-                $tablesToDrop = [
-                    'album_tag', 'album_category', 'album_camera', 'album_lens',
-                    'album_film', 'album_developer', 'album_lab', 'album_location',
-                    'image_variants', 'images', 'albums', 'users', 'settings',
-                    'templates', 'categories', 'tags', 'cameras', 'lenses',
-                    'films', 'developers', 'labs', 'locations', 'filter_settings',
-                    'frontend_texts', 'custom_templates', 'plugin_status',
-                    'analytics_pro_events', 'analytics_pro_sessions',
-                    'analytics_pro_funnels', 'analytics_pro_dimensions'
-                ];
-                foreach ($tablesToDrop as $table) {
-                    $this->db->pdo()->exec("DROP TABLE IF EXISTS `{$table}`");
+                InstallGuard::dropCreatedTables($this->db->pdo());
+            } catch (\Throwable $e) {
+                error_log('Installer: rollback failed: ' . $e->getMessage());
+            }
+        }
+        $this->db = null; // close the SQLite file before removing it
+
+        if ($this->createdDbPath !== null) {
+            foreach (['-wal', '-shm', '-journal'] as $suffix) {
+                if (is_file($this->createdDbPath . $suffix)) {
+                    @unlink($this->createdDbPath . $suffix);
                 }
-            } catch (\Throwable) {
-                // Ignore cleanup errors
+            }
+            if ($this->sqliteFileExisted) {
+                // It was empty: empty it again, keeping its owner and mode.
+                @file_put_contents($this->createdDbPath, '');
+            } elseif (is_file($this->createdDbPath)) {
+                @unlink($this->createdDbPath);
             }
         }
     }
@@ -389,25 +423,35 @@ class Installer
         $connection = $data['db_connection'] ?? 'sqlite';
 
         if ($connection === 'sqlite') {
-            // Use user-provided path or default
-            $dbPath = $data['sqlite_path'] ?? ($this->rootPath . '/database/database.sqlite');
+            // Same key as MySQL's database name: what InstallCommand asks for
+            // and what ends up in .env as DB_DATABASE.
+            $dbPath = trim((string) ($data['db_database'] ?? ''));
+            if ($dbPath === '') {
+                $dbPath = $this->rootPath . '/database/database.sqlite';
+            }
 
             // Handle relative paths
-            if (!str_starts_with((string) $dbPath, '/')) {
+            if (!str_starts_with($dbPath, '/')) {
                 $dbPath = $this->rootPath . '/' . $dbPath;
             }
 
-            $dir = dirname((string) $dbPath);
+            if ($this->isEnvFile($dbPath)) {
+                throw new \RuntimeException("{$dbPath} is the configuration file. Choose another path for the database; nothing was changed.");
+            }
+            if (!InstallGuard::sqliteIsEmpty($dbPath)) {
+                throw new \RuntimeException("{$dbPath} already exists and is not empty. Move it away or choose another path; nothing was changed.");
+            }
+
+            $dir = dirname($dbPath);
             if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
                 throw new \RuntimeException("Cannot create database directory: {$dir}");
             }
-            $dbPath = rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename((string) $dbPath);
-            if (file_exists($dbPath)) {
-                unlink($dbPath);
+            $dbPath = rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($dbPath);
+            $this->sqliteFileExisted = file_exists($dbPath);
+            if (!$this->sqliteFileExisted && !touch($dbPath)) {
+                throw new \RuntimeException("Cannot create database file: {$dbPath}");
             }
-            touch($dbPath);
             $this->createdDbPath = $dbPath;
-            $this->dbCreated = true;
             $this->db = new Database(database: $dbPath, isSqlite: true);
         } else {
             $host = $data['db_host'] ?? '127.0.0.1';
@@ -421,14 +465,14 @@ class Installer
 
             // First, try to create the database if it doesn't exist
             try {
-                $dsn = "mysql:host={$host};port={$port};charset={$charset}";
-                $pdo = new \PDO($dsn, $username, $password, [
+                $pdo = Database::connectMysql($host, $port, null, $username, $password, $charset, [
                     \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
                     \PDO::ATTR_TIMEOUT => 10,
                 ]);
 
                 // Try to create database
-                $pdo->exec("CREATE DATABASE IF NOT EXISTS `{$database}` CHARACTER SET {$charset} COLLATE {$collation}");
+                $quoted = str_replace('`', '``', $database);
+                $pdo->exec("CREATE DATABASE IF NOT EXISTS `{$quoted}` CHARACTER SET {$charset} COLLATE {$collation}");
             } catch (\PDOException $e) {
                 // If we can't create, just proceed and let it fail on connection if DB doesn't exist
                 error_log("Note: Could not create database (may already exist): " . $e->getMessage());
@@ -444,9 +488,33 @@ class Installer
                 collation: $collation,
             );
 
+            InstallGuard::claimEmptyMysqlDatabase($this->db->pdo());
+            $this->mysqlClaimed = true;
+
             // Test that we have proper privileges
             $this->testMySQLPrivileges();
         }
+    }
+
+    /** Whether a path names .env, or the file .env links to (Docker), existing or not. */
+    private function isEnvFile(string $path): bool
+    {
+        $resolve = static function (string $file): string {
+            for ($i = 0; $i < 20 && is_link($file); $i++) {
+                $target = (string) readlink($file);
+                $file = str_starts_with($target, '/') ? $target : dirname($file) . '/' . $target;
+            }
+            return (realpath(dirname($file)) ?: dirname($file)) . '/' . basename($file);
+        };
+        $env = $resolve($this->rootPath . '/.env');
+        $path = $resolve($path);
+        if ($path === $env) {
+            return true;
+        }
+        // Same file under another spelling: hard link, case-insensitive disk.
+        $a = @stat($path);
+        $b = @stat($env);
+        return $a !== false && $b !== false && $a['ino'] !== 0 && [$a['dev'], $a['ino']] === [$b['dev'], $b['ino']];
     }
 
     /**
@@ -497,7 +565,6 @@ class Installer
             }
 
             $this->db->execSqlFile($schemaPath);
-            $this->dbCreated = true;
         } else {
             // MySQL: execute schema file
             $schemaPath = $this->rootPath . '/database/schema.mysql.sql';
@@ -512,13 +579,6 @@ class Installer
 
     private function createFirstUser(array $data): void
     {
-        $stmt = $this->db->pdo()->query('SELECT COUNT(*) as count FROM users');
-        $result = $stmt->fetch();
-        if ($result['count'] > 0) {
-            // Delete existing users for fresh install
-            $this->db->pdo()->exec('DELETE FROM users');
-        }
-
         $password = password_hash((string) $data['admin_password'], PASSWORD_ARGON2ID);
         $createdAt = date('Y-m-d H:i:s');
 
@@ -632,7 +692,7 @@ class Installer
                 $stmt->execute([$key, $encodedValue, $type]);
             } else {
                 $stmt = $this->db->pdo()->prepare(
-                    'INSERT INTO settings (`key`, `value`, `type`, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW()) AS src ON DUPLICATE KEY UPDATE `value` = src.`value`, updated_at = NOW()'
+                    'INSERT INTO settings (`key`, `value`, `type`, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW()) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`), updated_at = NOW()'
                 );
                 $stmt->execute([$key, $encodedValue, $type]);
             }
@@ -801,14 +861,9 @@ class Installer
             }
             $envContent .= 'DB_DATABASE=' . $this->envEscape($dbPath) . "\n";
         } else {
-            // F019: DB_HOST stays the original hostname for TLS SNI on managed MySQL
-            // (RDS, Cloud SQL, …). If a resolved IP is available, also persist it as
-            // DB_HOST_PINNED_IP so the runtime can connect to the pinned IP and
-            // prevent DNS-rebinding TOCTOU without breaking certificate validation.
+            // Always the name, never a resolved IP: it is resolved and checked
+            // again on every connection (Database::connectMysql).
             $envContent .= 'DB_HOST=' . $this->envEscape((string)($data['db_host'] ?? '127.0.0.1')) . "\n";
-            if (!empty($data['db_host_pinned_ip']) && $data['db_host_pinned_ip'] !== ($data['db_host'] ?? null)) {
-                $envContent .= 'DB_HOST_PINNED_IP=' . $this->envEscape((string)$data['db_host_pinned_ip']) . "\n";
-            }
             $envContent .= 'DB_PORT=' . $this->envEscape((string)($data['db_port'] ?? '3306')) . "\n";
             $envContent .= 'DB_DATABASE=' . $this->envEscape((string)($data['db_database'] ?? 'cimaise')) . "\n";
             $envContent .= 'DB_USERNAME=' . $this->envEscape((string)($data['db_username'] ?? 'root')) . "\n";
@@ -842,10 +897,10 @@ class Installer
         $envContent .= 'DEBUG_TOOLBAR=' . $this->envEscape('false') . "\n";
 
         $envFilePath = $this->rootPath . '/.env';
-        if (file_put_contents($envFilePath, $envContent) === false) {
+        $this->envWritten = true;
+        if (file_put_contents($envFilePath, $envContent) !== strlen($envContent)) {
             throw new \RuntimeException('Failed to write .env file');
         }
-        $this->envWritten = true;
     }
 
     /**

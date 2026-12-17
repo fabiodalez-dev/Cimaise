@@ -2282,25 +2282,26 @@ return function (App $app, array $container) {
         return $resp;
     });
 
-    // Keep legacy About URLs working while honoring the saved permalink.
+    // Custom addresses of the editable pages; the default ones above keep working.
     if ($container['db']) {
-        $aboutSettings = new \App\Services\SettingsService($container['db']);
-        $aboutSlug = trim((string)($aboutSettings->get('about.slug', 'about') ?? 'about'));
-        if ($aboutSlug !== 'about' && preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $aboutSlug)) {
-            $aboutPath = '/' . $aboutSlug;
-            $registeredPaths = array_map(static fn ($route) => $route->getPattern(), $app->getRouteCollector()->getRoutes());
-            // Never replace an existing application or admin route.
-            if (!in_array($aboutPath, $registeredPaths, true)) {
-                $app->get($aboutPath, function (Request $request, Response $response) use ($container) {
-                    $controller = new \App\Controllers\Frontend\PageController($container['db'], Twig::fromRequest($request));
-                    return $controller->about($request, $response);
-                });
-                if (!in_array($aboutPath . '/contact', $registeredPaths, true)) {
-                    $app->post($aboutPath . '/contact', function (Request $request, Response $response) use ($container) {
-                        $controller = new \App\Controllers\Frontend\PageController($container['db'], Twig::fromRequest($request));
-                        return $controller->aboutContact($request, $response);
-                    })->add(new RateLimitMiddleware(5, 600, true));
-                }
+        $page = static fn (string $class, string $method): \Closure =>
+            static fn (Request $request, Response $response): Response =>
+                (new $class($container['db'], Twig::fromRequest($request)))->$method($request, $response);
+        $pageController = \App\Controllers\Frontend\PageController::class;
+
+        foreach (\App\Support\PagePermalinks::all(new \App\Services\SettingsService($container['db'])) as $name => $slug) {
+            if ($slug === \App\Support\PagePermalinks::PAGES[$name][1]) {
+                continue;
+            }
+            if ($name === 'galleries') {
+                $app->get('/' . $slug, $page(\App\Controllers\Frontend\GalleriesController::class, 'index'))
+                    ->add(new RateLimitMiddleware(120, 60, true));
+                continue;
+            }
+            $app->get('/' . $slug, $page($pageController, $name));
+            if ($name === 'about') {
+                $app->post('/' . $slug . '/contact', $page($pageController, 'aboutContact'))
+                    ->add(new RateLimitMiddleware(5, 600, true));
             }
         }
     }

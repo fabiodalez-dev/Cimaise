@@ -84,10 +84,56 @@ class ImageJobQueue
         return $this->jobFiles() !== [];
     }
 
-    /** Jobs that may run now; those still backing off do not count. */
+    /** Work that may run now; jobs still backing off do not count. */
     public function hasDueJobs(): bool
     {
-        return $this->dueJobs() !== [];
+        return $this->dueJobs() !== [] || $this->dueOriginalCleanups() !== [];
+    }
+
+    /**
+     * Remember an original whose photo was deleted while another process was
+     * using the file. The next drain deletes it, unless it is referenced again.
+     */
+    public function postponeOriginalCleanup(string $originalPath): void
+    {
+        try {
+            $this->ensureDirectory();
+            if (@file_put_contents($this->directory . '/' . md5($originalPath) . '.original', $originalPath, LOCK_EX) === false) {
+                throw new RuntimeException('Cannot write the cleanup marker');
+            }
+        } catch (\Throwable $e) {
+            Logger::warning('Image queue: original will not be cleaned up', ['path' => $originalPath, 'error' => $e->getMessage()], 'upload');
+        }
+    }
+
+    /** @return string[] */
+    private function dueOriginalCleanups(): array
+    {
+        clearstatcache();
+        $before = time() - self::BACKOFF_BASE;
+        return array_values(array_filter(
+            glob($this->directory . '/*.original') ?: [],
+            static fn (string $path): bool => !is_link($path) && (int) @filemtime($path) <= $before
+        ));
+    }
+
+    private function cleanUpOriginals(): void
+    {
+        foreach ($this->dueOriginalCleanups() as $marker) {
+            $postponedAt = @filemtime($marker);
+            try {
+                // Checks the references again, under the lock of the file.
+                UploadService::deleteOriginalIfUnreferenced($this->db, (string) @file_get_contents($marker), 1.0);
+                clearstatcache();
+                // Still in use: the call has just renewed the marker.
+                if (@filemtime($marker) === $postponedAt) {
+                    UploadService::safeUnlink($marker);
+                }
+            } catch (\Throwable $e) {
+                @touch($marker);
+                Logger::warning('Image queue: original not cleaned up', ['error' => $e->getMessage()], 'upload');
+            }
+        }
     }
 
     /** Jobs parked after MAX_ATTEMPTS failures. */
@@ -164,6 +210,7 @@ class ImageJobQueue
                     }
                 }
             }
+            $this->cleanUpOriginals();
             $this->pruneOrphanLocks();
         } finally {
             if ($albums !== []) {

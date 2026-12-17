@@ -24,191 +24,21 @@ header('Pragma: no-cache');
 header('Expires: 0');
 
 $rootPath = dirname(__DIR__);
-$dbPath = $rootPath . '/database/database.sqlite';
 $envPath = $rootPath . '/.env';
 
-/**
- * Whether a PDOException raised AFTER a MySQL connection was opened describes
- * the connection going away rather than a query-level problem (missing table,
- * syntax, privilege). SQLSTATE class 08 is "connection exception"; MySQL also
- * reports several connectivity failures under the generic HY000 with a
- * client/server error number.
- */
-function installerIsConnectionLoss(PDOException $e): bool
-{
-    $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
-    if (str_starts_with($sqlState, '08')) {
-        return true;
-    }
-    $driverCode = (int) ($e->errorInfo[1] ?? 0);
-    // 1040 too many connections, 1053 server shutdown, 1129/1130 host blocked,
-    // 2002/2003 can't connect, 2006 server has gone away, 2013 lost connection,
-    // 2055 lost connection with error.
-    return in_array($driverCode, [1040, 1053, 1129, 1130, 2002, 2003, 2006, 2013, 2055], true);
-}
+require_once $rootPath . '/app/Support/Database.php';
+require_once $rootPath . '/app/Installer/InstallGuard.php';
 
-// Check if already installed
-$installed = false;
-// Fail closed: a configured MySQL install whose server cannot be reached right
-// now must NOT be mistaken for a fresh system (which would expose the installer
-// and let anyone re-point the site at their own database and mint an admin).
-$dbUnreachable = false;
-$markerPath = $rootPath . '/storage/tmp/.installed';
-if (file_exists($markerPath) && file_exists($envPath)) {
-    $installed = true;
-} elseif (file_exists($envPath)) {
-    // DB-agnostic: detect both SQLite and MySQL prior installs
-    $pdo = null;
-    $dbConn = '';
-    try {
-        if (file_exists($dbPath) && filesize($dbPath) > 0) {
-            $pdo = new PDO('sqlite:' . $dbPath);
-        } else {
-            // Try MySQL: parse .env for DB credentials
-            $envContent = @file_get_contents($envPath);
-            if ($envContent !== false) {
-                $envVars = [];
-                foreach (explode("\n", $envContent) as $line) {
-                    $line = trim($line);
-                    if ($line === '') {
-                        continue;
-                    }
-                    if (str_starts_with($line, '#')) {
-                        continue;
-                    }
-                    if (str_contains($line, '=')) {
-                        [$key, $val] = explode('=', $line, 2);
-                        // F018 follow-up: values are written via envEscape() (quoted +
-                        // backslash-escaped). Use envUnescape() so DB_CONNECTION,
-                        // DB_HOST, credentials, etc. are compared/used as the original
-                        // raw values rather than their on-disk quoted+escaped form.
-                        $envVars[trim($key)] = envUnescape($val);
-                    }
-                }
-                $dbConn = $envVars['DB_CONNECTION'] ?? '';
-                if ($dbConn === 'mysql') {
-                    $host = $envVars['DB_HOST'] ?? '127.0.0.1';
-                    // F019 follow-up: when DB_HOST_PINNED_IP is set and points to a
-                    // safe IP (not metadata / link-local), use it as the connect
-                    // target so this fallback honors the SSRF/DNS-rebinding pinning
-                    // applied at install time. The hostname is preserved for the
-                    // operator's reference; only the PDO connect IP changes.
-                    $pinnedIp = $envVars['DB_HOST_PINNED_IP'] ?? '';
-                    if ($pinnedIp !== '' && filter_var($pinnedIp, FILTER_VALIDATE_IP) !== false) {
-                        $blocked = [
-                            '169.254.169.254', '100.100.100.200',
-                            '::ffff:169.254.169.254', 'fd00:ec2::254',
-                        ];
-                        $isBlocked = false;
-                        foreach ($blocked as $b) {
-                            if (strcasecmp($pinnedIp, $b) === 0) {
-                                $isBlocked = true;
-                                break;
-                            }
-                        }
-                        if (!$isBlocked
-                            && stripos($pinnedIp, 'fe80:') !== 0
-                            && stripos($pinnedIp, '169.254.') !== 0
-                            && stripos($pinnedIp, 'fd00:ec2:') !== 0
-                            && stripos($pinnedIp, '::ffff:169.254.') !== 0
-                            && stripos($pinnedIp, '::169.254.') !== 0) {
-                            $host = $pinnedIp;
-                        }
-                    }
-                    $port = $envVars['DB_PORT'] ?? '3306';
-                    $dbName = $envVars['DB_DATABASE'] ?? '';
-                    $user = $envVars['DB_USERNAME'] ?? '';
-                    $pass = $envVars['DB_PASSWORD'] ?? '';
-                    if ($dbName && $user) {
-                        $pdo = new PDO("mysql:host={$host};port={$port};dbname={$dbName};charset=utf8mb4", $user, $pass);
-                        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-                    }
-                }
-            }
-        }
-        if ($pdo) {
-            $stmt = $pdo->query('SELECT COUNT(*) as count FROM users WHERE role = "admin"');
-            $result = $stmt->fetch();
-            if ($result && $result['count'] > 0) {
-                $installed = true;
-            }
-        }
-    } catch (Exception $e) {
-        // A MySQL .env whose server refused the connection (PDO constructor
-        // threw, so $pdo is still null) is an installed site with a database
-        // outage, not a fresh system. The same holds when the connection was
-        // established and then dropped before the verification query answered
-        // (server gone away, lost connection, too many connections...). A
-        // reachable DB without the users table ($pdo set, query failed with a
-        // non-connection error) is a genuinely incomplete install and may
-        // legitimately run the installer again.
-        if ($dbConn === 'mysql' && $e instanceof PDOException
-            && ($pdo === null || installerIsConnectionLoss($e))) {
-            $dbUnreachable = true;
-        }
-    }
-}
+use App\Installer\InstallGuard;
+use App\Support\Database;
 
-/**
- * True when $path is a non-empty SQLite database that already holds an admin
- * account — or cannot be read (fail closed). Used so a missing .env never turns
- * an installed site back into an anonymous "fresh install" that wipes it.
- */
-function installerSqliteHasAdmin(string $path): bool
-{
-    if (!is_file($path) || (int) @filesize($path) === 0) {
-        return false;
-    }
-    try {
-        $probe = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $hasUsers = $probe->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'")->fetchColumn();
-        if ($hasUsers === false) {
-            return false; // a schema-less file is an incomplete install
-        }
-        return (int) $probe->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn() > 0;
-    } catch (Throwable) {
-        return true;
-    }
+// Fail closed: anything but a system that was never configured keeps the
+// installer shut, or a visitor could point the site at their own database.
+$installState = InstallGuard::state($rootPath);
+if ($installState !== InstallGuard::OPEN && $installState !== InstallGuard::INSTALLED) {
+    InstallGuard::deny($installState);
 }
-
-if (!$installed && !file_exists($envPath) && installerSqliteHasAdmin($dbPath)) {
-    http_response_code(423);
-    header('Content-Type: text/html; charset=utf-8');
-    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<meta name="robots" content="noindex"><title>Existing installation found — Cimaise</title>'
-        . '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;'
-        . 'background:#111;color:#eee;display:flex;align-items:center;justify-content:center;'
-        . 'min-height:100vh;margin:0;text-align:center}main{max-width:34rem;padding:2rem}'
-        . 'h1{font-size:1.5rem;font-weight:600}p{color:#aaa;line-height:1.6}code{color:#ddd}</style></head>'
-        . '<body><main><h1>Existing installation found</h1>'
-        . '<p>This site already has a database with an administrator, but its <code>.env</code> '
-        . 'configuration file is missing, so the installer stays locked.</p>'
-        . '<p>Restore <code>.env</code> (in Docker: the storage volume). To start over on purpose, '
-        . 'delete <code>database/database.sqlite</code> on the server first.</p>'
-        . '</main></body></html>';
-    exit;
-}
-
-if ($dbUnreachable && !$installed) {
-    http_response_code(503);
-    header('Retry-After: 120');
-    header('Content-Type: text/html; charset=utf-8');
-    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<meta name="robots" content="noindex"><title>Database unavailable — Cimaise</title>'
-        . '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;'
-        . 'background:#111;color:#eee;display:flex;align-items:center;justify-content:center;'
-        . 'min-height:100vh;margin:0;text-align:center}main{max-width:34rem;padding:2rem}'
-        . 'h1{font-size:1.5rem;font-weight:600}p{color:#aaa;line-height:1.6}code{color:#ddd}</style></head>'
-        . '<body><main><h1>Database unavailable</h1>'
-        . '<p>This site is already installed, but its database server cannot be reached at the moment, '
-        . 'so the installer stays locked.</p>'
-        . '<p>Check the database service and the credentials in <code>.env</code>. '
-        . 'To run a fresh installation on purpose, remove <code>.env</code> and the database first.</p>'
-        . '</main></body></html>';
-    exit;
-}
+$installed = $installState === InstallGuard::INSTALLED;
 
 if ($installed) {
     // Detect correct redirect URL
@@ -297,35 +127,94 @@ function checkRequirements()
     return $checks;
 }
 
-function testDatabaseConnection($config)
+/**
+ * Connect to the chosen database without creating or changing any table.
+ *
+ * @param array<string, mixed> $config
+ * @return array{success: bool, pdo?: PDO|null, host?: string, error?: string}
+ */
+function testDatabaseConnection(array $config): array
 {
     try {
         if ($config['type'] === 'sqlite') {
-            $dbPath = dirname(__DIR__) . '/database/' . $config['database'];
-            $pdo = new PDO('sqlite:' . $dbPath);
-        } else {
-            // Validate MySQL database name (prevent SQL injection)
-            $dbName = (string)($config['database'] ?? '');
-            if (!preg_match('/^\w+$/', $dbName)) {
-                throw new InvalidArgumentException('Invalid MySQL database name. Use only letters, numbers and underscores.');
+            // The file itself is only created, complete, by the install step.
+            if (!extension_loaded('pdo_sqlite') || !is_writable(dirname(__DIR__) . '/database')) {
+                throw new RuntimeException('pdo_sqlite is missing or database/ is not writable');
             }
-
-            $connectHost = $config['resolved_host'] ?? $config['host'];
-            $dsn = "mysql:host={$connectHost};port={$config['port']};charset=utf8mb4";
-            $pdo = new PDO($dsn, $config['username'], $config['password']);
-
-            // Try to create database if it doesn't exist
-            $pdo->exec("CREATE DATABASE IF NOT EXISTS `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-            $pdo->exec("USE `{$dbName}`");
+            return ['success' => true, 'pdo' => null];
         }
 
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        return ['success' => true, 'pdo' => $pdo];
+        // Validate MySQL database name (prevent SQL injection)
+        $dbName = (string)($config['database'] ?? '');
+        if (!preg_match('/^\w+$/', $dbName)) {
+            throw new InvalidArgumentException('Invalid MySQL database name. Use only letters, numbers and underscores.');
+        }
+
+        // "localhost" means the local socket to the MySQL driver, which ignores
+        // the port. Prefer TCP, and return the host that worked so the site
+        // keeps connecting exactly the way it was tested.
+        $port = (int) $config['port'];
+        $hosts = [(string) $config['host']];
+        if (strcasecmp($hosts[0], 'localhost') === 0) {
+            $hosts = $port === 3306 ? ['127.0.0.1', 'localhost'] : ['127.0.0.1'];
+        }
+        $pdo = null;
+        foreach ($hosts as $i => $host) {
+            try {
+                $pdo = Database::connectMysql(
+                    $host,
+                    $port,
+                    null,
+                    (string) $config['username'],
+                    (string) $config['password'],
+                    'utf8mb4',
+                    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+                );
+                break;
+            } catch (PDOException $e) {
+                if (!isset($hosts[$i + 1])) {
+                    throw $e;
+                }
+            }
+        }
+
+        // Try to create database if it doesn't exist. An account limited to one
+        // existing database may lack the privilege: USE then decides.
+        try {
+            $pdo->exec("CREATE DATABASE IF NOT EXISTS `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        } catch (PDOException $e) {
+            error_log('Installer: could not create the database: ' . $e->getMessage());
+        }
+        $pdo->exec("USE `{$dbName}`");
+        return ['success' => true, 'pdo' => $pdo, 'host' => $host];
     } catch (Exception $e) {
         // H2: Don't leak DSN/credentials in error messages
         error_log('Installer DB test error: ' . $e->getMessage());
         return ['success' => false, 'error' => 'Connection failed. Please verify your database credentials and host.'];
     }
+}
+
+/**
+ * Why the chosen database cannot be installed into, or null when it is empty.
+ *
+ * @param array<string, mixed> $config
+ */
+function databaseNotEmptyError(array $config, ?PDO $pdo): ?string
+{
+    try {
+        $empty = $config['type'] === 'sqlite'
+            ? InstallGuard::sqliteIsEmpty(dirname(__DIR__) . '/database/database.sqlite')
+            : InstallGuard::mysqlTables($pdo) === [];
+    } catch (PDOException $e) {
+        error_log('Installer DB check error: ' . $e->getMessage());
+        return 'The connection to the database was lost while checking it. Please try again.';
+    }
+    if ($empty) {
+        return null;
+    }
+    return $config['type'] === 'sqlite'
+        ? 'database/database.sqlite already contains data. Move or remove it on the server to install again; nothing was changed.'
+        : 'This database already contains tables. Choose an empty database; nothing was changed.';
 }
 
 function getCurrentUrl()
@@ -661,73 +550,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!empty($dbConfig['host'])) {
                 $host = $dbConfig['host'];
                 // Block cloud metadata endpoints and link-local addresses
-                $blockedPatterns = ['169.254.169.254', 'metadata.google', 'metadata.azure', '100.100.100.200',
-                    'fd00:ec2::254', '::ffff:169.254.169.254', 'fe80::'];
-                foreach ($blockedPatterns as $blocked) {
-                    if (stripos($host, $blocked) !== false) {
-                        $errors['db_host'] = 'This host address is not allowed.';
-                        break;
-                    }
-                }
-                // Validate as IP or hostname
-                if ($errors === []) {
-                    $isValidIp = filter_var($host, FILTER_VALIDATE_IP);
-                    $isValidHostname = preg_match('/^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*$/', $host);
-                    if (!$isValidIp && !$isValidHostname) {
-                        $errors['db_host'] = 'Invalid host address.';
-                    }
-                }
-                // Note: private/reserved IPs are legitimate for database hosts
-                // (127.0.0.1, 10.x, 192.168.x, etc. are standard DB setups).
-                // Cloud metadata endpoints are already blocked above.
-                $isValidIp ??= false;
-                $isValidHostname ??= false;
-                // DNS resolution check for hostnames — use resolved IP in DSN to prevent TOCTOU.
-                // Resolve both A (IPv4) and AAAA (IPv6) records: an IPv6-only host has
-                // no A record, so gethostbyname() returns the input unchanged and the
-                // SSRF/DNS-rebinding pinning would not activate.
-                if ($errors === [] && !$isValidIp && $isValidHostname) {
-                    $candidateIps = [];
-                    if (function_exists('dns_get_record')) {
-                        foreach (dns_get_record($host, DNS_A) ?: [] as $rec) {
-                            if (!empty($rec['ip'])) {
-                                $candidateIps[] = $rec['ip'];
-                            }
-                        }
-                        foreach (dns_get_record($host, DNS_AAAA) ?: [] as $rec) {
-                            if (!empty($rec['ipv6'])) {
-                                $candidateIps[] = $rec['ipv6'];
-                            }
-                        }
-                    }
-                    if ($candidateIps === []) {
-                        $legacy = gethostbyname($host);
-                        if ($legacy !== $host) {
-                            $candidateIps[] = $legacy;
-                        }
-                    }
-                    $safeIp = null;
-                    foreach ($candidateIps as $ip) {
-                        $blockedHere = false;
-                        foreach ($blockedPatterns as $blocked) {
-                            if (stripos((string) $ip, $blocked) !== false) {
-                                $blockedHere = true;
-                                break;
-                            }
-                        }
-                        if ($blockedHere) {
-                            $errors['db_host'] = 'This host resolves to a restricted IP address.';
+                $isValidIp = filter_var($host, FILTER_VALIDATE_IP) !== false;
+                $isValidHostname = preg_match('/^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*$/', $host) === 1;
+                if (stripos($host, 'metadata.google') !== false || stripos($host, 'metadata.azure') !== false
+                    || ($isValidIp && Database::isForbiddenAddress($host))) {
+                    $errors['db_host'] = 'This host address is not allowed.';
+                } elseif (!$isValidIp && !$isValidHostname) {
+                    $errors['db_host'] = 'Invalid host address.';
+                } else {
+                    // Private/reserved IPs are legitimate for database hosts. Names are
+                    // resolved and checked here only for a clear message: every later
+                    // connection resolves and checks again (Database::connectMysql).
+                    try {
+                        foreach (Database::mysqlTargets($host) as $target) {
                             break;
                         }
-                        if ($safeIp === null) {
-                            $safeIp = $ip;
+                    } catch (PDOException $e) {
+                        // An unresolvable name is reported by the connection test below.
+                        if (str_contains($e->getMessage(), 'forbidden')) {
+                            $errors['db_host'] = 'This host resolves to a restricted IP address.';
                         }
-                    }
-                    if ($errors === [] && $safeIp !== null) {
-                        // F019: Store resolved IP separately in DB_HOST_PINNED_IP for
-                        // runtime DNS-rebinding TOCTOU prevention; DB_HOST keeps the
-                        // hostname for TLS SNI on managed MySQL (RDS, Cloud SQL, ...).
-                        $dbConfig['resolved_host'] = $safeIp;
                     }
                 }
             }
@@ -760,7 +602,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         . 'bundled MySQL with "docker compose --profile mysql up -d" and reload. See DOCKER.md.';
                 }
                 error_log('Installer DB connection error: ' . $testResult['error']);
+            } elseif (($notEmpty = databaseNotEmptyError($dbConfig, $testResult['pdo'] ?? null)) !== null) {
+                $errors['connection'] = $notEmpty;
             } else {
+                $dbConfig['host'] = $testResult['host'] ?? $dbConfig['host'];
                 $_SESSION['db_config'] = $dbConfig;
                 header('Location: installer.php?step=admin');
                 exit;
@@ -903,7 +748,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($errors === [] && $step === 'install') {
+        // A run cut short half way would leave a database that has to be emptied by hand.
+        ignore_user_abort(true);
+        @set_time_limit(0);
+
+        // What this run created, for the rollback. Existing data is never touched.
+        $sqliteBuildPath = null;
+        $sqliteInstalled = false;
+        $sqlitePrevious = null; // the empty file that was there, set aside
+        $mysqlClaimed = false;
+        $envWritten = false;
+        $previousEnv = null;
+        $pdo = null;
+        $stmt = null;
+        $installLock = null;
         try {
+            $installLock = InstallGuard::acquireLock($rootPath);
+            // Another session may have finished since this request started.
+            if (InstallGuard::state($rootPath) !== InstallGuard::OPEN) {
+                throw new Exception('This site has been installed in the meantime; nothing was changed. Reload the page.');
+            }
+            $previousEnv = is_file($envPath) ? file_get_contents($envPath) : null;
+
             $dbConfig = $_SESSION['db_config'] ?? [];
             $adminData = $_SESSION['admin_data'] ?? [];
             $settingsData = $_SESSION['settings_data'] ?? [];
@@ -912,7 +778,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception('Installation data incomplete. Please start over.');
             }
 
-            // Create .env file
+            // Refuse a database that holds anything before creating anything.
+            $testResult = testDatabaseConnection($dbConfig);
+            if (!$testResult['success']) {
+                throw new Exception('Database connection failed: ' . $testResult['error']);
+            }
+            $pdo = $testResult['pdo'] ?? null;
+            $notEmpty = databaseNotEmptyError($dbConfig, $pdo);
+            if ($notEmpty !== null) {
+                throw new Exception($notEmpty);
+            }
+            $dbConfig['host'] = $testResult['host'] ?? $dbConfig['host'];
+
+            // Prepare the .env content; the file is written once the database is
+            // complete, because its presence locks the installer.
             // F018: Every interpolated value passes through envEscape() to neutralize
             // embedded #/whitespace/quotes/$/CR/LF that would otherwise corrupt the
             // file and silently parse to defaults via phpdotenv->safeLoad().
@@ -929,15 +808,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $envContent .= 'DB_DATABASE=' . envEscape('database/' . $dbConfig['database']) . "\n";
             } else {
                 $envContent .= 'DB_CONNECTION=' . envEscape('mysql') . "\n";
-                // F019: Keep DB_HOST as the original hostname so TLS hostname-based
-                // certificate validation (SNI) keeps working on managed MySQL (RDS,
-                // Cloud SQL, etc.). Store resolved IP separately in DB_HOST_PINNED_IP
-                // for runtime DNS-rebinding TOCTOU prevention; DB_HOST keeps the
-                // hostname for TLS SNI.
+                // Always the name, never a resolved IP: it is resolved and checked
+                // again on every connection (Database::connectMysql).
                 $envContent .= 'DB_HOST=' . envEscape((string)$dbConfig['host']) . "\n";
-                if (!empty($dbConfig['resolved_host']) && $dbConfig['resolved_host'] !== $dbConfig['host']) {
-                    $envContent .= 'DB_HOST_PINNED_IP=' . envEscape((string)$dbConfig['resolved_host']) . "\n";
-                }
                 $envContent .= 'DB_PORT=' . envEscape((string)$dbConfig['port']) . "\n";
                 $envContent .= 'DB_DATABASE=' . envEscape((string)$dbConfig['database']) . "\n";
                 $envContent .= 'DB_USERNAME=' . envEscape((string)$dbConfig['username']) . "\n";
@@ -956,27 +829,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $envContent .= 'LOG_MAX_FILES=' . envEscape('30') . "\n";
             $envContent .= 'LOG_PATH=' . envEscape('storage/logs') . "\n";
 
-            if (!file_put_contents($envPath, $envContent)) {
-                throw new Exception('Could not create .env file. Check file permissions.');
-            }
-            // H5: Restrict .env file permissions
-            @chmod($envPath, 0600);
-
             // Set up database
             if ($dbConfig['type'] === 'sqlite') {
                 // Build the SQLite database from schema.sqlite.sql — the single source
                 // of truth (same file the CLI installer runs). Avoids relying on a
                 // pre-built template.sqlite binary that can silently go stale.
-                // The sqlite DB filename is the fixed constant 'database.sqlite' (set in
-                // the database step), so build the path from a literal — no user input.
+                // It is built next to the final path and moved into place when
+                // complete, so an interrupted run leaves nothing to overwrite.
                 $targetDbPath = $rootPath . '/database/database.sqlite';
-                if (installerSqliteHasAdmin($targetDbPath)) {
-                    // Never destroy a populated database from the web installer.
-                    throw new Exception('An existing database with an administrator was found. Remove it on the server to reinstall.');
-                }
-                if (is_file($targetDbPath) && !@unlink($targetDbPath)) { // constant path under /database
-                    throw new Exception('Could not remove the existing database file. Check permissions.');
-                }
+                $sqliteBuildPath = $rootPath . '/database/.install-' . bin2hex(random_bytes(8)) . '.sqlite';
                 $schemaFile = $rootPath . '/database/schema.sqlite.sql';
                 if (!is_file($schemaFile)) {
                     throw new Exception('SQLite schema file not found.');
@@ -985,17 +846,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($schemaSql === false || trim($schemaSql) === '') {
                     throw new Exception('Could not read SQLite schema file.');
                 }
-                $pdo = new PDO('sqlite:' . $targetDbPath);
+                $pdo = new PDO('sqlite:' . $sqliteBuildPath);
                 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
                 // SQLite executes a full multi-statement script in one exec() call.
                 $pdo->exec($schemaSql);
             } else {
-                // MySQL setup
-                $testResult = testDatabaseConnection($dbConfig);
-                if (!$testResult['success']) {
-                    throw new Exception('MySQL connection failed: ' . $testResult['error']);
-                }
-                $pdo = $testResult['pdo'];
+                InstallGuard::claimEmptyMysqlDatabase($pdo);
+                $mysqlClaimed = true;
 
                 // Run complete MySQL schema with data
                 $schemaFile = $rootPath . '/database/schema.mysql.sql';
@@ -1172,6 +1029,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Create required directories
             createStorageDirectories($rootPath);
 
+            if ($sqliteBuildPath !== null) {
+                $stmt = null;
+                $pdo = null; // close the file before moving it
+                if (!InstallGuard::sqliteIsEmpty($targetDbPath)) {
+                    throw new Exception('A database appeared at database/database.sqlite during the installation; it was left untouched.');
+                }
+                // Sidecars of an empty database must not be replayed on the new one.
+                foreach (['-wal', '-shm', '-journal'] as $suffix) {
+                    if (is_file($targetDbPath . $suffix)) {
+                        @unlink($targetDbPath . $suffix);
+                    }
+                }
+                if (file_exists($targetDbPath)) {
+                    $sqlitePrevious = $sqliteBuildPath . '.previous';
+                    if (!rename($targetDbPath, $sqlitePrevious)) {
+                        $sqlitePrevious = null;
+                        throw new Exception('Could not replace the empty database file. Check permissions.');
+                    }
+                }
+                if (!rename($sqliteBuildPath, $targetDbPath)) {
+                    throw new Exception('Could not create the database file. Check permissions.');
+                }
+                $sqliteInstalled = true;
+            }
+
+            $envWritten = true;
+            if (file_put_contents($envPath, $envContent) !== strlen($envContent)) {
+                throw new Exception('Could not create .env file. Check file permissions.');
+            }
+            // H5: Restrict .env file permissions
+            @chmod($envPath, 0600);
+
             // Create security files
             createSecurityFiles($rootPath);
 
@@ -1195,14 +1084,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             file_put_contents($markerDir . '/.installed', date('Y-m-d H:i:s'), LOCK_EX);
 
+            if ($sqlitePrevious !== null) {
+                @unlink($sqlitePrevious);
+            }
+
             // Clear session data
             session_destroy();
 
             $success = true;
             $step = 'complete';
 
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             $errors['install'] = $e->getMessage();
+            error_log('Installer: installation failed: ' . $e->getMessage());
+
+            // Back to the state before this run, so it can simply be retried.
+            $stmt = null;
+            if ($envWritten) {
+                if (is_string($previousEnv)) {
+                    file_put_contents($envPath, $previousEnv);
+                } elseif (is_file($envPath)) {
+                    // In Docker .env is a link into the storage volume: keep the link.
+                    @unlink(is_link($envPath) ? (string) realpath($envPath) : $envPath);
+                }
+            }
+            if ($mysqlClaimed && $pdo instanceof PDO) {
+                try {
+                    InstallGuard::dropCreatedTables($pdo);
+                } catch (Throwable $rollbackError) {
+                    error_log('Installer: rollback failed: ' . $rollbackError->getMessage());
+                }
+            }
+            $pdo = null;
+            $leftover = $sqliteInstalled ? $rootPath . '/database/database.sqlite' : $sqliteBuildPath;
+            foreach ($leftover !== null ? ['', '-wal', '-shm', '-journal'] : [] as $suffix) {
+                if (is_file($leftover . $suffix)) {
+                    @unlink($leftover . $suffix); // created by this run
+                }
+            }
+            if ($sqlitePrevious !== null) {
+                rename($sqlitePrevious, $rootPath . '/database/database.sqlite');
+            }
+        } finally {
+            InstallGuard::releaseLock($installLock);
         }
     }
 }

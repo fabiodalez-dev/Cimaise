@@ -58,6 +58,7 @@ class AnalyticsController extends BaseController
      */
     public function index(Request $request, Response $response): Response
     {
+        $this->analytics->cleanupIfDue();
         $dashboardStats = $this->analytics->getDashboardStats();
 
         // Get and validate date range from query params
@@ -98,7 +99,7 @@ class AnalyticsController extends BaseController
     public function realtime(Request $request, Response $response): Response
     {
         return $this->twig->render($response, 'admin/analytics/realtime.twig', [
-            'analytics_enabled' => $this->analytics->isEnabled()
+            'analytics_enabled' => $this->analytics->isRealtimeEnabled()
         ]);
     }
 
@@ -111,25 +112,14 @@ class AnalyticsController extends BaseController
             return $this->saveSettings($request, $response);
         }
 
-        // Get current settings - handle case where analytics tables don't exist
-        $settings = [];
         try {
-            $stmt = $this->db->prepare('SELECT setting_key, setting_value, description FROM analytics_settings ORDER BY setting_key');
-            $stmt->execute();
-            $settings = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $this->db->query('SELECT 1 FROM analytics_settings LIMIT 1')->closeCursor();
         } catch (\PDOException) {
-            // Analytics tables don't exist - show message about running migration
-            if (session_status() === PHP_SESSION_NONE) {
-                session_start();
-            }
-            $_SESSION['flash'][] = [
-                'type' => 'warning',
-                'message' => 'Analytics tables not found. Please run: php bin/console db:migrate to set up analytics functionality.'
-            ];
+            $this->flash('warning', trans('admin.analytics.settings.tables_missing'));
         }
 
         return $this->twig->render($response, 'admin/analytics/settings.twig', [
-            'settings' => $settings
+            'settings' => $this->analytics->settingsMap()
         ]);
     }
 
@@ -138,70 +128,26 @@ class AnalyticsController extends BaseController
      */
     private function saveSettings(Request $request, Response $response): Response
     {
-        // CSRF validation
         if (!$this->validateCsrf($request)) {
-            if (session_status() === PHP_SESSION_NONE) {
-                session_start();
-            }
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Invalid CSRF token'];
+            $this->flash('danger', trans('admin.flash.csrf_invalid'));
             return $response->withHeader('Location', $this->redirect('/admin/analytics/settings'))->withStatus(302);
         }
 
-        $data = $request->getParsedBody();
-
-        // Define allowed settings
-        $allowedSettings = [
-            'analytics_enabled',
-            'ip_anonymization',
-            'data_retention_days',
-            'real_time_enabled',
-            'geolocation_enabled',
-            'bot_detection_enabled',
-            'session_timeout_minutes',
-            'export_enabled'
-        ];
-
-        // Define which settings are boolean checkboxes
-        $booleanSettings = ['analytics_enabled', 'ip_anonymization', 'real_time_enabled', 'geolocation_enabled', 'bot_detection_enabled', 'export_enabled'];
-
         try {
-            $this->db->beginTransaction();
-
-            foreach ($allowedSettings as $key) {
-                // Boolean checkbox settings: checked = present in POST, unchecked = absent
-                if (in_array($key, $booleanSettings)) {
-                    $value = isset($data[$key]) ? 'true' : 'false';
-                    $stmt = $this->db->prepare('
-                        UPDATE analytics_settings
-                        SET setting_value = ?, updated_at = CURRENT_TIMESTAMP
-                        WHERE setting_key = ?
-                    ');
-                    $stmt->execute([$value, $key]);
-                } elseif (isset($data[$key])) {
-                    // Non-boolean settings: only update if present in POST
-                    $stmt = $this->db->prepare('
-                        UPDATE analytics_settings
-                        SET setting_value = ?, updated_at = CURRENT_TIMESTAMP
-                        WHERE setting_key = ?
-                    ');
-                    $stmt->execute([$data[$key], $key]);
-                }
-            }
-
-            $this->db->commit();
-
-            // Add flash message
-            if (session_status() === PHP_SESSION_NONE) {
-                session_start();
-            }
-            $_SESSION['flash'][] = ['type' => 'success', 'message' => 'Analytics settings updated successfully'];
-
-        } catch (\Exception $e) {
-            $this->db->rollBack();
-            $_SESSION['flash'][] = ['type' => 'error', 'message' => 'Error updating settings: ' . $e->getMessage()];
+            $this->analytics->updateSettings((array) $request->getParsedBody());
+            $this->flash('success', trans('admin.flash.settings_saved'));
+        } catch (\Throwable $e) {
+            Logger::error('Analytics settings not saved', ['error' => $e->getMessage()], 'analytics');
+            $this->flash('danger', trans('admin.flash.error_saving'));
         }
 
         return $response->withHeader('Location', $this->redirect('/admin/analytics/settings'))->withStatus(302);
+    }
+
+    private function flash(string $type, string $message): void
+    {
+        $this->ensureSession();
+        $_SESSION['flash'][] = ['type' => $type, 'message' => $message];
     }
 
     /**
@@ -378,7 +324,7 @@ class AnalyticsController extends BaseController
      */
     public function apiRealtime(Request $request, Response $response): Response
     {
-        if (!$this->analytics->isEnabled()) {
+        if (!$this->analytics->isRealtimeEnabled()) {
             $response->getBody()->write(json_encode(['error' => 'Analytics disabled']));
             return $response->withStatus(503)->withHeader('Content-Type', 'application/json');
         }
@@ -446,6 +392,9 @@ class AnalyticsController extends BaseController
      */
     public function track(Request $request, Response $response): Response
     {
+        // The retention period also applies while tracking is switched off.
+        $this->analytics->cleanupIfDue();
+
         // Storage enabled: process payload and persist (returns 204 on success/fallback)
         if (!$this->analytics->isEnabled()) {
             return $response->withStatus(204); // No content
@@ -485,27 +434,22 @@ class AnalyticsController extends BaseController
                         (string)($data['page_url'] ?? $data['page_path'] ?? '/'),
                         $data
                     );
+                    if (($data['page_type'] ?? '') === 'album' && !empty($data['album_id'])) {
+                        \App\Support\Hooks::doAction('frontend_album_view', (int)$data['album_id'], ['title' => (string)($data['page_title'] ?? '')]);
+                    }
                     break;
 
                 case 'event':
                     $this->analytics->trackEvent($data);
+                    if (($data['event_type'] ?? '') === 'lightbox_open' && !empty($data['image_id'])) {
+                        \App\Support\Hooks::doAction('image_lightbox_open', (int)$data['image_id'], ['album_id' => $data['album_id'] ?? null]);
+                    }
                     break;
 
                 case 'heartbeat':
                 case 'page_end':
-                    // Update session duration and page time - with exception handling
-                    if (isset($data['session_id']) && isset($data['time_on_page'])) {
-                        try {
-                            $stmt = $this->db->prepare('
-                                UPDATE analytics_sessions 
-                                SET duration = ?, last_activity = CURRENT_TIMESTAMP 
-                                WHERE session_id = ?
-                            ');
-                            $stmt->execute([$data['time_on_page'], $data['session_id']]);
-                        } catch (\PDOException) {
-                            // Analytics tables don't exist - silently ignore
-                            // This allows the application to continue functioning
-                        }
+                    if (isset($data['session_id'], $data['time_on_page'])) {
+                        $this->analytics->recordActivity($data['session_id'], $data['time_on_page'], $data['page_url'] ?? null, $data['view_id'] ?? null);
                     }
                     break;
             }
@@ -556,13 +500,7 @@ class AnalyticsController extends BaseController
             $albumsData = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (\PDOException) {
             // Analytics tables don't exist - use empty array
-            if (session_status() === PHP_SESSION_NONE) {
-                session_start();
-            }
-            $_SESSION['flash'][] = [
-                'type' => 'warning',
-                'message' => 'Analytics tables not found. Please run: php bin/console db:migrate to set up analytics functionality.'
-            ];
+            $this->flash('warning', trans('admin.analytics.settings.tables_missing'));
         }
 
         return $this->twig->render($response, 'admin/analytics/albums.twig', [
@@ -578,30 +516,17 @@ class AnalyticsController extends BaseController
     public function cleanup(Request $request, Response $response): Response
     {
         if ($request->getMethod() === 'POST') {
-            // CSRF validation
             if (!$this->validateCsrf($request)) {
-                if (session_status() === PHP_SESSION_NONE) {
-                    session_start();
-                }
-                $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Invalid CSRF token'];
+                $this->flash('danger', trans('admin.flash.csrf_invalid'));
                 return $response->withHeader('Location', $this->redirect('/admin/analytics/settings'))->withStatus(302);
             }
 
-            try {
-                $deletedRecords = $this->analytics->cleanupOldData();
-
-                if (session_status() === PHP_SESSION_NONE) {
-                    session_start();
-                }
-                $_SESSION['flash'][] = [
-                    'type' => 'success',
-                    'message' => "Cleaned up {$deletedRecords} old analytics records"
-                ];
-            } catch (\Exception $e) {
-                $_SESSION['flash'][] = [
-                    'type' => 'error',
-                    'message' => 'Error during cleanup: ' . $e->getMessage()
-                ];
+            $complete = true;
+            $deleted = $this->analytics->cleanupOldData(complete: $complete);
+            if ($complete) {
+                $this->flash('success', trans('admin.analytics.settings.cleanup_done', ['count' => $deleted]));
+            } else {
+                $this->flash('warning', trans('admin.analytics.settings.cleanup_partial', ['count' => $deleted], 'The clean-up stopped before the end. Old visits deleted: {count}'));
             }
 
             return $response->withHeader('Location', $this->redirect('/admin/analytics/settings'))->withStatus(302);
@@ -663,7 +588,8 @@ class AnalyticsController extends BaseController
             'page_url' => 2048,      // Max URL length
             'page_title' => 200,     // Reasonable title length
             'page_type' => 50,
-            'session_id' => 128,     // Reasonable session ID length
+            'session_id' => 64,      // Width of the MySQL column
+            'view_id' => 64,
             'event_type' => 50,
             'event_category' => 100,
             'event_action' => 100,
@@ -681,9 +607,7 @@ class AnalyticsController extends BaseController
                     $value = ''; // Remove dangerous protocols
                 }
                 // Trim to max length
-                if (strlen($value) > $maxLen) {
-                    $value = substr($value, 0, $maxLen);
-                }
+                $value = mb_substr(mb_scrub($value, 'UTF-8'), 0, $maxLen, 'UTF-8');
                 if ($value !== '') {
                     $sanitized[$field] = $value;
                 }

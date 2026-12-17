@@ -41,11 +41,27 @@ class TwigGlobalsCache
     ): array {
         $cacheKey = self::CACHE_KEY_PREFIX . ($isAdminRoute ? 'admin' : 'frontend');
 
-        return QueryCache::getInstance()->remember(
-            $cacheKey,
-            fn () => self::buildGlobals($db, $basePath, $isAdminRoute),
-            self::TTL
-        );
+        $cache = QueryCache::getInstance();
+        $cached = $cache->get($cacheKey);
+        if (\is_array($cached)) {
+            return $cached;
+        }
+
+        try {
+            $globals = self::buildGlobals($db, $basePath, $isAdminRoute);
+            // Built on defaults after a failed read: good for this request only.
+            if (!SettingsService::usingDefaults()) {
+                $cache->set($cacheKey, $globals, self::TTL);
+            }
+            return $globals;
+        } catch (\Throwable $e) {
+            Logger::warning('TwigGlobalsCache: Failed to build globals', [
+                'error' => $e->getMessage(),
+                'isAdmin' => $isAdminRoute,
+            ], 'cache');
+
+            return self::getDefaults($basePath);
+        }
     }
 
     /**
@@ -68,116 +84,107 @@ class TwigGlobalsCache
         string $basePath,
         bool $isAdminRoute
     ): array {
-        try {
-            $settings = new SettingsService($db);
+        $settings = new SettingsService($db);
 
-            // Core globals (both admin and frontend)
-            $siteTitle = (string) ($settings->get('site.title', 'Cimaise') ?? 'Cimaise');
+        // Core globals (both admin and frontend)
+        $siteTitle = (string) ($settings->get('site.title', 'Cimaise') ?? 'Cimaise');
 
-            $globals = [
-                // URL slugs
-                'about_url' => $basePath . '/' . self::getSlug($settings, 'about.slug', 'about'),
-                'about_menu_label' => trim((string) ($settings->get('about.menu_label', '') ?? '')),
-                'galleries_url' => $basePath . '/' . self::getSlug($settings, 'galleries.slug', 'galleries'),
-                'license_url' => $basePath . '/' . self::getSlug($settings, 'license.slug', 'license'),
-                'privacy_url' => $basePath . '/' . self::getSlug($settings, 'privacy.slug', 'privacy-policy'),
-                'cookie_url' => $basePath . '/' . self::getSlug($settings, 'cookie.slug', 'cookie-policy'),
+        $slugs = \App\Support\PagePermalinks::all($settings);
+        $globals = [
+            // URL slugs
+            'about_url' => $basePath . '/' . $slugs['about'],
+            'about_menu_label' => trim((string) ($settings->get('about.menu_label', '') ?? '')),
+            'galleries_url' => $basePath . '/' . $slugs['galleries'],
+            'license_url' => $basePath . '/' . $slugs['license'],
+            'privacy_url' => $basePath . '/' . $slugs['privacy'],
+            'cookie_url' => $basePath . '/' . $slugs['cookie'],
 
-                // Site identity
-                'site_title' => $siteTitle,
-                'site_home_template' => (string) $settings->get('home.template', 'classic'),
-                'site_logo' => $settings->get('site.logo'),
-                'site_logo_dark' => $settings->get('site.logo_dark'),
-                'site_logo_variants' => $settings->get('site.logo_variants'),
-                'site_logo_dark_variants' => $settings->get('site.logo_dark_variants'),
-                'site_logo_max_width' => (int) $settings->get('site.logo_max_width', 0),
-                'logo_type' => (string) ($settings->get('site.logo_type', 'text') ?? 'text'),
-                'site_copyright' => (string) ($settings->get('site.copyright', '') ?? ''),
+            // Site identity
+            'site_title' => $siteTitle,
+            'site_home_template' => (string) $settings->get('home.template', 'classic'),
+            'site_logo' => $settings->get('site.logo'),
+            'site_logo_dark' => $settings->get('site.logo_dark'),
+            'site_logo_variants' => $settings->get('site.logo_variants'),
+            'site_logo_dark_variants' => $settings->get('site.logo_dark_variants'),
+            'site_logo_max_width' => (int) $settings->get('site.logo_max_width', 0),
+            'logo_type' => (string) ($settings->get('site.logo_type', 'text') ?? 'text'),
+            'site_copyright' => (string) ($settings->get('site.copyright', '') ?? ''),
 
-                // Footer link visibility
-                'license_show_in_footer' => (bool) $settings->get('license.show_in_footer', false),
-                'license_title_footer' => (string) ($settings->get('license.title', 'License') ?? 'License'),
-                'privacy_show_in_footer' => (bool) $settings->get('privacy.show_in_footer', false),
-                'privacy_title_footer' => (string) ($settings->get('privacy.title', 'Privacy Policy') ?? 'Privacy Policy'),
-                'cookie_show_in_footer' => (bool) $settings->get('cookie.show_in_footer', false),
-                'cookie_title_footer' => (string) ($settings->get('cookie.title', 'Cookie Policy') ?? 'Cookie Policy'),
+            // Footer link visibility
+            'license_show_in_footer' => (bool) $settings->get('license.show_in_footer', false),
+            'license_title_footer' => (string) ($settings->get('license.title', 'License') ?? 'License'),
+            'privacy_show_in_footer' => (bool) $settings->get('privacy.show_in_footer', false),
+            'privacy_title_footer' => (string) ($settings->get('privacy.title', 'Privacy Policy') ?? 'Privacy Policy'),
+            'cookie_show_in_footer' => (bool) $settings->get('cookie.show_in_footer', false),
+            'cookie_title_footer' => (string) ($settings->get('cookie.title', 'Cookie Policy') ?? 'Cookie Policy'),
 
-                // Language & date
-                'date_format' => $settings->get('date.format', 'Y-m-d'),
-                'site_language' => (string) ($settings->get('site.language', 'en') ?? 'en'),
-                'admin_language' => (string) ($settings->get('admin.language', 'en') ?? 'en'),
+            // Language & date
+            'date_format' => $settings->get('date.format', 'Y-m-d'),
+            'site_language' => (string) ($settings->get('site.language', 'en') ?? 'en'),
+            'admin_language' => (string) ($settings->get('admin.language', 'en') ?? 'en'),
 
-                // Debug flags
-                'admin_debug' => (bool) $settings->get('admin.debug_logs', false),
+            // Debug flags
+            'admin_debug' => (bool) $settings->get('admin.debug_logs', false),
 
-                // Frontend settings
-                'dark_mode' => (bool) $settings->get('frontend.dark_mode', false),
-                'allow_theme_toggle' => (bool) $settings->get('frontend.allow_theme_toggle', true),
-                'custom_css' => (string) $settings->get('frontend.custom_css', ''),
+            // Frontend settings
+            'dark_mode' => (bool) $settings->get('frontend.dark_mode', false),
+            'allow_theme_toggle' => (bool) $settings->get('frontend.allow_theme_toggle', true),
+            'custom_css' => (string) $settings->get('frontend.custom_css', ''),
 
-                // Cookie banner
-                'cookie_banner_enabled' => (bool) $settings->get('privacy.cookie_banner_enabled', true),
-                'custom_js_essential' => $settings->get('privacy.custom_js_essential', ''),
-                'custom_js_analytics' => $settings->get('privacy.custom_js_analytics', ''),
-                'custom_js_marketing' => $settings->get('privacy.custom_js_marketing', ''),
-                'show_analytics' => (bool) $settings->get('cookie_banner.show_analytics', false),
-                'show_marketing' => (bool) $settings->get('cookie_banner.show_marketing', false),
+            // Cookie banner
+            'cookie_banner_enabled' => (bool) $settings->get('privacy.cookie_banner_enabled', true),
+            'custom_js_essential' => $settings->get('privacy.custom_js_essential', ''),
+            'custom_js_analytics' => $settings->get('privacy.custom_js_analytics', ''),
+            'custom_js_marketing' => $settings->get('privacy.custom_js_marketing', ''),
+            'show_analytics' => (bool) $settings->get('cookie_banner.show_analytics', false),
+            'show_marketing' => (bool) $settings->get('cookie_banner.show_marketing', false),
 
-                // Lightbox & interaction
-                'lightbox_show_exif' => (bool) $settings->get('lightbox.show_exif', true),
-                'disable_right_click' => (bool) $settings->get('frontend.disable_right_click', true),
+            // Lightbox & interaction
+            'lightbox_show_exif' => (bool) $settings->get('lightbox.show_exif', true),
+            'disable_right_click' => (bool) $settings->get('frontend.disable_right_click', true),
 
-                // Navigation
-                'show_tags_in_header' => (bool) $settings->get('navigation.show_tags_in_header', false),
-            ];
+            // Navigation
+            'show_tags_in_header' => (bool) $settings->get('navigation.show_tags_in_header', false),
+        ];
 
-            // SEO globals (frontend only)
-            if (!$isAdminRoute) {
-                $globals['og_site_name'] = $settings->get('seo.og_site_name', $siteTitle);
-                $globals['og_type'] = $settings->get('seo.og_type', 'website');
-                $globals['og_locale'] = $settings->get('seo.og_locale', 'en_US');
-                $globals['twitter_card'] = $settings->get('seo.twitter_card', 'summary_large_image');
-                $globals['twitter_site'] = $settings->get('seo.twitter_site', '');
-                $globals['twitter_creator'] = $settings->get('seo.twitter_creator', '');
-                $globals['robots'] = $settings->get('seo.robots_default', 'index,follow');
+        // SEO globals (frontend only)
+        if (!$isAdminRoute) {
+            $globals['og_site_name'] = $settings->get('seo.og_site_name', $siteTitle);
+            $globals['og_type'] = $settings->get('seo.og_type', 'website');
+            $globals['og_locale'] = $settings->get('seo.og_locale', 'en_US');
+            $globals['twitter_card'] = $settings->get('seo.twitter_card', 'summary_large_image');
+            $globals['twitter_site'] = $settings->get('seo.twitter_site', '');
+            $globals['twitter_creator'] = $settings->get('seo.twitter_creator', '');
+            $globals['robots'] = $settings->get('seo.robots_default', 'index,follow');
 
-                // Schema/structured data settings — the COMPLETE shape every
-                // template reads (see buildSchemaArray). A per-page `schema` in a
-                // controller render context shadows this global; both must carry
-                // the same keys so JSON-LD never references undefined values.
-                $schema = self::buildSchemaArray($settings);
-                $canonicalBase = (string) ($settings->get('seo.canonical_base_url', '') ?? '');
-                $schema['canonical_base'] = rtrim($canonicalBase, '/');
-                $globals['schema'] = $schema;
+            // Schema/structured data settings — the COMPLETE shape every
+            // template reads (see buildSchemaArray). A per-page `schema` in a
+            // controller render context shadows this global; both must carry
+            // the same keys so JSON-LD never references undefined values.
+            $schema = self::buildSchemaArray($settings);
+            $canonicalBase = (string) ($settings->get('seo.canonical_base_url', '') ?? '');
+            $schema['canonical_base'] = rtrim($canonicalBase, '/');
+            $globals['schema'] = $schema;
 
-                $globals['analytics_gtag'] = $settings->get('seo.analytics_gtag', '');
-                $globals['analytics_gtm'] = $settings->get('seo.analytics_gtm', '');
+            $globals['analytics_gtag'] = $settings->get('seo.analytics_gtag', '');
+            $globals['analytics_gtm'] = $settings->get('seo.analytics_gtm', '');
 
-                // Search-engine ownership verification meta tags (rendered in
-                // _layout only when non-empty). Wiring the globals is what makes
-                // the <meta> tags real rather than always-empty dead markup.
-                $globals['google_verification'] = $settings->get('seo.google_verification', '');
-                $globals['bing_verification'] = $settings->get('seo.bing_verification', '');
+            // Search-engine ownership verification meta tags (rendered in
+            // _layout only when non-empty). Wiring the globals is what makes
+            // the <meta> tags real rather than always-empty dead markup.
+            $globals['google_verification'] = $settings->get('seo.google_verification', '');
+            $globals['bing_verification'] = $settings->get('seo.bing_verification', '');
 
-                // Image/crawling SEO toggles. These were saved by the SEO form but
-                // never read anywhere on the frontend (dead settings); templates
-                // now honour them via these globals.
-                $globals['site_keywords'] = (string) ($settings->get('seo.site_keywords', '') ?? '');
-                $globals['lazy_load_images'] = SettingsService::boolean($settings->get('seo.lazy_load_images', true), true);
-                $globals['preload_critical_images'] = SettingsService::boolean($settings->get('seo.preload_critical_images', true), true);
-                $globals['image_alt_auto'] = SettingsService::boolean($settings->get('seo.image_alt_auto', true), true);
-            }
-
-            return $globals;
-        } catch (\Throwable $e) {
-            Logger::warning('TwigGlobalsCache: Failed to build globals', [
-                'error' => $e->getMessage(),
-                'isAdmin' => $isAdminRoute,
-            ], 'cache');
-
-            // Return safe defaults on error
-            return self::getDefaults($basePath);
+            // Image/crawling SEO toggles. These were saved by the SEO form but
+            // never read anywhere on the frontend (dead settings); templates
+            // now honour them via these globals.
+            $globals['site_keywords'] = (string) ($settings->get('seo.site_keywords', '') ?? '');
+            $globals['lazy_load_images'] = SettingsService::boolean($settings->get('seo.lazy_load_images', true), true);
+            $globals['preload_critical_images'] = SettingsService::boolean($settings->get('seo.preload_critical_images', true), true);
+            $globals['image_alt_auto'] = SettingsService::boolean($settings->get('seo.image_alt_auto', true), true);
         }
+
+        return $globals;
     }
 
     /**
@@ -264,15 +271,6 @@ class TwigGlobalsCache
             'local_business_geo_lat' => (string) ($settings->get('seo.local_business_geo_lat', '') ?? ''),
             'local_business_geo_lng' => (string) ($settings->get('seo.local_business_geo_lng', '') ?? ''),
         ];
-    }
-
-    /**
-     * Get a slug setting with fallback.
-     */
-    private static function getSlug(SettingsService $settings, string $key, string $default): string
-    {
-        $slug = (string) ($settings->get($key, $default) ?? $default);
-        return $slug !== '' ? $slug : $default;
     }
 
     /**

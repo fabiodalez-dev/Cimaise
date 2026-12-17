@@ -652,6 +652,7 @@ CREATE TABLE IF NOT EXISTS analytics_pageviews (
   scroll_depth INTEGER DEFAULT 0,
   time_on_page INTEGER DEFAULT 0,
   viewed_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  view_id TEXT,
   FOREIGN KEY (session_id) REFERENCES analytics_sessions(session_id) ON DELETE CASCADE
 );
 
@@ -1101,6 +1102,7 @@ INSERT INTO analytics_settings (setting_key, setting_value, description) VALUES
 ('analytics_enabled', 'true', 'Enable/disable analytics tracking'),
 ('ip_anonymization', 'true', 'Anonymize IP addresses for privacy'),
 ('data_retention_days', '365', 'Number of days to keep detailed analytics data'),
+('retention_confirmed', 'true', 'Automatic deletion of old analytics data may run'),
 ('real_time_enabled', 'true', 'Enable real-time visitor tracking'),
 ('geolocation_enabled', 'true', 'Enable geographic data collection'),
 ('bot_detection_enabled', 'true', 'Filter out bot traffic'),

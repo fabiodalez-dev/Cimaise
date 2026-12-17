@@ -26,7 +26,7 @@ class UpdateController extends BaseController
     {
         // Admin-only access
         if (($_SESSION['admin_role'] ?? '') !== 'admin') {
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Access denied'];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.access_denied_admin_only')];
             return $response->withHeader('Location', $this->redirect('/admin'))->withStatus(302);
         }
 

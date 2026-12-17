@@ -87,7 +87,7 @@ class FilterSettingsController extends BaseController
     {
         // CSRF validation
         if (!$this->validateCsrf($request)) {
-            $_SESSION['flash'] = ['type' => 'error', 'message' => 'Invalid CSRF token'];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
             return $response->withHeader('Location', $this->redirect('/admin/filter-settings'))->withStatus(302);
         }
 
@@ -131,16 +131,19 @@ class FilterSettingsController extends BaseController
             $pdo->commit();
             $this->invalidateGalleryCaches();
 
-            $_SESSION['flash'] = [
+            $_SESSION['flash'][] = [
                 'type' => 'success',
-                'message' => 'Filter settings updated successfully!'
+                'message' => trans('admin.flash.settings_saved')
             ];
 
-        } catch (\Exception $e) {
-            $pdo->rollBack();
-            $_SESSION['flash'] = [
-                'type' => 'error',
-                'message' => 'Failed to update filter settings: ' . $e->getMessage()
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            \App\Support\Logger::error('Filter settings not saved', ['error' => $e->getMessage()], 'admin');
+            $_SESSION['flash'][] = [
+                'type' => 'danger',
+                'message' => trans('admin.flash.error_saving')
             ];
         }
 
@@ -182,7 +185,7 @@ class FilterSettingsController extends BaseController
     {
         // CSRF validation
         if (!$this->validateCsrf($request)) {
-            $_SESSION['flash'] = ['type' => 'error', 'message' => 'Invalid CSRF token'];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
             return $response->withHeader('Location', $this->redirect('/admin/filter-settings'))->withStatus(302);
         }
 
@@ -228,16 +231,19 @@ class FilterSettingsController extends BaseController
             $pdo->commit();
             $this->invalidateGalleryCaches();
 
-            $_SESSION['flash'] = [
+            $_SESSION['flash'][] = [
                 'type' => 'success',
-                'message' => 'Filter settings reset to defaults successfully!'
+                'message' => trans('admin.flash.filters_reset')
             ];
 
-        } catch (\Exception $e) {
-            $pdo->rollBack();
-            $_SESSION['flash'] = [
-                'type' => 'error',
-                'message' => 'Failed to reset filter settings: ' . $e->getMessage()
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            \App\Support\Logger::error('Filter settings not saved', ['error' => $e->getMessage()], 'admin');
+            $_SESSION['flash'][] = [
+                'type' => 'danger',
+                'message' => trans('admin.flash.error_saving')
             ];
         }
 

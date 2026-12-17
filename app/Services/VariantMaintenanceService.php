@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Support\Database;
+use App\Support\ImageProcessingLock;
 use App\Support\Logger;
 
 class VariantMaintenanceService
 {
     private const SETTINGS_KEY = 'maintenance.variants_daily_last_run';
     private const LOCK_FILE = '/storage/tmp/variants_daily.lock';
+    private const ATTACHED_REPAIR_KEY = 'repair.attached_variants';
     private const LAST_RUN_CACHE_FILE = '/storage/tmp/variants_daily_lastrun.txt';
 
     public function __construct(private readonly Database $db)
@@ -63,6 +65,8 @@ class VariantMaintenanceService
                 return;
             }
 
+            // First: until a copy owns its files, its album decides where the source's files live.
+            $this->repairAttachedVariants();
             $this->reconcileProtectedStorage();
             $stats = $this->generateMissingVariants($settings);
             $settings->set(self::SETTINGS_KEY, $today);
@@ -78,6 +82,131 @@ class VariantMaintenanceService
             Logger::warning('Variant maintenance failed', ['error' => $e->getMessage()], 'maintenance');
         } finally {
             $this->releaseLock($lockHandle);
+        }
+    }
+
+    /**
+     * Versions before 1.5.2 gave attached photos the variant files of their
+     * source, so access was decided by the source's album. Give every such row
+     * a file of its own. Safe to run again: repaired rows no longer match.
+     *
+     * @param int $timeBudget Seconds after which no further row starts (0: until done).
+     * @return array{repaired: int, queued: int, failed: int, remaining: int}
+     */
+    public function repairAttachedVariants(int $timeBudget = 0): array
+    {
+        $pdo = $this->db->pdo();
+        $prefix = $this->db->isSqlite() ? "'media/' || iv.image_id || '_'" : "CONCAT('media/', iv.image_id, '_')";
+        $stmt = $pdo->query(
+            "SELECT iv.id, iv.image_id, iv.variant, iv.format, iv.path
+             FROM image_variants iv
+             WHERE INSTR(iv.path, {$prefix}) = 0
+             ORDER BY iv.image_id, iv.id"
+        );
+        $rows = $stmt === false ? [] : $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $rows = array_values(array_filter($rows, static fn (array $row): bool => preg_match('/^\d+_/', basename((string) $row['path'])) === 1));
+
+        $stats = ['repaired' => 0, 'queued' => 0, 'failed' => 0, 'remaining' => 0];
+        if ($rows === []) {
+            return $stats;
+        }
+        $deadline = $timeBudget > 0 ? microtime(true) + $timeBudget : null;
+        $storage = new ProtectedMediaStorage($this->db);
+        $attachments = new ImageAttachmentService($this->db);
+        $queue = new ImageJobQueue($this->db);
+        $current = $pdo->prepare('SELECT path FROM image_variants WHERE id = ?');
+        $oldPaths = [];
+        $incomplete = [];
+
+        foreach ($rows as $index => $row) {
+            if ($deadline !== null && microtime(true) >= $deadline) {
+                $stats['remaining'] = count($rows) - $index;
+                break;
+            }
+            $imageId = (int) $row['image_id'];
+            try {
+                $path = ImageProcessingLock::run($imageId, function () use ($pdo, $current, $queue, $storage, $attachments, $row, $imageId): string|false|null {
+                    // Regenerated since the list was read: its new file must stay.
+                    $current->execute([$row['id']]);
+                    $currentPath = $current->fetchColumn();
+                    $current->closeCursor();
+                    if ($currentPath !== $row['path']) {
+                        return false;
+                    }
+                    $path = $attachments->copyVariant($row, $imageId, $storage->isImageProtected($imageId));
+                    if ($path === null) {
+                        // Queued first: without its row nothing would look for this image again.
+                        $queue->enqueue($imageId);
+                        $pdo->prepare('DELETE FROM image_variants WHERE id = ? AND path = ?')->execute([$row['id'], $row['path']]);
+                    } else {
+                        $pdo->prepare('UPDATE image_variants SET path = ? WHERE id = ? AND path = ?')->execute([$path, $row['id'], $row['path']]);
+                    }
+                    return $path;
+                });
+                $oldPaths[(string) $row['path']] = true;
+                if ($path === null) {
+                    $incomplete[$imageId] = true;
+                } elseif ($path !== false) {
+                    $stats['repaired']++;
+                }
+            } catch (\Throwable $e) {
+                $stats['failed']++;
+                Logger::warning('Attached photo variant not repaired', ['image_id' => $imageId, 'path' => $row['path'], 'error' => $e->getMessage()], 'maintenance');
+            }
+        }
+
+        $stats['queued'] = count($incomplete);
+        $this->releaseSourceFiles($storage, array_map(strval(...), array_keys($oldPaths)));
+        Logger::info('Attached photo variants repaired', $stats, 'maintenance');
+        return $stats;
+    }
+
+    /**
+     * Files no longer shared: remove those whose photo is gone, and take back
+     * out of public/ those of a protected album that a public copy kept there.
+     *
+     * @param string[] $paths
+     */
+    private function releaseSourceFiles(ProtectedMediaStorage $storage, array $paths): void
+    {
+        $albumOf = $this->db->pdo()->prepare('SELECT album_id FROM images WHERE id = ?');
+        $albums = [];
+        foreach ($paths as $path) {
+            $sourceId = (int) basename($path);
+            $albumOf->execute([$sourceId]);
+            $albumId = $albumOf->fetchColumn();
+            $albumOf->closeCursor();
+            if ($albumId === false) {
+                $storage->deleteVariantCopies($path);
+            } elseif ($storage->isImageProtected($sourceId)) {
+                $albums[(int) $albumId] = true;
+            }
+        }
+        foreach (array_keys($albums) as $albumId) {
+            $storage->relocateAlbumVariants($albumId, true);
+        }
+    }
+
+    /** One-time upgrade step for installs without cron, run from the admin. */
+    public function repairAttachedVariantsOnce(int $timeBudget = 3): void
+    {
+        $settings = new SettingsService($this->db);
+        if ($settings->get(self::ATTACHED_REPAIR_KEY) === 'done') {
+            return;
+        }
+        $lock = $this->acquireLock();
+        if ($lock === null) {
+            return;
+        }
+        try {
+            $stats = $this->repairAttachedVariants($timeBudget);
+            if ($stats['remaining'] === 0 && $stats['failed'] === 0) {
+                $settings->set(self::ATTACHED_REPAIR_KEY, 'done');
+            }
+        } catch (\Throwable $e) {
+            Logger::warning('Attached photo repair failed, will be retried', ['error' => $e->getMessage()], 'maintenance');
+        } finally {
+            $this->releaseLock($lock);
         }
     }
 
@@ -157,6 +286,7 @@ class VariantMaintenanceService
             ];
         }
 
+        // Inlined below: SQLite compares a count with a bound (text) value as always smaller.
         $expected = count($enabledFormats) * count($variants);
         $formatPlaceholders = implode(',', array_fill(0, count($enabledFormats), '?'));
         $variantPlaceholders = implode(',', array_fill(0, count($variants), '?'));
@@ -168,11 +298,11 @@ class VariantMaintenanceService
                 AND iv.variant IN ({$variantPlaceholders})
                 AND iv.format IN ({$formatPlaceholders})
             GROUP BY i.id
-            HAVING COUNT(iv.id) < ?
+            HAVING COUNT(iv.id) < {$expected}
         ";
 
         $stmt = $pdo->prepare($sql);
-        $stmt->execute(array_merge($variants, $enabledFormats, [$expected]));
+        $stmt->execute(array_merge($variants, $enabledFormats));
         $images = $stmt->fetchAll() ?: [];
 
         $stats = [
@@ -228,6 +358,7 @@ class VariantMaintenanceService
         }
 
         $pdo = $this->db->pdo();
+        // Inlined below: SQLite compares a count with a bound (text) value as always smaller.
         $expected = count($enabledFormats) * count($variants);
         $formatPlaceholders = implode(',', array_fill(0, count($enabledFormats), '?'));
         $variantPlaceholders = implode(',', array_fill(0, count($variants), '?'));
@@ -239,11 +370,11 @@ class VariantMaintenanceService
                 AND iv.variant IN ({$variantPlaceholders})
                 AND iv.format IN ({$formatPlaceholders})
             GROUP BY i.id
-            HAVING COUNT(iv.id) < ?
+            HAVING COUNT(iv.id) < {$expected}
             LIMIT 1
         ";
         $stmt = $pdo->prepare($sql);
-        $stmt->execute(array_merge($variants, $enabledFormats, [$expected]));
+        $stmt->execute(array_merge($variants, $enabledFormats));
         if ($stmt->fetchColumn() !== false) {
             return true;
         }

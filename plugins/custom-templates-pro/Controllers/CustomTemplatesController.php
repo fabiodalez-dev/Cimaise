@@ -6,6 +6,7 @@ namespace CustomTemplatesPro\Controllers;
 use App\Controllers\BaseController;
 use App\Support\Database;
 use App\Services\SettingsService;
+use CustomTemplatesPro\Services\TemplateAssetPublisher;
 use CustomTemplatesPro\Services\TemplateUploadService;
 use CustomTemplatesPro\Services\TemplateValidationService;
 use CustomTemplatesPro\Services\GuidesGeneratorService;
@@ -138,6 +139,8 @@ class CustomTemplatesController extends BaseController
      */
     public function uploadForm(Request $request, Response $response): Response
     {
+        (new TemplateAssetPublisher())->publishAdminAssets();
+
         // Get existing template counts per type
         $stats = $this->uploadService->getStats();
 

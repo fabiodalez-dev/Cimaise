@@ -11,11 +11,13 @@ class TemplateIntegrationService
     private const CUSTOM_ID_OFFSET = 1000;
     private string $pluginDir;
     private PDO $pdo;
+    private TemplateAssetPublisher $assets;
 
     public function __construct(Database|PDO $db)
     {
         $this->pluginDir = dirname(__DIR__);
         $this->pdo = $db instanceof Database ? $db->pdo() : $db;
+        $this->assets = new TemplateAssetPublisher($this->pluginDir);
     }
 
     /**
@@ -74,7 +76,10 @@ class TemplateIntegrationService
     }
 
     /**
-     * Ottiene template homepage custom
+     * Ottiene template homepage custom.
+     *
+     * template_file is the Twig file that renders the page, view_data what it
+     * needs on top of the standard homepage variables.
      */
     public function getHomepageTemplatesForCore(): array
     {
@@ -82,12 +87,23 @@ class TemplateIntegrationService
         $coreFormatted = [];
 
         foreach ($customTemplates as $template) {
+            $twig = $this->resolveTwigTemplatePath((string)$template['twig_path'], 'homepages');
+            if ($twig === null) {
+                continue;
+            }
+            $source = (string)file_get_contents($this->pluginDir . '/uploads/homepages/' . $twig);
             $coreFormatted[] = [
                 'value' => 'custom_' . $template['slug'],
                 'label' => $template['name'] . ' (Custom)',
                 'description' => $template['description'],
                 'custom_id' => $template['id'],
-                'twig_path' => $template['twig_path']
+                'twig_path' => $template['twig_path'],
+                'template_file' => '@custom-templates-pro/frontend/home.twig',
+                'view_data' => ['custom_home' => [
+                    'id' => self::CUSTOM_ID_OFFSET + (int)$template['id'],
+                    'twig' => $twig,
+                    'standalone' => preg_match('/\{%[-~]?\s*extends\b/', (string)preg_replace('/\{#.*?#\}/s', '', $source)) === 1,
+                ]],
             ];
         }
 
@@ -148,10 +164,16 @@ class TemplateIntegrationService
             : $templateId;
 
         $stmt = $this->pdo->prepare(
-            'SELECT css_paths FROM custom_templates WHERE id = :id AND is_active = 1'
+            'SELECT css_paths, twig_path FROM custom_templates WHERE id = :id AND is_active = 1'
         );
         $stmt->execute([':id' => $customId]);
-        $cssPaths = $stmt->fetchColumn();
+        $template = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$template) {
+            return '';
+        }
+        // Also without CSS and JS: the template may use images of its own.
+        $this->publishTemplate((string) $template['twig_path']);
+        $cssPaths = $template['css_paths'];
 
         if (!$cssPaths) {
             return '';
@@ -185,10 +207,16 @@ class TemplateIntegrationService
             : $templateId;
 
         $stmt = $this->pdo->prepare(
-            'SELECT js_paths FROM custom_templates WHERE id = :id AND is_active = 1'
+            'SELECT js_paths, twig_path FROM custom_templates WHERE id = :id AND is_active = 1'
         );
         $stmt->execute([':id' => $customId]);
-        $jsPaths = $stmt->fetchColumn();
+        $template = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$template) {
+            return '';
+        }
+        // Also without CSS and JS: the template may use images of its own.
+        $this->publishTemplate((string) $template['twig_path']);
+        $jsPaths = $template['js_paths'];
 
         if (!$jsPaths) {
             return '';
@@ -218,11 +246,12 @@ class TemplateIntegrationService
      */
     public function getTwigPaths(): array
     {
-        return [
+        // Twig refuses a path that does not exist.
+        return array_values(array_filter([
             $this->pluginDir . '/uploads/galleries',
             $this->pluginDir . '/uploads/albums',
             $this->pluginDir . '/uploads/homepages',
-        ];
+        ], is_dir(...)));
     }
 
     /**
@@ -247,6 +276,7 @@ class TemplateIntegrationService
         if (!$template) {
             return null;
         }
+        $this->publishTemplate((string) $template['twig_path']);
 
         $template['metadata'] = $this->decodeJson($template['metadata'] ?? null, []);
         $template['css_paths'] = $this->sanitizeAssetPaths($this->decodeJson($template['css_paths'] ?? '[]', []));
@@ -326,7 +356,13 @@ class TemplateIntegrationService
             return null;
         }
 
-        return $cleanPath;
+        // An incomplete copy would mix missing, old and new files.
+        return $this->assets->publish($cleanPath) ? $cleanPath : null;
+    }
+
+    private function publishTemplate(string $twigPath): void
+    {
+        $this->assets->publish((string) preg_replace('#^/?plugins/custom-templates-pro/#', '', $twigPath));
     }
 
     private function sanitizeAssetPaths(array $paths): array

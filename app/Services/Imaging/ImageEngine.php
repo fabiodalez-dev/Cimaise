@@ -131,12 +131,10 @@ final class ImageEngine
         }
 
         try {
-            // thumbnail() shrinks on load (decodes only what's needed) — the
-            // big memory/CPU win over decode-then-resize.
-            $img = \Jcupitt\Vips\Image::thumbnail($src, $targetW, [
-                'height' => 10_000_000, // unbounded → width drives the resize
-                'size'   => 'down',     // never upscale beyond the source
-            ]);
+            // Without Imagick (or for jxl) the callers have no other way to
+            // read HEIC or to write this format.
+            $onlyRoute = $format === 'jxl' || !class_exists(\Imagick::class) || self::imagickDisabled();
+            $img = self::vipsThumbnail($src, $targetW, $onlyRoute);
 
             if ($format === 'jpeg' && $img->hasAlpha()) {
                 $img = $img->flatten(['background' => [255, 255, 255]]);
@@ -171,6 +169,30 @@ final class ImageEngine
     }
 
     /**
+     * thumbnail() shrinks on load (decodes only what's needed) — the big
+     * memory/CPU win over decode-then-resize.
+     *
+     * @param bool $allowUnmanaged Accept an image without ICC conversion when
+     *                             this libvips cannot do it (built without lcms).
+     */
+    private static function vipsThumbnail(string $src, int $targetW, bool $allowUnmanaged): \Jcupitt\Vips\Image
+    {
+        $options = [
+            'height' => 10_000_000, // unbounded → width drives the resize
+            'size'   => 'down',     // never upscale beyond the source
+        ];
+        try {
+            // pixels must be sRGB before the profile is stripped
+            return \Jcupitt\Vips\Image::thumbnail($src, $targetW, $options + ['export_profile' => 'srgb']);
+        } catch (\Throwable $e) {
+            if (!$allowUnmanaged) {
+                throw $e;
+            }
+            return \Jcupitt\Vips\Image::thumbnail($src, $targetW, $options);
+        }
+    }
+
+    /**
      * Encode a resized JPEG-XL variant via the standalone cjxl (libjxl) CLI,
      * for hosts whose libvips lacks libjxl. Imagick produces the resized,
      * metadata-stripped PNG intermediate; cjxl transcodes it to .jxl. Returns
@@ -189,8 +211,12 @@ final class ImageEngine
             if ($im->getImageWidth() > $targetW) {
                 $im->thumbnailImage($targetW, 0);
             }
+            $profile = ColorProfile::convertToSrgb($im);
             if ($strip) {
                 $im->stripImage();
+            }
+            if ($profile !== null) {
+                $im->setImageProfile('icc', $profile);
             }
             $im->setImageFormat('png');
 

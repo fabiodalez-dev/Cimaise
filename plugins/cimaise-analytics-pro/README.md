@@ -336,9 +336,9 @@ Hooks::addAction('custom_event_name', function($param1, $param2) use ($analytics
 }, 10, 'cimaise-analytics-pro');
 ```
 
-## 🎨 Dashboard Widget
+## 🎨 Dashboard
 
-Il plugin aggiunge automaticamente un widget alla dashboard admin con statistiche real-time:
+La voce **Analytics Pro** nella barra laterale dell'admin apre la pagina `/admin/analytics-pro` con le statistiche real-time:
 - Utenti attivi (ultimi 5 minuti)
 - Eventi oggi
 - Pageviews oggi
@@ -363,40 +363,29 @@ Il plugin traccia:
 - ✅ Eventi anonimi
 - ✅ Sessioni
 - ✅ Device type e browser
-- ✅ IP address (può essere anonimizzato)
-- ✅ User agent
+- ✅ Hash dell'indirizzo IP, mai l'indirizzo
+- ✅ User agent e referrer completo, solo se l'anonimizzazione IP è spenta in Admin > Analytics; altrimenti browser, tipo di dispositivo e dominio di provenienza
+
+Con le statistiche disattivate in Admin > Analytics > Impostazioni non viene registrato alcun evento dei visitatori: pagine, album, lightbox, download, ricerche. Restano gli eventi di amministrazione (accessi, modifiche ai contenuti).
 
 **Note GDPR**:
 - Assicurati di avere il consenso degli utenti per il tracking
 - Implementa cookie banner se necessario
 - Offri opt-out per gli utenti
-- Anonimizza IP se richiesto dalla normativa
 
 ## 📊 Performance
 
 Il plugin è ottimizzato per alte performance:
 - **Indici database** su colonne critiche
 - **Query ottimizzate** con limit e filtri
-- **Cleanup automatico** (configurabile)
+- **Cleanup automatico** secondo la conservazione dei dati impostata
 - **Overhead minimo** (~1-2ms per evento)
 
 ### Cleanup Automatico
 
-Programma un cron job per cleanup periodico:
+I dati vecchi vengono eliminati da soli, una volta al giorno, dopo l'invio di una pagina: non serve un cron. La durata è quella impostata in **Admin > Analytics > Impostazioni** (conservazione dei dati): con `0` non viene eliminato nulla.
 
-```bash
-# Cleanup dati più vecchi di 90 giorni, ogni domenica alle 3:00
-0 3 * * 0 php /path/to/cleanup.php
-```
-
-```php
-// cleanup.php
-require_once 'vendor/autoload.php';
-$db = new Database(...);
-$analytics = new AnalyticsPro($db);
-$deleted = $analytics->cleanup(90);
-echo "Cleaned up {$deleted} records\n";
-```
+La disattivazione del plugin conserva i dati. La disinstallazione elimina le tabelle `analytics_pro_*`.
 
 ## 🤝 Integrations
 
