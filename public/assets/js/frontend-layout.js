@@ -204,12 +204,13 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     
     // A tap also fires mouseenter and focus before click, which open the menu:
-    // the click must act on the state the visitor saw when pressing.
+    // the click must act on the state the visitor saw when pressing. Keyboard clicks
+    // (detail 0) have no press, and a right click leaves one behind: ignore it.
     let openAtPress = null;
     toggle.addEventListener('pointerdown', () => { openAtPress = isOpen; });
     toggle.addEventListener('click', (e) => {
         e.preventDefault();
-        const wasOpen = openAtPress === null ? isOpen : openAtPress;
+        const wasOpen = e.detail === 0 || openAtPress === null ? isOpen : openAtPress;
         openAtPress = null;
         wasOpen ? closeMenu() : openMenu();
     });
@@ -288,12 +289,13 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // A tap also fires mouseenter and focus before click, which open the menu:
-    // the click must act on the state the visitor saw when pressing.
+    // the click must act on the state the visitor saw when pressing. Keyboard clicks
+    // (detail 0) have no press, and a right click leaves one behind: ignore it.
     let openAtPress = null;
     toggle.addEventListener('pointerdown', () => { openAtPress = isOpen; });
     toggle.addEventListener('click', (e) => {
         e.preventDefault();
-        const wasOpen = openAtPress === null ? isOpen : openAtPress;
+        const wasOpen = e.detail === 0 || openAtPress === null ? isOpen : openAtPress;
         openAtPress = null;
         wasOpen ? closeMenu() : openMenu();
     });
@@ -837,6 +839,12 @@ function loadPhotoSwipe() {
 
 // Global flag: animate gallery items once on scroll
 window.galleryAnimateOnScroll = true;
+
+// Tells the visitor statistics that a photo is really on screen
+function announceLightboxOpen(pswp){
+    const imageId = pswp?.currSlide?.data?.element?.dataset.imageId;
+    if (imageId) document.dispatchEvent(new CustomEvent('cimaise:lightbox-open', { detail: { imageId } }));
+}
 
 // Links shown by the standalone lightbox (no PhotoSwipeLightbox bound to the gallery)
 function standaloneLightboxAnchors(){
@@ -1710,6 +1718,7 @@ function initLightbox() {
                 });
             });
 
+            lb.on('afterInit', () => announceLightboxOpen(lb.pswp));
             lb.init();
             // Hide counter if disabled in template
             if (psCfg.counter === false) {
@@ -1893,6 +1902,7 @@ function openLightboxAt(index) {
               }
           });
 
+          lb.on('afterInit', () => announceLightboxOpen(lb.pswp));
           lb.init();
           // Manually open at index
           lb.loadAndOpen(startIndex);
@@ -1949,6 +1959,7 @@ function openLightboxAt(index) {
                   window.lenisInstance.start();
               }
           });
+          lightbox.on('afterInit', () => announceLightboxOpen(lightbox));
           lightbox.init();
           updatePsCaption();
           

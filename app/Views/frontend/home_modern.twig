@@ -606,6 +606,7 @@ document.addEventListener('DOMContentLoaded', function() {
   if (menuToggle && menu) {
     menuToggle.addEventListener('click', function() {
       const isOpening = menu.classList.contains('hidden');
+      menuToggle.setAttribute('aria-expanded', String(isOpening));
       if (isOpening) {
         closeSearchPanel();
         menu.classList.remove('hidden');
@@ -638,7 +639,9 @@ document.addEventListener('DOMContentLoaded', function() {
       const icon = button.querySelector('i');
 
       if (subcategories) {
-        if (subcategories.classList.contains('hidden')) {
+        const isOpening = subcategories.classList.contains('hidden');
+        button.setAttribute('aria-expanded', String(isOpening));
+        if (isOpening) {
           subcategories.classList.remove('hidden');
           requestAnimationFrame(() => {
             subcategories.style.maxHeight = subcategories.scrollHeight + 'px';

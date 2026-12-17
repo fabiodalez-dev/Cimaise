@@ -140,19 +140,26 @@ final class ParallelAttemptsTest extends TestCase
         file_put_contents($script, "<?php\nrequire " . var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true) . ";\n\$dir = __DIR__;\n"
             . "while (!is_file(\"\$dir/go\")) { usleep(2000); }\n" . $code);
         $processes = [];
-        for ($i = 0; $i < $count; $i++) {
-            // nosemgrep: php.lang.security.exec-use.exec-use -- fixed argv (no shell): the PHP binary running this test and a script this test wrote.
-            $process = proc_open([PHP_BINARY, $script], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
-            self::assertIsResource($process);
-            $processes[] = [$process, $pipes[1]];
-        }
-        usleep(300000);
-        touch($this->dir . '/go');
         $outputs = [];
-        foreach ($processes as [$process, $pipe]) {
-            $outputs[] = trim((string) stream_get_contents($pipe));
-            fclose($pipe);
-            proc_close($process);
+        try {
+            for ($i = 0; $i < $count; $i++) {
+                // nosemgrep: php.lang.security.exec-use.exec-use -- fixed argv (no shell): the PHP binary running this test and a script this test wrote.
+                $process = proc_open([PHP_BINARY, $script], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+                self::assertIsResource($process);
+                $processes[] = [$process, $pipes[1]];
+            }
+            usleep(300000);
+            touch($this->dir . '/go');
+            foreach ($processes as [, $pipe]) {
+                $outputs[] = trim((string) stream_get_contents($pipe));
+            }
+        } finally {
+            foreach ($processes as [$process, $pipe]) {
+                // Still waiting for "go" when a later start failed
+                proc_terminate($process);
+                fclose($pipe);
+                proc_close($process);
+            }
         }
 
         return $outputs;

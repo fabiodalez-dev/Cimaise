@@ -35,14 +35,15 @@ final class ColorProfileTest extends TestCase
         if (!class_exists(Imagick::class) || !is_file($p3)) {
             self::markTestSkipped('needs Imagick and a Display P3 profile');
         }
+        if (!str_contains(implode(' ', Imagick::getConfigureOptions('DELEGATES')), 'lcms')) {
+            self::markTestSkipped('Imagick without lcms');
+        }
         $image = new Imagick();
         $image->newImage(8, 8, new ImagickPixel('rgb(200,40,40)'));
         $image->setImageFormat('png');
         $image->profileImage('icc', (string) file_get_contents($p3));
 
-        if (ColorProfile::convertToSrgb($image) !== null) {
-            self::markTestSkipped('Imagick without lcms');
-        }
+        self::assertNull(ColorProfile::convertToSrgb($image));
         $pixel = $image->getImagePixelColor(2, 2)->getColor();
         self::assertEqualsWithDelta(218, $pixel['r'], 1);
         self::assertEqualsWithDelta(0, $pixel['g'], 1);

@@ -227,12 +227,6 @@ class CimaiseAnalytics {
                 label: target.getAttribute('alt') || target.textContent?.trim() || target.href
             };
 
-            const photo = target.closest('a.pswp-link[data-image-id]');
-            if (photo) {
-                eventData.type = 'lightbox_open';
-                eventData.image_id = photo.dataset.imageId;
-            }
-
             // Special handling for image downloads
             if (target.hasAttribute('download') || target.href?.includes('download')) {
                 eventData.type = 'download';
@@ -253,6 +247,11 @@ class CimaiseAnalytics {
 
         // Click tracking
         document.addEventListener('click', trackClicks, { passive: true });
+
+        // Sent by the lightbox once it is open, not by the click that asks for it
+        document.addEventListener('cimaise:lightbox-open', (e) => {
+            this.trackEvent({ type: 'lightbox_open', category: 'image', action: 'open', image_id: e.detail.imageId });
+        });
 
         // Track time on page
         this.timeOnPageInterval = setInterval(() => {

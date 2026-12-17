@@ -701,6 +701,9 @@ function initFilters() {
     
     // Clear filters button
     $('#clear-filters').click(clearAllFilters);
+
+    // The address may already carry filters
+    updateActiveFilters(currentFilters());
 }
 
 let activeFilterRequest = null;
@@ -716,9 +719,8 @@ function getSelectedCategoryNames() {
     return Array.from(chips).map(chip => chip.dataset.categoryName).filter(Boolean);
 }
 
-function applyFilters() {
-    // Collect filter values
-    const filters = {
+function currentFilters() {
+    return {
         category: getSelectedCategoryIds(),
         tags: $('#filter-tags').val() || [],
         cameras: $('#filter-cameras').val() || [],
@@ -729,6 +731,10 @@ function applyFilters() {
         search: $('#filter-search').val() || '',
         sort: $('#filter-sort').val() || 'published_desc'
     };
+}
+
+function applyFilters() {
+    const filters = currentFilters();
     
     // Make AJAX request
     if (activeFilterRequest && activeFilterRequest.readyState !== 4) {

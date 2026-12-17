@@ -69,10 +69,13 @@
       const pwaLog = pwaDebug ? console.log.bind(console) : function() {};
 
       window.addEventListener('load', function() {
-        const workerUrl = new URL('{{ base_path }}/sw.js?v={{ app_version|default('0')|e('url') }}', window.location.href).href;
-        navigator.serviceWorker.register(workerUrl)
+        navigator.serviceWorker.register('{{ base_path }}/sw.js?v={{ app_version|default('0')|e('url') }}')
           .then(function(registration) {
             pwaLog('[PWA] Service Worker registered:', registration.scope);
+
+            // Installed by the register() call above: this page already comes from that
+            // version. A later install can have the same URL and still be new content.
+            const ownWorker = registration.installing;
 
             // Check for updates periodically (less aggressive)
             const updateIntervalMs = 15 * 60 * 1000;
@@ -92,8 +95,7 @@
                 if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
                   // New content available, notify user
                   pwaLog('[PWA] New content available, please refresh.');
-                  // This page already comes from the new version: nothing to offer.
-                  if (newWorker.scriptURL === workerUrl) return;
+                  if (newWorker === ownWorker) return;
                   // The worker takes over and purges the old caches by itself; an
                   // open tab only reloads if the visitor asks for it.
                   window.cimaiseShowUpdate('{{ trans('updates.available', {}, 'New version available')|e('js') }}', function() {

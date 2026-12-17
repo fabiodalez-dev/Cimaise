@@ -8,7 +8,7 @@ async function go(page, path) {
     await page.evaluate((href) => {
         history.pushState(null, '', href);
         dispatchEvent(new PopStateEvent('popstate'));
-    }, path);
+    }, `${BASE}${path}`);
     await page.waitForFunction(() => !document.getElementById('loading-indicator').classList.contains('hidden')).catch(() => {});
     await page.waitForFunction(() => document.getElementById('loading-indicator').classList.contains('hidden')
         && document.getElementById('page-content').style.opacity === '1');
