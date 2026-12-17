@@ -203,6 +203,19 @@ final class InstallerGuardTest extends TestCase
             InstallGuard::releaseLock($lock);
             self::assertDirectoryDoesNotExist($root . '/database/.install.lock.d');
 
+            // The same when only one of the two can lock files, in either order.
+            foreach (['nolocks://', ''] as $first) {
+                $lock = InstallGuard::acquireLock($first . $root);
+                try {
+                    InstallGuard::acquireLock(($first === '' ? 'nolocks://' : '') . $root);
+                    self::fail('two installations at once');
+                } catch (RuntimeException $e) {
+                    self::assertStringContainsString('Another installation is running', $e->getMessage());
+                }
+                InstallGuard::releaseLock($lock);
+                self::assertDirectoryDoesNotExist($root . '/database/.install.lock.d');
+            }
+
             // The lock of the next installation is not ours to release.
             mkdir($root . '/database/.install.lock.d');
             InstallGuard::releaseLock($lock);
@@ -210,6 +223,21 @@ final class InstallerGuardTest extends TestCase
         } finally {
             stream_wrapper_unregister('nolocks');
         }
+    }
+
+    public function testAKilledInstallationDoesNotBlockTheNextOne(): void
+    {
+        if (!function_exists('posix_kill')) {
+            self::markTestSkipped('posix is needed to kill the process');
+        }
+        $root = $this->site->root;
+        $code = 'require ' . var_export(dirname(__DIR__, 2) . '/app/Installer/InstallGuard.php', true) . ';'
+            . 'App\\Installer\\InstallGuard::acquireLock(' . var_export($root, true) . '); posix_kill(getmypid(), 9);';
+        exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' 2>&1');
+        self::assertFileExists($root . '/database/.install.lock.d/locked');
+
+        InstallGuard::releaseLock(InstallGuard::acquireLock($root));
+        self::assertDirectoryDoesNotExist($root . '/database/.install.lock.d');
     }
 
     public function testAnEmptyDatabaseFileIsPutBackAfterAFailure(): void
