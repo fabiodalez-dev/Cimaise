@@ -374,6 +374,19 @@ verify_zip_package() {
         fi
     done
 
+    # public/plugins: static template files only, and they must be there
+    local plugin_code
+    plugin_code=$(find "${pkg}/public/plugins" -type f ! -name '*.css' ! -name '*.js' ! -name '*.jpg' ! -name '*.jpeg' ! -name '*.png' ! -name '*.svg' 2>/dev/null | head -5)
+    if [ -n "$plugin_code" ]; then
+        log_error "ZIP contains plugin code under the web root:"
+        echo "$plugin_code"
+        has_errors=true
+    fi
+    if [ ! -f "${pkg}/public/plugins/custom-templates-pro/uploads/galleries/mono-grid/styles.css" ]; then
+        log_error "ZIP is missing the public assets of the bundled templates"
+        has_errors=true
+    fi
+
     if [ -f "${pkg}/.env" ]; then
         log_error "ZIP contains .env (secrets!)"
         has_errors=true
@@ -538,6 +551,27 @@ build_frontend() {
     fi
 }
 
+# public/plugins/<slug> is a link to the plugin in the repository. zip would
+# follow it and put the plugin's PHP and Twig under the web root: ship only the
+# static files of the bundled templates there. Uploaded templates are published
+# the same way at runtime (TemplateAssetPublisher in custom-templates-pro).
+publish_plugin_assets() {
+    local package_dir=$1
+    local link slug
+
+    for link in "$package_dir"/public/plugins/*; do
+        [ -L "$link" ] || continue
+        slug=$(basename "$link")
+        rm "$link"
+        [ -d "$package_dir/plugins/$slug/uploads" ] || continue
+        mkdir -p "$link/uploads"
+        rsync -a --prune-empty-dirs --include='*/' \
+            --include='*.css' --include='*.js' --include='*.jpg' --include='*.jpeg' \
+            --include='*.png' --include='*.svg' --exclude='*' \
+            "$package_dir/plugins/$slug/uploads/" "$link/uploads/"
+    done
+}
+
 create_release_package() {
     local version=$1
     local temp_dir="build-tmp"
@@ -568,6 +602,8 @@ create_release_package() {
         rm -rf "$temp_dir"
         exit 1
     fi
+
+    publish_plugin_assets "$package_dir"
 
     # Verify package contents (no forbidden files, all required files present)
     if ! verify_package_contents "$package_dir"; then

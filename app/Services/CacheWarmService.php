@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Support\Database;
+use App\Support\HomeTemplates;
 use App\Support\Logger;
 
 /**
@@ -154,6 +155,11 @@ class CacheWarmService
 
         // Fetch home page settings
         $homeTemplate = (string) ($this->settings->get('home.template', 'classic') ?? 'classic');
+        $customHome = HomeTemplates::find($homeTemplate);
+        if ($customHome === null && !in_array($homeTemplate, HomeTemplates::BUILT_IN, true)) {
+            // Plugin template not available here (e.g. on the command line).
+            return false;
+        }
         $homeSettings = [
             'template' => $homeTemplate,
             'hero_enabled' => SettingsService::boolean($this->settings->get('home.hero_enabled', true), true),
@@ -312,10 +318,10 @@ class CacheWarmService
             'bento' => 'frontend/home_bento.twig',
             'filmstrip' => 'frontend/home_filmstrip.twig',
         ];
-        $templateFile = $templateMap[$homeTemplate] ?? 'frontend/home.twig';
+        $templateFile = $templateMap[$homeTemplate] ?? $customHome['template_file'] ?? 'frontend/home.twig';
 
         // Get galleries slug
-        $galleriesSlug = (string) ($this->settings->get('galleries.slug', 'galleries') ?? 'galleries');
+        $galleriesSlug = \App\Support\PagePermalinks::slug($this->settings, 'galleries');
 
         // Build cacheable data
         $cacheableData = [
@@ -332,7 +338,7 @@ class CacheWarmService
             'shown_album_ids' => $shownAlbumIds,
             'total_images' => $totalImagesCount,
             'has_more_images' => $hasMoreImages,
-        ];
+        ] + ($customHome['view_data'] ?? []);
 
         return $this->pageCacheService->setWithTags('home', [
             'template_file' => $templateFile,

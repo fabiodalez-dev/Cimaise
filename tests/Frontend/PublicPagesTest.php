@@ -1,0 +1,267 @@
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../Support/AppSandbox.php';
+
+/** The public site over HTTP: addresses, cache headers, odd parameters, lists. */
+final class PublicPagesTest extends TestCase
+{
+    private static ?AppSandbox $sandbox = null;
+
+    public static function setUpBeforeClass(): void
+    {
+        self::$sandbox = AppSandbox::create();
+        self::$sandbox->startServer();
+        self::$sandbox->installThroughWizard('admin@public.test', 'Public-Test-123!', 'Public Test Site');
+        $pdo = self::$sandbox->database();
+        $pdo->exec("INSERT INTO categories (id, name, slug) VALUES (50, 'Many', 'many'), (51, 'Api', 'apicat');
+            INSERT INTO tags (id, name, slug) VALUES (50, 'Busy', 'busy')");
+        $album = $pdo->prepare("INSERT INTO albums (id, title, slug, category_id, is_published, published_at, password_hash, is_nsfw) VALUES (?, ?, ?, ?, 1, '2026-01-01 00:00:00', ?, ?)");
+        $tag = $pdo->prepare('INSERT INTO album_tag (album_id, tag_id) VALUES (?, 50)');
+        for ($n = 1; $n <= 130; $n++) {
+            $album->execute([1000 + $n, "Many $n", "many-$n", 50, null, 0]);
+            $tag->execute([1000 + $n]);
+        }
+        for ($n = 1; $n <= 10; $n++) {
+            $album->execute([2000 + $n, "Api $n", "api-$n", 51, $n % 2 ? password_hash('open-' . $n, PASSWORD_BCRYPT, ['cost' => 4]) : null, 0]);
+        }
+        $album->execute([3000, 'Adults', 'adults', 1, null, 1]);
+        $pdo->exec("INSERT INTO settings (`key`, `value`, `type`) VALUES ('license.slug', '\"licenza\"', 'string')
+            ON CONFLICT(`key`) DO UPDATE SET `value` = excluded.`value`");
+        $pdo->exec("INSERT INTO settings (`key`, `value`, `type`) VALUES ('galleries.slug', '\"portfolio\"', 'string'), ('privacy.slug', '\"admin\"', 'string'),
+            ('about.slug', '\"chi-sono\"', 'string'), ('cookie.slug', '\"biscotti\"', 'string')
+            ON CONFLICT(`key`) DO UPDATE SET `value` = excluded.`value`");
+        self::clearCaches();
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        self::$sandbox?->destroy();
+        self::$sandbox = null;
+    }
+
+    protected function setUp(): void
+    {
+        self::$sandbox->forgetCookies();
+    }
+
+    private static function clearCaches(): void
+    {
+        foreach (['storage/tmp', 'storage/cache'] as $dir) {
+            $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(self::$sandbox->root . '/' . $dir, FilesystemIterator::SKIP_DOTS));
+            foreach ($files as $file) {
+                if ($file->isFile() && $file->getFilename() !== '.installed') {
+                    unlink($file->getPathname());
+                }
+            }
+        }
+    }
+
+    /** @return array{status: int, headers: array<string, string>, body: string} */
+    private static function get(string $path): array
+    {
+        return self::$sandbox->request($path);
+    }
+
+    /** @param array{headers: array<string, string>} $response */
+    private static function assertPrivate(array $response, string $what): void
+    {
+        self::assertStringContainsString('no-store', $response['headers']['cache-control'] ?? '', $what);
+        self::assertStringContainsString('private', $response['headers']['cache-control'] ?? '', $what);
+        self::assertSame('0', $response['headers']['expires'] ?? '', $what);
+    }
+
+    private static function canonical(string $html): string
+    {
+        return preg_match('/<link rel="canonical" href="([^"]+)"/', $html, $m) ? (string) parse_url(html_entity_decode($m[1]), PHP_URL_PATH) . (($q = parse_url(html_entity_decode($m[1]), PHP_URL_QUERY)) ? '?' . $q : '') : '';
+    }
+
+    public function testCustomAndDefaultPageAddresses(): void
+    {
+        foreach (['/chi-sono' => '/about', '/portfolio' => '/galleries', '/licenza' => '/license', '/biscotti' => '/cookie-policy'] as $custom => $default) {
+            foreach ([$custom, $default] as $path) {
+                $page = self::get($path);
+                self::assertSame(200, $page['status'], $path);
+                self::assertSame($custom, self::canonical($page['body']), $path);
+            }
+        }
+        // "admin" is not available: the default address stays the only one.
+        $privacy = self::get('/privacy-policy');
+        self::assertSame(200, $privacy['status']);
+        self::assertSame('/privacy-policy', self::canonical($privacy['body']));
+        self::assertSame(302, self::get('/admin')['status']);
+        // Served again with the route cache warm.
+        self::assertSame(200, self::get('/portfolio')['status']);
+        self::assertNotSame(404, self::$sandbox->request('/chi-sono/contact', ['name' => 'x'])['status']);
+    }
+
+    public function testGatePagesAreNeitherStoredNorIndexed(): void
+    {
+        foreach (['/gallery?album=api-1', '/gallery?album=adults', '/album/api-1', '/album/adults'] as $path) {
+            self::$sandbox->forgetCookies();
+            $page = self::get($path);
+            self::assertSame(200, $page['status'], $path);
+            self::assertPrivate($page, $path);
+            self::assertMatchesRegularExpression('/<meta name="robots" content="noindex/', $page['body'], $path);
+        }
+    }
+
+    public function testVisitorDependentAnswersAreNeverStored(): void
+    {
+        $filter = self::get('/galleries/filter?limit=1');
+        self::assertSame(200, $filter['status']);
+        self::assertPrivate($filter, 'filter');
+        $about = self::get('/about');
+        self::assertArrayHasKey('set-cookie', $about['headers']);
+        self::assertPrivate($about, 'page with a form and a new session');
+        // Same visitor, session cookie now present: ordinary pages carry no token.
+        $again = self::get('/category/many');
+        self::assertStringStartsWith('public', $again['headers']['cache-control']);
+        self::assertArrayNotHasKey('x-csrf-token', $again['headers']);
+        self::assertArrayNotHasKey('set-cookie', $again['headers']);
+    }
+
+    public function testRenderedHomeIsStillServedFromTheCacheToCookielessVisitors(): void
+    {
+        self::get('/');
+        self::get('/');
+        $hit = self::get('/');
+        self::assertSame('hit', $hit['headers']['x-cimaise-cache'] ?? '');
+        self::assertStringStartsWith('public', $hit['headers']['cache-control']);
+        self::assertArrayNotHasKey('set-cookie', $hit['headers']);
+    }
+
+    public function testFeedsAreCachedBriefly(): void
+    {
+        self::assertSame('public, max-age=900', self::get('/feed.xml')['headers']['cache-control']);
+        self::assertSame('public, max-age=900', self::get('/feed/atom')['headers']['cache-control']);
+    }
+
+    public function testMalformedParametersNeverBreakAPage(): void
+    {
+        $values = ['[]=x', '[a][b]=x', '=%FF', '=%C3%28', '=a%00b', '=99999999999999999999'];
+        $addresses = [
+            '/' => ['template'], '/api/home/gallery' => ['exclude', 'excludeAlbums', 'limit', 'mode'],
+            '/galleries' => ['search', 'sort', 'category', 'tags', 'year'],
+            '/galleries/filter' => ['search', 'sort', 'category', 'tags', 'year', 'limit'],
+            '/search' => ['q', 'search', 'page'], '/api/albums' => ['category', 'tag', 'sort', 'page', 'per_page'],
+            '/api/album/1001/images' => ['process', 'camera', 'page', 'per_page'],
+            '/gallery' => ['album', 'template', 'error'], '/api/gallery/template' => ['album', 'template'],
+            '/album/many-1' => ['template'], '/album/api-1' => ['error'], '/category/many' => ['page'], '/tag/busy' => ['page'],
+        ];
+        foreach ($addresses as $path => $names) {
+            foreach ($names as $name) {
+                foreach ($values as $value) {
+                    // The limits on these addresses are not what is tested here.
+                    array_map(unlink(...), glob(self::$sandbox->root . '/storage/rate_limits/*.json') ?: []);
+                    $response = self::get($path . '?' . $name . $value);
+                    self::assertContains($response['status'], [200, 400, 404], "$path?$name$value");
+                    self::assertDoesNotMatchRegularExpression('/(Warning|Deprecated|Fatal error)<\/b>/', $response['body'], "$path?$name$value");
+                }
+            }
+        }
+        foreach (['/category/%FF', '/tag/%FF', '/album/%FF', '/collection/%FF'] as $path) {
+            self::assertSame(404, self::get($path)['status'], $path);
+        }
+        $filter = json_decode(self::get('/galleries/filter?category[]=50&limit=2')['body'], true);
+        self::assertCount(2, $filter['albums'], 'real multi-choice arrays keep working');
+    }
+
+    public function testAlbumsApiPagesAreFullAndDoNotCountLockedAlbums(): void
+    {
+        $slugs = [];
+        foreach ([1, 2, 3] as $page) {
+            $data = json_decode(self::get("/api/albums?category=apicat&per_page=2&page=$page")['body'], true);
+            self::assertSame(5, $data['pagination']['total']);
+            self::assertSame(3, $data['pagination']['pages']);
+            self::assertSame($page < 3, $data['pagination']['has_next']);
+            preg_match_all('#/album/(api-\d+)"#', $data['itemsHtml'], $m);
+            $found = array_values(array_unique($m[1]));
+            self::assertCount($page < 3 ? 2 : 1, $found);
+            $slugs = [...$slugs, ...$found];
+        }
+        sort($slugs);
+        self::assertSame(['api-10', 'api-2', 'api-4', 'api-6', 'api-8'], $slugs);
+
+        // Unlocked by this visitor: now it counts.
+        preg_match('/name="csrf" value="([a-f0-9]{64})"/', self::get('/album/api-1')['body'], $token);
+        $unlock = self::$sandbox->request('/album/api-1/unlock', ['csrf' => $token[1] ?? '', 'password' => 'open-1']);
+        self::assertSame(302, $unlock['status']);
+        $api = self::get('/api/albums?category=apicat');
+        self::assertSame(6, json_decode($api['body'], true)['pagination']['total']);
+        self::assertPrivate($api, 'depends on the unlocked album');
+        self::assertPrivate(self::get('/album/api-1'), 'unlocked album page');
+    }
+
+    public function testCategoryAndTagListsArePagedWithoutLosingAlbums(): void
+    {
+        foreach (['/category/many', '/tag/busy'] as $path) {
+            $seen = [];
+            foreach ([1 => 60, 2 => 60, 3 => 10] as $page => $expected) {
+                foreach (['built', 'cached'] as $run) {
+                    $html = self::get($path . ($page > 1 ? "?page=$page" : ''));
+                    self::assertSame(200, $html['status'], "$path $page $run");
+                    preg_match_all('#/album/(many-\d+)"#', $html['body'], $m);
+                    self::assertCount($expected, array_unique($m[1]), "$path $page $run");
+                    self::assertSame($path . ($page > 1 ? "?page=$page" : ''), self::canonical($html['body']));
+                    self::assertSame($page > 1, str_contains($html['body'], 'rel="prev"'), "$path $page: previous link");
+                    self::assertSame($page < 3, str_contains($html['body'], "$path?page=" . ($page + 1) . '"'), "$path $page: next link");
+                }
+                $seen = [...$seen, ...array_unique($m[1])];
+            }
+            self::assertCount(130, array_unique($seen), $path);
+            self::assertSame(404, self::get("$path?page=4")['status']);
+        }
+    }
+
+    public function testMissingCategoryShowsTheNotFoundPage(): void
+    {
+        $missing = self::get('/category/nope');
+        self::assertSame(404, $missing['status']);
+        self::assertStringContainsString('</html>', $missing['body']);
+        self::assertSame(strlen($missing['body']) > 1000, strlen(self::get('/tag/nope')['body']) > 1000);
+    }
+
+    public function testHeroLayoutUsesTheChosenCover(): void
+    {
+        $pdo = self::$sandbox->database();
+        $pdo->exec("INSERT INTO albums (id, title, slug, category_id, is_published, album_page_template, cover_image_id) VALUES (4000, 'Hero', 'hero', 1, 1, 'hero', 4002);
+            INSERT INTO images (id, album_id, original_path, file_hash, width, height, mime, sort_order) VALUES
+                (4001, 4000, 'storage/originals/a.jpg', 'h4001', 900, 600, 'image/jpeg', 1), (4002, 4000, 'storage/originals/b.jpg', 'h4002', 900, 600, 'image/jpeg', 2);
+            INSERT INTO image_variants (image_id, variant, format, path, width, height, size_bytes) VALUES
+                (4001, 'lg', 'jpg', '/media/4001_lg.jpg', 900, 600, 1), (4002, 'lg', 'jpg', '/media/4002_lg.jpg', 900, 600, 1),
+                (4002, 'blur', 'jpg', '/media/4002_blur.jpg', 5000, 600, 1), (4002, 'lg', 'jxl', '/media/4002_lg.jxl', 900, 600, 1)");
+        foreach (['built', 'cached'] as $run) {
+            $html = self::get('/album/hero')['body'];
+            preg_match('#<img src="([^"]*)"[^>]*data-hero-image#', $html, $hero);
+            self::assertSame('/media/4002_lg.jpg', $hero[1] ?? '', $run);
+        }
+    }
+
+    public function testInlinePlaceholderIsReadFromThePublicFolder(): void
+    {
+        file_put_contents(self::$sandbox->root . '/public/media/77_lqip.jpg', 'tiny');
+        [$code, $out] = self::$sandbox->php(<<<'PHP'
+            $c = (new ReflectionClass(App\Controllers\Frontend\PageController::class))->newInstanceWithoutConstructor();
+            echo (new ReflectionMethod($c, 'generateLQIPDataUri'))->invoke($c, '/media/77_lqip.jpg');
+            PHP);
+        self::assertSame(0, $code, $out);
+        self::assertSame('data:image/jpeg;base64,' . base64_encode('tiny'), $out);
+    }
+
+    /** Real concurrency is covered by ParallelAttemptsTest; this is the wiring. */
+    public function testWrongPasswordsStopAtTheLimitAndASuccessForgivesThem(): void
+    {
+        array_map(unlink(...), glob(self::$sandbox->root . '/storage/rate_limits/*.json') ?: []);
+        $statuses = [];
+        foreach (['wrong', 'wrong', 'wrong', 'wrong', 'Public-Test-123!', 'wrong', 'wrong', 'wrong', 'wrong', 'wrong', 'Public-Test-123!'] as $password) {
+            self::$sandbox->forgetCookies();
+            preg_match('/name="csrf" value="([a-f0-9]{64})"/', self::get('/admin/login')['body'], $token);
+            $statuses[] = self::$sandbox->request('/admin/login', ['csrf' => $token[1] ?? '', 'email' => 'admin@public.test', 'password' => $password])['status'];
+        }
+        self::assertSame([200, 200, 200, 200, 302, 200, 200, 200, 200, 200, 429], $statuses);
+    }
+}

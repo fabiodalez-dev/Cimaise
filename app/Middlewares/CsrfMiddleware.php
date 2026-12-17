@@ -14,6 +14,20 @@ class CsrfMiddleware implements MiddlewareInterface
     /** @var array<string> */
     private array $validateMethods = ['POST','PUT','PATCH','DELETE'];
 
+    private readonly string $basePath;
+
+    /** @param string|null $basePath Install base path; detected like public/index.php does when null */
+    public function __construct(?string $basePath = null)
+    {
+        if ($basePath === null) {
+            $basePath = PHP_SAPI === 'cli-server' ? '' : str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '')));
+            if (str_ends_with($basePath, '/public')) {
+                $basePath = substr($basePath, 0, -7);
+            }
+        }
+        $this->basePath = rtrim($basePath, '/.');
+    }
+
     public function process(Request $request, Handler $handler): Response
     {
         if (!isset($_SESSION['csrf']) || !is_string($_SESSION['csrf'])) {
@@ -22,6 +36,11 @@ class CsrfMiddleware implements MiddlewareInterface
 
         $method = strtoupper($request->getMethod());
         $path = $request->getUri()->getPath();
+        // Only a whole leading segment is the base path (/foo is not /foobar),
+        // and what is left must match the exempt address exactly.
+        if ($this->basePath !== '' && str_starts_with($path, $this->basePath . '/')) {
+            $path = substr($path, strlen($this->basePath));
+        }
 
         // Skip CSRF validation for installer and public analytics tracking routes
         // Note: /admin/login now requires CSRF for security hardening

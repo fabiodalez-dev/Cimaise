@@ -8,6 +8,7 @@ use App\Controllers\BaseController;
 use App\Support\Database;
 use App\Support\Logger;
 use App\Support\PluginManager;
+use App\Support\PluginPackage;
 use App\Support\PluginSignature;
 use App\Support\ZipSafety;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -349,20 +350,43 @@ class PluginsController extends BaseController
 
         $targetDir = $this->pluginsDir . '/' . $slug;
 
-        // Check if plugin already exists
-        if (is_dir($targetDir)) {
+        if ($slug === '') {
             $this->cleanupTemp($tempDir);
-            $response->getBody()->write(json_encode(['success' => false, 'message' => trans('admin.flash.plugin_already_exists')]));
+            $response->getBody()->write(json_encode(['success' => false, 'message' => trans('admin.flash.plugin_invalid_json')]));
             return $response->withStatus(400);
         }
 
-        // Ensure plugins directory exists
-        if (!is_dir($this->pluginsDir)) {
-            mkdir($this->pluginsDir, 0755, true);
+        // Already on disk: a newer version replaces the files, data is kept.
+        // The package passed the same signature check as a first upload.
+        if (is_dir($targetDir)) {
+            $update = PluginManager::getInstance()->updatePlugin($slug, (string) $pluginDir, $this->pluginsDir);
+            $this->cleanupTemp($tempDir);
+            if (!$update['success']) {
+                $notNewer = ($update['reason'] ?? '') === 'not_newer';
+                $response->getBody()->write(json_encode([
+                    'success' => false,
+                    'message' => $notNewer
+                        ? trans('admin.flash.plugin_not_newer', ['version' => $update['from']])
+                        : trans('admin.flash.plugin_install_failed'),
+                ]));
+                return $response->withStatus($notNewer ? 400 : 500);
+            }
+            Logger::info('Plugin updated from an uploaded package', ['slug' => $slug, 'from' => $update['from'], 'to' => $update['to']], 'plugin');
+            $response->getBody()->write(json_encode([
+                'success' => true,
+                'message' => trans('admin.flash.plugin_updated', [
+                    'name' => htmlspecialchars((string) $pluginData['name'], ENT_QUOTES, 'UTF-8'),
+                    'version' => $update['to'],
+                ]),
+                'plugin' => ['slug' => $slug, 'name' => $pluginData['name'], 'version' => $update['to'], 'updated_from' => $update['from']],
+            ]));
+            return $response->withStatus(200);
         }
 
-        // Move plugin to plugins directory
-        if (!rename($pluginDir, $targetDir)) {
+        try {
+            PluginPackage::deploy((string) $pluginDir, $this->pluginsDir, $slug);
+        } catch (\Throwable $e) {
+            Logger::error('Plugin upload: files not installed', ['slug' => $slug, 'error' => $e->getMessage()], 'plugin');
             $this->cleanupTemp($tempDir);
             $response->getBody()->write(json_encode(['success' => false, 'message' => trans('admin.flash.plugin_install_failed')]));
             return $response->withStatus(500);

@@ -88,10 +88,10 @@ class CustomFieldValuesController extends BaseController
             if ($e->getCode() === '23000') {
                 $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.value_exists')];
             } else {
-                $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error: ' . $e->getMessage()];
+                $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
             }
         } catch (\Throwable $e) {
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error: ' . $e->getMessage()];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
         }
 
         return $response->withHeader('Location', $this->basePath . '/admin/custom-field-types/' . $typeId . '/values')->withStatus(302);
@@ -111,7 +111,7 @@ class CustomFieldValuesController extends BaseController
             $this->customFieldService->deleteFieldValue($id);
             $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.value_deleted')];
         } catch (\Throwable $e) {
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error: ' . $e->getMessage()];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
         }
 
         return $response->withHeader('Location', $this->basePath . '/admin/custom-field-types/' . $typeId . '/values')->withStatus(302);

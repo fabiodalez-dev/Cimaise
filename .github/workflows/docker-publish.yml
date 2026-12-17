@@ -42,6 +42,7 @@ jobs:
     outputs:
       tags: ${{ steps.cfg.outputs.tags }}
       dockerhub_enabled: ${{ steps.cfg.outputs.dockerhub_enabled }}
+      is_latest: ${{ steps.cfg.outputs.is_latest }}
     steps:
       - name: Compute configuration
         id: cfg
@@ -50,6 +51,7 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           INPUT_TAG: ${{ github.event.inputs.tag }}
           REF: ${{ github.ref }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
 
@@ -64,26 +66,37 @@ jobs:
           # Version: from the git tag (refs/tags/vX.Y.Z) or the manual input.
           case "$REF" in
             refs/tags/v*) VERSION="${REF#refs/tags/v}" ;;
-            *)            VERSION="${INPUT_TAG}" ;;
+            *)            VERSION="${INPUT_TAG#v}" ;;
           esac
 
+          # The aliases only move forward: a patch for an older line, or an old
+          # tag published again, must not take over `latest` or a newer `X.Y`.
+          # A failing lookup stops the job (set -e) rather than guessing.
           TAGS=""
+          IS_LATEST=false
           if [ -n "$VERSION" ]; then
             TAGS="$VERSION"
-            case "$VERSION" in
-              *-*) ;; # Test releases never replace stable aliases.
-              *)
-                MM="$(printf '%s' "$VERSION" | grep -oE '^[0-9]+\.[0-9]+' || true)"
-                [ -n "$MM" ] && TAGS="$TAGS $MM"
-                TAGS="$TAGS latest"
-                ;;
-            esac
+            if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              RELEASES="$(git ls-remote --tags --refs "$REPO_URL")"
+              STABLE="$(printf '%s\n' "$RELEASES" | sed -nE 's#^.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$#\1#p')"
+              if [ -z "$STABLE" ]; then
+                echo "::error::No release tags found, cannot tell which version is the newest."
+                exit 1
+              fi
+              MM="${VERSION%.*}"
+              NEWEST="$(printf '%s\n%s\n' "$STABLE" "$VERSION" | sort -V | tail -n 1)"
+              NEWEST_MM="$(printf '%s\n%s\n' "$STABLE" "$VERSION" | awk -F. -v mm="$MM" '$1"."$2 == mm' | sort -V | tail -n 1)"
+              if [ "$VERSION" = "$NEWEST_MM" ]; then TAGS="$TAGS $MM"; fi
+              if [ "$VERSION" = "$NEWEST" ]; then TAGS="$TAGS latest"; IS_LATEST=true; fi
+            fi # Anything else is a test release: it never moves a stable alias.
           else
             TAGS="latest"
+            IS_LATEST=true
           fi
 
           {
             echo "tags=$TAGS"
+            echo "is_latest=$IS_LATEST"
             echo "dockerhub_enabled=$DH_ENABLED"
           } >> "$GITHUB_OUTPUT"
           echo "tags=$TAGS | dockerhub=$DH_ENABLED"
@@ -243,11 +256,11 @@ jobs:
       # sync with the repo on every release. Needs the checkout because the
       # merge job otherwise runs without sources.
       - name: Checkout (for Docker Hub README)
-        if: needs.prepare.outputs.dockerhub_enabled == 'true'
+        if: needs.prepare.outputs.dockerhub_enabled == 'true' && needs.prepare.outputs.is_latest == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Sync Docker Hub repository description
-        if: needs.prepare.outputs.dockerhub_enabled == 'true'
+        if: needs.prepare.outputs.dockerhub_enabled == 'true' && needs.prepare.outputs.is_latest == 'true'
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}

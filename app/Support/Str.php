@@ -14,4 +14,19 @@ final class Str
         $value = preg_replace('~-+~', '-', $value) ?? $value; // collapse dashes
         return trim($value, '-');
     }
+
+    /**
+     * A slug that is never empty. Names without Latin letters or digits are
+     * transliterated where PHP can do it; otherwise the prefix and a short
+     * hash of the name are used.
+     */
+    public static function slugOr(string $value, string $prefix): string
+    {
+        $slug = self::slug($value);
+        if ($slug === '' && class_exists(\Transliterator::class)) {
+            $latin = \Transliterator::create('Any-Latin; Latin-ASCII')?->transliterate($value);
+            $slug = self::slug(is_string($latin) ? $latin : '');
+        }
+        return $slug !== '' ? $slug : $prefix . '-' . substr(md5($value), 0, 8);
+    }
 }

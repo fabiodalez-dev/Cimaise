@@ -27,12 +27,9 @@ return function (Database $db): array {
                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                    PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
 
-        // Default funnels (compatible with both SQLite and MySQL)
-        $insertSql = $db->isSqlite()
-            ? 'INSERT OR IGNORE INTO analytics_pro_funnels (name, description, steps, is_active) VALUES (?, ?, ?, 1)'
-            : 'INSERT IGNORE INTO analytics_pro_funnels (name, description, steps, is_active) VALUES (?, ?, ?, 1)';
-
-        $stmt = $db->pdo()->prepare($insertSql);
+        // The table has no unique key on the name: seed it only when empty.
+        $isEmpty = (int) $db->pdo()->query('SELECT COUNT(*) FROM analytics_pro_funnels')->fetchColumn() === 0;
+        $stmt = $db->pdo()->prepare('INSERT INTO analytics_pro_funnels (name, description, steps, is_active) VALUES (?, ?, ?, 1)');
 
         $defaultFunnels = [
             [
@@ -52,7 +49,7 @@ return function (Database $db): array {
             ]
         ];
 
-        foreach ($defaultFunnels as $funnel) {
+        foreach ($isEmpty ? $defaultFunnels : [] as $funnel) {
             $stmt->execute([$funnel['name'], $funnel['description'], $funnel['steps']]);
         }
 

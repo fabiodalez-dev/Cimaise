@@ -227,6 +227,12 @@ class CimaiseAnalytics {
                 label: target.getAttribute('alt') || target.textContent?.trim() || target.href
             };
 
+            const photo = target.closest('a.pswp-link[data-image-id]');
+            if (photo) {
+                eventData.type = 'lightbox_open';
+                eventData.image_id = photo.dataset.imageId;
+            }
+
             // Special handling for image downloads
             if (target.hasAttribute('download') || target.href?.includes('download')) {
                 eventData.type = 'download';

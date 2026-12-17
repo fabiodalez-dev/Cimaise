@@ -103,7 +103,7 @@ class SeoController extends BaseController
     {
         // CSRF validation
         if (!$this->validateCsrf($request)) {
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Invalid CSRF token'];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
             return $response->withHeader('Location', $this->redirect('/admin/seo'))->withStatus(302);
         }
 
@@ -182,11 +182,11 @@ class SeoController extends BaseController
             $svc->set('seo.lazy_load_images', isset($data['lazy_load_images']) ? 'true' : 'false');
             $svc->set('seo.structured_data_format', trim((string)($data['structured_data_format'] ?? 'json-ld')));
 
-            $_SESSION['flash'][] = ['type' => 'success', 'message' => 'SEO settings saved successfully'];
+            $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.settings_saved')];
 
         } catch (\Throwable $e) {
             Logger::error('SeoController::save error', ['error' => $e->getMessage()], 'admin');
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error saving SEO settings: ' . $e->getMessage()];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_saving') . ': ' . $e->getMessage()];
         }
 
         return $response->withHeader('Location', $this->redirect('/admin/seo'))->withStatus(302);
@@ -196,7 +196,7 @@ class SeoController extends BaseController
     {
         // CSRF validation
         if (!$this->validateCsrf($request)) {
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Invalid CSRF token'];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
             return $response->withHeader('Location', $this->redirect('/admin/seo'))->withStatus(302);
         }
 
@@ -221,7 +221,7 @@ class SeoController extends BaseController
 
         } catch (\Throwable $e) {
             Logger::error('SeoController::generateSitemap error', ['error' => $e->getMessage()], 'admin');
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => 'Error generating sitemap: ' . $e->getMessage()];
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
         }
 
         return $response->withHeader('Location', $this->redirect('/admin/seo'))->withStatus(302);

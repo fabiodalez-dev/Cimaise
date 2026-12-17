@@ -236,12 +236,23 @@ class TemplateValidationService
             $this->errors[] = 'metadata.json non è un JSON valido: ' . json_last_error_msg();
             return false;
         }
+        if (!is_array($metadata)) {
+            $this->errors[] = 'metadata.json deve contenere un oggetto';
+            return false;
+        }
 
         // Campi obbligatori
         $required = ['type', 'name', 'slug', 'version'];
         foreach ($required as $field) {
-            if (!isset($metadata[$field]) || empty($metadata[$field])) {
+            if (empty($metadata[$field]) || !is_string($metadata[$field])) {
                 $this->errors[] = "Campo obbligatorio mancante in metadata.json: {$field}";
+                return false;
+            }
+        }
+
+        foreach (['description', 'author'] as $field) {
+            if (isset($metadata[$field]) && !is_string($metadata[$field])) {
+                $this->errors[] = "Campo non valido in metadata.json: {$field}";
                 return false;
             }
         }
@@ -253,13 +264,13 @@ class TemplateValidationService
         }
 
         // Valida slug
-        if (!preg_match('/^[a-z0-9-]+$/', $metadata['slug'])) {
+        if (!preg_match('/^[a-z0-9-]+$/D', $metadata['slug'])) {
             $this->errors[] = 'Lo slug deve contenere solo lettere minuscole, numeri e trattini';
             return false;
         }
 
         // Valida versione
-        if (!preg_match('/^\d+\.\d+\.\d+$/', $metadata['version'])) {
+        if (!preg_match('/^\d+\.\d+\.\d+$/D', $metadata['version'])) {
             $this->errors[] = 'La versione deve essere in formato semver (es. 1.0.0)';
             return false;
         }

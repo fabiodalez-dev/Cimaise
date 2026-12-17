@@ -295,10 +295,12 @@ class TranslationService
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT * FROM frontend_texts
-             WHERE text_key LIKE :q OR text_value LIKE :q OR description LIKE :q
+             WHERE text_key LIKE :q1 OR text_value LIKE :q2 OR description LIKE :q3
              ORDER BY context, text_key'
         );
-        $stmt->execute([':q' => '%' . $query . '%']);
+        // One placeholder per use: native prepares reject a repeated name.
+        $like = '%' . $query . '%';
+        $stmt->execute([':q1' => $like, ':q2' => $like, ':q3' => $like]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 

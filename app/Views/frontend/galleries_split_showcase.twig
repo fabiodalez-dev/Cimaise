@@ -185,13 +185,12 @@
           {% set cover_url = raw_path ? ((raw_path starts with '/') ? base_path ~ raw_path : raw_path) : '' %}
           {% set album_year = album.shoot_date ? album.shoot_date|date('Y') : (album.published_at ? album.published_at|date('Y') : '') %}
           {% set veil = show_nsfw_overlay ? 'nsfw' : (is_locked ? 'lock' : '') %}
-          <article class="split-row group{{ loop.first ? ' is-active' : '' }}"
-                   role="link"
-                   tabindex="0"
+          <a class="split-row group{{ loop.first ? ' is-active' : '' }}"
                    {% if loop.first %}aria-current="true"{% endif %}
                    data-album-id="{{ album.id }}"
                    data-nsfw="{{ album.is_nsfw and not is_admin ? '1' : '0' }}"
                    data-password-protected="{{ album.is_password_protected ? '1' : '0' }}"
+                   href="{{ base_path }}/album/{{ album.slug }}"
                    data-album-url="{{ base_path }}/album/{{ album.slug }}"
                    data-action="open-album"
                    data-preview-src="{{ cover_url }}"
@@ -228,7 +227,7 @@
               {% if album.excerpt %}<p class="split-row-excerpt">{{ album.excerpt|e }}</p>{% endif %}
             </div>
             <span class="split-row-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span>
-          </article>
+          </a>
           {% endfor %}
 
           {% if albums|length == 0 %}
@@ -365,11 +364,11 @@
 
         var excerptHtml = album.excerpt ? '<p class="split-row-excerpt">' + esc(album.excerpt) + '</p>' : '';
 
-        return '<article class="split-row group" role="link" tabindex="0"' +
+        return '<a class="split-row group"' +
             ' data-album-id="' + esc(album.id) + '"' +
             ' data-nsfw="' + ((album.is_nsfw && !isAdmin) ? '1' : '0') + '"' +
             ' data-password-protected="' + (album.is_password_protected ? '1' : '0') + '"' +
-            ' data-album-url="' + esc(albumUrl) + '"' +
+            ' href="' + esc(albumUrl) + '" data-album-url="' + esc(albumUrl) + '"' +
             ' data-action="open-album"' +
             ' data-preview-src="' + esc(coverUrl) + '"' +
             ' data-preview-alt="' + esc(alt) + '"' +
@@ -383,7 +382,7 @@
             excerptHtml +
             '</div>' +
             '<span class="split-row-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span>' +
-            '</article>';
+            '</a>';
     };
 })();
 </script>

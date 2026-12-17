@@ -262,13 +262,21 @@ plugins/custom-templates-pro/
 Il plugin registra questi hook:
 
 - `cimaise_init`: Inizializzazione
-- `admin_sidebar_advanced`: Menu sidebar
-- `available_gallery_templates`: Templates galleria
-- `available_home_templates`: Templates homepage
+- `admin_sidebar_navigation`: Menu sidebar
+- `available_home_templates`: Templates homepage, selezionabili in Pagine > Home
 - `available_album_page_templates`: Templates album page
 - `twig_loader_paths`: Path Twig custom
-- `frontend_head`: Assets frontend
-- `gallery_template_path`: Risoluzione path template
+- `twig_environment`: Namespace e funzioni Twig del plugin
+
+I template galleria non passano da un hook: il core legge la tabella `custom_templates`.
+
+### Asset dei template
+
+CSS, JS e immagini di ogni template vengono copiati in `public/plugins/custom-templates-pro/uploads/`, perché il web server li possa servire quando la document root è `public/`. Twig, JSON e PHP non vengono mai copiati. La cartella `public/plugins/` deve essere scrivibile.
+
+### Disinstallazione
+
+La disinstallazione elimina i template caricati (file e righe nel database) e spegne quelli forniti con il plugin. La disattivazione non elimina nulla.
 
 ## 📝 Licenza
 

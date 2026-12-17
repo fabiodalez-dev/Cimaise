@@ -188,8 +188,9 @@ class MediaController extends BaseController
         $params = [];
         $conditions = [];
         if ($q !== '') {
-            $conditions[] = '(i.alt_text LIKE :q OR i.caption LIKE :q OR i.original_path LIKE :q)';
-            $params[':q'] = '%' . $q . '%';
+            // One placeholder per use: native MySQL prepares reject repeated names.
+            $conditions[] = '(i.alt_text LIKE :q1 OR i.caption LIKE :q2 OR i.original_path LIKE :q3)';
+            $params[':q1'] = $params[':q2'] = $params[':q3'] = '%' . $q . '%';
         }
         if ($albumFilter) { $conditions[] = 'i.album_id = :album'; $params[':album'] = $albumFilter; }
         if ($formatFilter) { $conditions[] = 'i.mime = :mime'; $params[':mime'] = $mimeFilters[$formatFilter]; }
@@ -316,6 +317,7 @@ class MediaController extends BaseController
                 \App\Services\UploadService::deleteOriginalIfUnreferenced($this->db, (string)$p);
             }
         }
+        \App\Support\Hooks::doAction('image_deleted', $id, ['filename' => basename((string)$row['original_path']), 'album_id' => $albumId]);
         $response->getBody()->write(json_encode(['ok' => true]));
         return $response->withHeader('Content-Type', 'application/json');
     }
@@ -375,16 +377,7 @@ class MediaController extends BaseController
 
         // Handle EXIF write to files if requested
         if (!empty($d['write_exif_to_file'])) {
-            $exifData = $this->buildExifDataArray($d);
-            $originalsDir = dirname(__DIR__, 3) . '/storage/originals';
-            $mediaDir = dirname(__DIR__, 3) . '/public/media';
-            $writeResult = $this->exifService->propagateExifToVariants($id, $exifData, $originalsDir, $mediaDir);
-
-            $response->getBody()->write(json_encode([
-                'ok' => true,
-                'exif_write' => $writeResult
-            ]));
-            return $response->withHeader('Content-Type', 'application/json');
+            return $this->exifSavedResponse($response, $this->writeExifToFiles($id, $this->buildExifDataArray($d)));
         }
 
         $response->getBody()->write(json_encode(['ok' => true]));
@@ -442,32 +435,15 @@ class MediaController extends BaseController
             return $this->jsonResponse($response, ['ok' => false, 'error' => 'Image not found'], 404);
         }
 
-        // Build EXIF fields array
-        $exifFields = [
-            'exif_make' => $d['exif_make'] ?? null,
-            'exif_model' => $d['exif_model'] ?? null,
-            'exif_lens_maker' => $d['exif_lens_maker'] ?? null,
-            'exif_lens_model' => $d['exif_lens_model'] ?? null,
-            'software' => $d['software'] ?? null,
-            'focal_length' => ($d['focal_length'] ?? '') !== '' ? (float)$d['focal_length'] : null,
-            'exposure_bias' => ($d['exposure_bias'] ?? '') !== '' ? (float)$d['exposure_bias'] : null,
-            'flash' => ($d['flash'] ?? '') !== '' ? (int)$d['flash'] : null,
-            'white_balance' => ($d['white_balance'] ?? '') !== '' ? (int)$d['white_balance'] : null,
-            'exposure_program' => ($d['exposure_program'] ?? '') !== '' ? (int)$d['exposure_program'] : null,
-            'metering_mode' => ($d['metering_mode'] ?? '') !== '' ? (int)$d['metering_mode'] : null,
-            'exposure_mode' => ($d['exposure_mode'] ?? '') !== '' ? (int)$d['exposure_mode'] : null,
-            'date_original' => $d['date_original'] ?? null,
-            'color_space' => ($d['color_space'] ?? '') !== '' ? (int)$d['color_space'] : null,
-            'contrast' => ($d['contrast'] ?? '') !== '' ? (int)$d['contrast'] : null,
-            'saturation' => ($d['saturation'] ?? '') !== '' ? (int)$d['saturation'] : null,
-            'sharpness' => ($d['sharpness'] ?? '') !== '' ? (int)$d['sharpness'] : null,
-            'scene_capture_type' => ($d['scene_capture_type'] ?? '') !== '' ? (int)$d['scene_capture_type'] : null,
-            'light_source' => ($d['light_source'] ?? '') !== '' ? (int)$d['light_source'] : null,
-            'gps_lat' => ($d['gps_lat'] ?? '') !== '' ? (float)$d['gps_lat'] : null,
-            'gps_lng' => ($d['gps_lng'] ?? '') !== '' ? (float)$d['gps_lng'] : null,
-            'artist' => $d['artist'] ?? null,
-            'copyright' => $d['copyright'] ?? null,
-        ];
+        $date = $d['date_original'] ?? null;
+        if ($date !== null && $date !== '' && ExifService::normalizeDate($date) === null) {
+            return $this->jsonResponse($response, ['ok' => false, 'error' => trans('admin.exif.date_invalid')], 422);
+        }
+
+        $exifFields = $this->buildExifDataArray($d);
+        if ($exifFields === []) {
+            return $this->exifSavedResponse($response, null);
+        }
 
         // Build SET clause
         $setParts = [];
@@ -481,54 +457,80 @@ class MediaController extends BaseController
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
 
+        $this->exifService->syncRawExif($id, $exifFields);
+
         // Invalidate page caches — EXIF metadata changed
         // ($albumId is guaranteed > 0 by the early return above.)
         $this->invalidateAlbumCaches($albumId);
 
-        // Handle EXIF write to files if requested
-        $writeResult = null;
-        if (!empty($d['write_exif_to_file'])) {
-            $originalsDir = dirname(__DIR__, 3) . '/storage/originals';
-            $mediaDir = dirname(__DIR__, 3) . '/public/media';
-            $writeResult = $this->exifService->propagateExifToVariants($id, $exifFields, $originalsDir, $mediaDir);
-        }
-
-        $response->getBody()->write(json_encode([
-            'ok' => true,
-            'exif_write' => $writeResult
-        ], JSON_UNESCAPED_UNICODE));
-        return $response->withHeader('Content-Type', 'application/json');
+        return $this->exifSavedResponse(
+            $response,
+            empty($d['write_exif_to_file']) ? null : $this->writeExifToFiles($id, $exifFields)
+        );
     }
 
     /**
-     * Build EXIF data array from form data.
+     * @param array<string, mixed> $exifFields
+     * @return array<string, mixed>
+     */
+    private function writeExifToFiles(int $id, array $exifFields): array
+    {
+        try {
+            // Protected albums keep their variants outside the web root.
+            $storage = new \App\Services\ProtectedMediaStorage($this->db);
+            $mediaDir = $storage->directoryForProtection($storage->isImageProtected($id));
+            return $this->exifService->propagateExifToVariants($id, $exifFields, dirname(__DIR__, 3) . '/storage/originals', $mediaDir);
+        } catch (\Throwable $e) {
+            \App\Support\Logger::error('EXIF write failed', ['image_id' => $id, 'error' => $e->getMessage()], 'admin');
+            return ['success' => false, 'updated' => [], 'skipped' => [], 'errors' => [trans('admin.flash.error_generic')]];
+        }
+    }
+
+    /**
+     * The database is saved at this point; a failed file write is reported as
+     * an error, or removed data (GPS) would be believed gone from the file.
+     *
+     * @param array<string, mixed>|null $write Result of the file write, null when not requested.
+     */
+    private function exifSavedResponse(Response $response, ?array $write): Response
+    {
+        $payload = ['ok' => true, 'exif_write' => $write];
+        if ($write !== null && (empty($write['success']) || !empty($write['errors']))) {
+            $payload = ['ok' => false, 'saved' => true, 'error' => trans('admin.exif.file_write_failed'), 'exif_write' => $write];
+        }
+        return $this->jsonResponse($response, $payload);
+    }
+
+    /**
+     * EXIF fields actually present in the request: an absent field is left
+     * alone, an empty one (null here) is cleared, also in the file.
+     *
+     * @param array<array-key, mixed> $d
+     * @return array<string, float|int|string|null>
      */
     private function buildExifDataArray(array $d): array
     {
-        return [
-            'exif_make' => $d['exif_make'] ?? null,
-            'exif_model' => $d['exif_model'] ?? null,
-            'exif_lens_maker' => $d['exif_lens_maker'] ?? null,
-            'exif_lens_model' => $d['exif_lens_model'] ?? null,
-            'software' => $d['software'] ?? null,
-            'focal_length' => ($d['focal_length'] ?? '') !== '' ? (float)$d['focal_length'] : null,
-            'exposure_bias' => ($d['exposure_bias'] ?? '') !== '' ? (float)$d['exposure_bias'] : null,
-            'flash' => ($d['flash'] ?? '') !== '' ? (int)$d['flash'] : null,
-            'white_balance' => ($d['white_balance'] ?? '') !== '' ? (int)$d['white_balance'] : null,
-            'exposure_program' => ($d['exposure_program'] ?? '') !== '' ? (int)$d['exposure_program'] : null,
-            'metering_mode' => ($d['metering_mode'] ?? '') !== '' ? (int)$d['metering_mode'] : null,
-            'exposure_mode' => ($d['exposure_mode'] ?? '') !== '' ? (int)$d['exposure_mode'] : null,
-            'date_original' => $d['date_original'] ?? null,
-            'color_space' => ($d['color_space'] ?? '') !== '' ? (int)$d['color_space'] : null,
-            'contrast' => ($d['contrast'] ?? '') !== '' ? (int)$d['contrast'] : null,
-            'saturation' => ($d['saturation'] ?? '') !== '' ? (int)$d['saturation'] : null,
-            'sharpness' => ($d['sharpness'] ?? '') !== '' ? (int)$d['sharpness'] : null,
-            'scene_capture_type' => ($d['scene_capture_type'] ?? '') !== '' ? (int)$d['scene_capture_type'] : null,
-            'light_source' => ($d['light_source'] ?? '') !== '' ? (int)$d['light_source'] : null,
-            'gps_lat' => ($d['gps_lat'] ?? '') !== '' ? (float)$d['gps_lat'] : null,
-            'gps_lng' => ($d['gps_lng'] ?? '') !== '' ? (float)$d['gps_lng'] : null,
-            'artist' => $d['artist'] ?? null,
-            'copyright' => $d['copyright'] ?? null,
+        $types = [
+            'exif_make' => 'string', 'exif_model' => 'string', 'exif_lens_maker' => 'string', 'exif_lens_model' => 'string',
+            'software' => 'string', 'focal_length' => 'float', 'exposure_bias' => 'float', 'flash' => 'int',
+            'white_balance' => 'int', 'exposure_program' => 'int', 'metering_mode' => 'int', 'exposure_mode' => 'int',
+            'date_original' => 'date', 'color_space' => 'int', 'contrast' => 'int', 'saturation' => 'int',
+            'sharpness' => 'int', 'scene_capture_type' => 'int', 'light_source' => 'int',
+            'gps_lat' => 'float', 'gps_lng' => 'float', 'artist' => 'string', 'copyright' => 'string',
         ];
+        $fields = [];
+        foreach ($types as $field => $type) {
+            if (!array_key_exists($field, $d)) {
+                continue;
+            }
+            $value = is_scalar($d[$field]) ? trim((string) $d[$field]) : '';
+            $fields[$field] = $value === '' ? null : match ($type) {
+                'int' => (int) $value,
+                'float' => (float) $value,
+                'date' => ExifService::normalizeDate($value),
+                default => $value,
+            };
+        }
+        return $fields;
     }
 }

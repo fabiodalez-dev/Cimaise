@@ -249,10 +249,14 @@ class TextsController extends BaseController
         }
 
         $defaults = TranslationService::getDefaults();
+        $siteTexts = $this->siteLanguageTexts();
         $added = 0;
 
         foreach ($defaults as $item) {
             [$key, $value, $context, $description] = $item;
+            // A stored text wins over the language files: adding the English
+            // default would switch the site back to English.
+            $value = $siteTexts[$key] ?? $value;
             $existing = $this->translations->findByKey($key);
             if (!$existing) {
                 $this->translations->create([
@@ -295,7 +299,7 @@ class TextsController extends BaseController
         }
 
         $langCode = trim((string)($data['language'] ?? ''));
-        $mode = (string)($data['mode'] ?? 'merge'); // merge or replace
+        $mode = (string)($data['mode'] ?? 'skip');
         $scope = trim((string)($data['scope'] ?? 'frontend'));
 
         // Validate scope
@@ -326,7 +330,7 @@ class TextsController extends BaseController
             return $response->withHeader('Location', $this->redirect('/admin/texts?scope=' . $scope))->withStatus(302);
         }
 
-        $result = $this->importFromJsonFile($filePath, $mode);
+        $result = $this->importFromJsonFile($filePath, $mode, $scope);
 
         $importMessage = str_replace(['{added}', '{updated}'], [(string)$result['added'], (string)$result['updated']], trans('admin.flash.translations_imported'));
         $_SESSION['flash'][] = ['type' => 'success', 'message' => $importMessage];
@@ -375,8 +379,9 @@ class TextsController extends BaseController
             return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
         }
 
-        $mode = (string)($data['mode'] ?? 'merge');
-        $result = $this->importFromJsonFile($tempPath, $mode);
+        $mode = (string)($data['mode'] ?? 'skip');
+        $scope = ($jsonData['_meta']['type'] ?? '') === 'admin' ? 'admin' : 'frontend';
+        $result = $this->importFromJsonFile($tempPath, $mode, $scope);
 
         // Optionally save to storage/translations
         $saveFile = !empty($data['save_file']);
@@ -432,7 +437,7 @@ class TextsController extends BaseController
     /**
      * Import translations from a JSON file path
      */
-    private function importFromJsonFile(string $filePath, string $mode = 'merge'): array
+    private function importFromJsonFile(string $filePath, string $mode = 'skip', string $scope = 'frontend'): array
     {
         $content = file_get_contents($filePath);
         $data = json_decode($content, true);
@@ -444,7 +449,7 @@ class TextsController extends BaseController
         // Normalize mode to valid values
         $validModes = ['merge', 'replace', 'skip'];
         if (!\in_array($mode, $validModes, true)) {
-            $mode = 'merge';
+            $mode = 'skip';
         }
 
         $added = 0;
@@ -455,9 +460,11 @@ class TextsController extends BaseController
         $pdo->beginTransaction();
 
         try {
-            // If mode is replace, delete all existing translations first
+            // Site and admin texts share this table: replacing one set must
+            // leave the customised texts of the other alone.
             if ($mode === 'replace') {
-                $pdo->exec('DELETE FROM frontend_texts');
+                $condition = $scope === 'admin' ? "text_key LIKE 'admin.%'" : "text_key NOT LIKE 'admin.%'";
+                $pdo->exec('DELETE FROM frontend_texts WHERE ' . $condition);
             }
 
             foreach ($data as $context => $translations) {
@@ -478,6 +485,10 @@ class TextsController extends BaseController
 
                 foreach ($translations as $key => $value) {
                     if (!\is_string($value)) {
+                        continue;
+                    }
+                    // Admin files repeat a few site texts (error pages).
+                    if ($scope === 'admin' && !str_starts_with((string)$key, 'admin.')) {
                         continue;
                     }
 
@@ -512,6 +523,25 @@ class TextsController extends BaseController
         }
 
         return ['added' => $added, 'updated' => $updated];
+    }
+
+    /**
+     * Frontend texts of the language the site is shown in.
+     *
+     * @return array<string, string>
+     */
+    private function siteLanguageTexts(): array
+    {
+        $language = self::sanitizeLanguageCode((string)(new \App\Services\SettingsService($this->db))->get('site.language', 'en'));
+        $content = $language === null ? false : @file_get_contents(dirname(__DIR__, 3) . '/storage/translations/' . $language . '.json');
+        $data = $content === false ? null : json_decode($content, true);
+        $texts = [];
+        foreach (\is_array($data) ? $data : [] as $context => $group) {
+            if ($context !== '_meta') {
+                $texts += array_filter(\is_array($group) ? $group : [$context => $group], \is_string(...));
+            }
+        }
+        return $texts;
     }
 
     /**

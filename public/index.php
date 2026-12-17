@@ -84,6 +84,7 @@ use App\Middlewares\FlashMiddleware;
 use App\Middlewares\SecurityHeadersMiddleware;
 use Slim\Exception\HttpNotFoundException;
 use Slim\Exception\HttpMethodNotAllowedException;
+use App\Installer\InstallGuard;
 use App\Support\Hooks;
 use App\Support\CookieHelper;
 use App\Support\PluginManager;
@@ -104,73 +105,35 @@ $isAdminRoute = \App\Support\RequestRoute::isAdmin($routePath);
 $requestPathOnly = (string)(parse_url((string) $requestUri, PHP_URL_PATH) ?: '/');
 $isMediaRequest = !$isAdminRoute && (bool)preg_match('#(^|/)media/#', $requestPathOnly);
 
-// Check if already installed (for all routes except installer itself)
-// PERFORMANCE: Use file-based marker first (fast), only fall back to full check if needed
-if (!$isInstallerRoute) {
-    $root = dirname(__DIR__);
-    $installedMarker = $root . '/storage/tmp/.installed';
-    $installed = false;
+// Installation state. This runs for every route, /install included, because
+// bootstrap would otherwise create an empty SQLite file in place of a lost one.
+// The .installed marker keeps it to one .env read and two stat() calls.
+$root = dirname(__DIR__);
+$installedMarker = $root . '/storage/tmp/.installed';
+$installState = InstallGuard::state($root);
 
-    // Fast path: check for installed marker file AND .env existence + validity
-    // Both must exist - if .env is removed or empty, marker is stale and should be cleared
-    $envFile = $root . '/.env';
-    $hasEnv = file_exists($envFile) && is_readable($envFile) && ($size = @filesize($envFile)) !== false && $size > 0;
-    $markerPresent = file_exists($installedMarker);
-
-    if ($markerPresent && $hasEnv) {
-        $envContent = @file_get_contents($envFile) ?: '';
-        $env = [];
-        foreach (explode("\n", $envContent) as $line) {
-            if (str_contains($line, '=') && !str_starts_with($line, '#')) {
-                [$key, $value] = explode('=', $line, 2);
-                $env[trim($key)] = trim($value, " \t\n\r\0\x0B\"'");
-            }
+if ($installState === InstallGuard::INSTALLED) {
+    if (!is_file($installedMarker)) {
+        // Create the marker for future fast checks
+        $markerDir = dirname($installedMarker);
+        if (!is_dir($markerDir)) {
+            @mkdir($markerDir, 0775, true);
         }
-
-        $connection = $env['DB_CONNECTION'] ?? 'sqlite';
-        if ($connection === 'sqlite') {
-            $dbPath = $env['DB_DATABASE'] ?? $root . '/database/database.sqlite';
-            if (!str_starts_with($dbPath, '/')) {
-                $dbPath = $root . '/' . $dbPath;
-            }
-            if (!file_exists($dbPath)) {
-                @unlink($installedMarker);
-                $markerPresent = false;
-            }
+        if (is_dir($markerDir)) {
+            @file_put_contents($installedMarker, date('Y-m-d H:i:s'), LOCK_EX);
         }
-    } elseif ($markerPresent && !$hasEnv) {
-        // Stale marker: .env was removed or corrupted after installation (e.g., reset)
+    }
+} elseif ($installState === InstallGuard::DATABASE_MISSING || $installState === InstallGuard::UNVERIFIED) {
+    // Configured, but the database is gone or cannot be verified. Never treat
+    // this as a fresh system: the marker stays and the installer stays shut.
+    InstallGuard::deny($installState);
+} else {
+    if (is_file($installedMarker) && !InstallGuard::hasEnv($root)) {
+        // Stale marker: .env was removed or emptied after installation (e.g., reset)
         @unlink($installedMarker);
-        $markerPresent = false;
     }
 
-    if ($markerPresent && $hasEnv) {
-        $installed = true;
-    }
-
-    if (!$installed && $hasEnv) {
-        // Slow path: .env exists but no marker - verify installation properly
-        try {
-            $installer = new \App\Installer\Installer($root);
-            $installed = $installer->isInstalled();
-            // Create marker file for future fast checks
-            if ($installed) {
-                // Ensure storage/tmp directory exists before writing marker
-                $markerDir = dirname($installedMarker);
-                if (!is_dir($markerDir)) {
-                    @mkdir($markerDir, 0775, true);
-                }
-                if (is_dir($markerDir)) {
-                    @file_put_contents($installedMarker, date('Y-m-d H:i:s'), LOCK_EX);
-                }
-            }
-        } catch (\Throwable) {
-            $installed = false;
-        }
-    }
-
-    // If not installed, redirect to installer
-    if (!$installed) {
+    if (!$isInstallerRoute) {
         // Avoid redirect loop - check if we're already on install page or accessing media/assets
         $uri = $_SERVER['REQUEST_URI'] ?? '';
         $isInstallerPath = str_contains((string) $uri, '/install');
@@ -194,6 +157,17 @@ try {
 } catch (\Throwable $e) {
     // If bootstrap fails (e.g., no database), create minimal container
     $container = ['db' => null];
+}
+
+// Migrations an interrupted update may have skipped. One check per installed
+// version; afterwards this costs two small reads.
+if ($container['db'] !== null) {
+    $migrationMarker = $root . '/storage/tmp/.migrations-checked';
+    $versionFingerprint = md5((string) @file_get_contents($root . '/version.json'));
+    if (@file_get_contents($migrationMarker) !== $versionFingerprint) {
+        \App\Support\Updater::repairMissedMigrations($container['db'], $root, $migrationMarker, $versionFingerprint);
+    }
+    unset($migrationMarker, $versionFingerprint);
 }
 
 // One-time upgrade hardening: move sharp variants belonging exclusively to

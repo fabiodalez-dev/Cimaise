@@ -34,54 +34,37 @@ return function (Database $db): array {
         }
     }
 
+    $remove = static function (string $path) use (&$remove): void {
+        if (is_dir($path) && !is_link($path)) {
+            foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $entry) {
+                $remove($path . '/' . $entry);
+            }
+            rmdir($path);
+        } elseif (is_file($path) || is_link($path)) {
+            unlink($path);
+        }
+    };
+
     try {
-        // 1. Elimina tabella custom_templates
-        $db->pdo()->exec('DROP TABLE IF EXISTS custom_templates');
+        require_once __DIR__ . '/Services/TemplateAssetPublisher.php';
+        $assets = new \CustomTemplatesPro\Services\TemplateAssetPublisher(__DIR__);
+        $delete = $db->pdo()->prepare('DELETE FROM custom_templates WHERE id = ?');
 
-        // 2. Elimina directory uploads (con tutti i file)
-        $pluginDir = __DIR__;
-        $uploadDirs = [
-            $pluginDir . '/uploads/galleries',
-            $pluginDir . '/uploads/albums',
-            $pluginDir . '/uploads/homepages',
-        ];
-
-        $cleanup = function ($dir) use (&$cleanup) {
-            if (!is_dir($dir)) {
-                return;
+        // custom_templates is a table of the core schema: albums refer to it
+        // and the admin reads it, so only its content goes. The templates
+        // shipped with the plugin are switched off and kept for a reinstall.
+        foreach ($db->query('SELECT * FROM custom_templates')->fetchAll(\PDO::FETCH_ASSOC) as $template) {
+            if (($template['plugin_slug'] ?? null) === 'custom-templates-pro') {
+                continue;
             }
-
-            $files = array_diff(scandir($dir), ['.', '..']);
-            foreach ($files as $file) {
-                $path = $dir . '/' . $file;
-                is_dir($path) ? $cleanup($path) : unlink($path);
+            $path = dirname((string) $template['twig_path']);
+            if (preg_match('#^uploads/(galleries|albums|homepages)/[a-z0-9-]+$#D', $path) === 1) {
+                $assets->unpublish($path);
+                $remove(__DIR__ . '/' . $path);
             }
-            rmdir($dir);
-        };
-
-        foreach ($uploadDirs as $dir) {
-            $cleanup($dir);
+            $delete->execute([$template['id']]);
         }
-
-        // Elimina la directory uploads principale se vuota
-        $uploadsDir = $pluginDir . '/uploads';
-        if (is_dir($uploadsDir) && count(scandir($uploadsDir)) === 2) { // Solo . e ..
-            rmdir($uploadsDir);
-        }
-
-        // 3. Elimina guide generate
-        $guidesDir = $pluginDir . '/guides';
-        $guideFiles = [
-            $guidesDir . '/gallery-template-guide.txt',
-            $guidesDir . '/album-page-guide.txt',
-            $guidesDir . '/homepage-guide.txt',
-        ];
-
-        foreach ($guideFiles as $file) {
-            if (file_exists($file)) {
-                unlink($file);
-            }
-        }
+        $db->execute("UPDATE custom_templates SET is_active = 0 WHERE plugin_slug = 'custom-templates-pro'");
 
         error_log('Custom Templates Pro: Plugin uninstalled successfully');
 

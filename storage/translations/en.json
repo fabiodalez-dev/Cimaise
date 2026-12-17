@@ -10,6 +10,7 @@
     "version": "1.0.0"
   },
   "_seeds": {
+    "home.photo_gallery": "Photo gallery",
     "home.hero_title": "Portfolio",
     "home.hero_subtitle": "A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.",
     "home.albums_title": "Latest Albums",
@@ -344,6 +345,9 @@
     "installer.step_welcome": "Welcome"
   },
   "lightbox": {
+    "lightbox.counter_of": "of",
+    "lightbox.image_error": "The image could not be loaded",
+    "lightbox.zoom": "Zoom",
     "lightbox.close": "Close",
     "lightbox.download": "Download",
     "lightbox.exif_error": "Failed to load EXIF data",
@@ -381,6 +385,7 @@
     "nav.privacy": "Privacy Policy",
     "nav.cookie": "Cookie Policy",
     "nav.menu": "Menu",
+    "nav.subcategories_of": "Subcategories of {name}",
     "nav.tags": "Tags"
   },
   "pagination": {

@@ -45,7 +45,8 @@ class UserCreateCommand extends Command
                 $output->writeln('<comment>User already exists:</comment> ' . $email . ' (use --reset to update password)');
                 return Command::SUCCESS;
             }
-            $upd = $pdo->prepare('UPDATE users SET password_hash=:h WHERE id=:id');
+            // A reset also revokes "remember me", like UserUpdateCommand does.
+            $upd = $pdo->prepare('UPDATE users SET password_hash=:h, remember_token=NULL, remember_token_expires_at=NULL WHERE id=:id');
             $upd->execute([':h' => $hash, ':id' => (int)$row['id']]);
             $output->writeln('<info>Password updated for:</info> ' . $email);
             $output->writeln('<comment>New Password:</comment> ' . $password);

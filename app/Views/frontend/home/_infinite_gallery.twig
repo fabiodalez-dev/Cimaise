@@ -93,7 +93,7 @@
     {% set seed_count = 3 %}
     {% if scroll_direction == 'horizontal' %}
     {# Horizontal layout: 3 rows - all scroll right to prevent white space on load #}
-    <div class="home-desktop-wrap home-desktop-horizontal gap-6 h-full" role="region" aria-label="Galleria foto">
+    <div class="home-desktop-wrap home-desktop-horizontal gap-6 h-full" role="region" aria-label="{{ trans('home.photo_gallery', {}, 'Photo gallery') }}">
       {% set rows = [col1, col2, col3] %}
       {% for row in rows %}
         {% set idx = loop.index0 %}
@@ -112,7 +112,7 @@
     </div>
     {% else %}
     {# Vertical layout: 3 columns - all scroll down to prevent white space on load #}
-    <div class="home-desktop-wrap home-desktop-vertical gap-6 perspective h-full" role="region" aria-label="Galleria foto">
+    <div class="home-desktop-wrap home-desktop-vertical gap-6 perspective h-full" role="region" aria-label="{{ trans('home.photo_gallery', {}, 'Photo gallery') }}">
       {% set cols = [col1, col2, col3] %}
       {% for col in cols %}
         {% set idx = loop.index0 %}

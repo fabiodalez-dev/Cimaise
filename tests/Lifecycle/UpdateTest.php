@@ -176,7 +176,8 @@ PHP);
 
     public function testUpdaterBringsAnOlderSiteToTheCurrentRelease(): void
     {
-        $this->site->startServer();
+        // Nothing answers on port 1: the updates page must open without GitHub.
+        $this->site->startServer(['UPDATER_API_BASE' => 'http://127.0.0.1:1']);
         $this->site->installThroughWizard(self::ADMIN_EMAIL, self::ADMIN_PASSWORD, 'Update Test Site');
         $this->ageSite();
         $envBefore = (string) file_get_contents($this->site->root . '/.env');

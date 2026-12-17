@@ -170,6 +170,7 @@ class PluginManager
             'priority' => $priority,
             'plugin' => $plugin
         ];
+        $this->filterCache = [];
 
         // Ordina per priorità
         usort($this->hooks[$hookName], fn ($a, $b) => $a['priority'] <=> $b['priority']);
@@ -226,9 +227,14 @@ class PluginManager
             return $value;
         }
 
-        // Check cache
-        $cacheKey = $filterName . '_' . serialize([$value, ...$args]);
-        if (isset($this->filterCache[$cacheKey])) {
+        // Closures, PDO handles, requests... cannot be serialized: those calls
+        // simply run without the cache.
+        try {
+            $cacheKey = $filterName . '_' . serialize([$value, ...$args]);
+        } catch (\Throwable) {
+            $cacheKey = null;
+        }
+        if ($cacheKey !== null && array_key_exists($cacheKey, $this->filterCache)) {
             return $this->filterCache[$cacheKey];
         }
 
@@ -242,8 +248,9 @@ class PluginManager
             }
         }
 
-        // Cache result
-        $this->filterCache[$cacheKey] = $filteredValue;
+        if ($cacheKey !== null) {
+            $this->filterCache[$cacheKey] = $filteredValue;
+        }
 
         return $filteredValue;
     }
@@ -261,6 +268,7 @@ class PluginManager
             if ($hook['callback'] === $callback) {
                 unset($this->hooks[$hookName][$index]);
                 $this->hooks[$hookName] = array_values($this->hooks[$hookName]);
+                $this->filterCache = [];
                 return true;
             }
         }
@@ -515,6 +523,22 @@ class PluginManager
     }
 
     /**
+     * Cached pages keep the templates and filter results of the plugins that
+     * were active when they were built, and may name a file that is now gone.
+     */
+    private function clearPageCache(): void
+    {
+        if ($this->db === null) {
+            return;
+        }
+        try {
+            (new \App\Services\PageCacheService(new \App\Services\SettingsService($this->db), $this->db))->clearAll();
+        } catch (\Throwable $e) {
+            Logger::warning('PluginManager: page cache not cleared', ['error' => $e->getMessage()], 'plugin');
+        }
+    }
+
+    /**
      * Verifica se un plugin è attivo
      */
     public function isPluginActive(string $slug): bool
@@ -599,6 +623,42 @@ class PluginManager
     }
 
     /**
+     * Replace the files of a plugin already on disk with a newer package. Data,
+     * settings and the active/inactive state are kept.
+     *
+     * The caller has already verified the signature of the package.
+     *
+     * @return array<string, mixed>
+     */
+    public function updatePlugin(string $slug, string $packageDir, string $pluginsDir): array
+    {
+        if (!preg_match('/^[a-z0-9][a-z0-9_-]*$/iD', $slug)) {
+            return ['success' => false, 'message' => 'Invalid plugin slug'];
+        }
+        $from = $this->parsePluginMetadata($pluginsDir . '/' . $slug . '/plugin.php')['version'] ?? '0';
+        $to = $this->parsePluginMetadata($packageDir . '/plugin.php')['version'] ?? '0';
+        if (version_compare($to, $from, '<=')) {
+            return ['success' => false, 'reason' => 'not_newer', 'from' => $from, 'to' => $to, 'message' => 'Not a newer version'];
+        }
+
+        try {
+            PluginPackage::deploy($packageDir, $pluginsDir, $slug);
+            if ($this->db) {
+                $metadata = $this->parsePluginMetadata($pluginsDir . '/' . $slug . '/plugin.php');
+                $this->db->execute(
+                    'UPDATE plugin_status SET name = ?, version = ?, description = ?, author = ?, updated_at = CURRENT_TIMESTAMP WHERE slug = ?',
+                    [$metadata['name'] ?? $slug, $to, $metadata['description'] ?? '', $metadata['author'] ?? '', $slug]
+                );
+                $this->invalidateStatusCache();
+            }
+            return ['success' => true, 'from' => $from, 'to' => $to, 'message' => 'Plugin updated successfully'];
+        } catch (\Throwable $e) {
+            Logger::error('PluginManager: Error updating plugin', ['slug' => $slug, 'error' => $e->getMessage()], 'plugin');
+            return ['success' => false, 'message' => 'Error during update: ' . $e->getMessage()];
+        }
+    }
+
+    /**
      * Uninstall a plugin
      */
     public function uninstallPlugin(string $slug, string $pluginsDir): array
@@ -616,10 +676,22 @@ class PluginManager
         try {
             $pluginPath = $pluginsDir . '/' . $slug;
 
-            // Execute uninstall hook if present
+            // Execute uninstall hook if present. Like install.php it is either
+            // a plain script or returns a callable taking the database.
             $uninstallHook = $pluginPath . '/uninstall.php';
             if (file_exists($uninstallHook)) {
-                require_once $uninstallHook;
+                $uninstaller = require $uninstallHook;
+                if (is_callable($uninstaller)) {
+                    $uninstallResult = $uninstaller($this->db);
+                    if (isset($uninstallResult['success']) && !$uninstallResult['success']) {
+                        // Data left behind: keep the plugin installed so the
+                        // admin sees the error and can try again.
+                        return $uninstallResult;
+                    }
+                }
+                // The hook deletes its settings with SQL.
+                (new \App\Services\SettingsService($this->db))->clearCache();
+                \App\Services\TwigGlobalsCache::invalidate();
             }
 
             // Keep a tombstone instead of deleting the row: loadPlugins()
@@ -630,6 +702,7 @@ class PluginManager
             $stmt->execute([$slug]);
 
             $this->invalidateStatusCache();
+            $this->clearPageCache();
             return ['success' => true, 'message' => 'Plugin uninstalled successfully'];
         } catch (\Throwable $e) {
             Logger::error('PluginManager: Error uninstalling plugin', ['slug' => $slug, 'error' => $e->getMessage()], 'plugin');
@@ -661,6 +734,7 @@ class PluginManager
             $stmt->execute([$slug]);
 
             $this->invalidateStatusCache();
+            $this->clearPageCache();
             return ['success' => true, 'message' => 'Plugin activated successfully'];
         } catch (\Throwable $e) {
             Logger::error('PluginManager: Error activating plugin', ['slug' => $slug, 'error' => $e->getMessage()], 'plugin');
@@ -689,7 +763,7 @@ class PluginManager
             if ($pluginsDir) {
                 $deactivateHook = $pluginsDir . '/' . $slug . '/deactivate.php';
                 if (file_exists($deactivateHook)) {
-                    require_once $deactivateHook;
+                    require $deactivateHook;
                 }
             }
 
@@ -701,6 +775,7 @@ class PluginManager
             $stmt->execute([$slug]);
 
             $this->invalidateStatusCache();
+            $this->clearPageCache();
             return ['success' => true, 'message' => 'Plugin deactivated successfully'];
         } catch (\Throwable $e) {
             Logger::error('PluginManager: Error deactivating plugin', ['slug' => $slug, 'error' => $e->getMessage()], 'plugin');

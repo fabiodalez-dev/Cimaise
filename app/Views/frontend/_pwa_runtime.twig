@@ -69,7 +69,8 @@
       const pwaLog = pwaDebug ? console.log.bind(console) : function() {};
 
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('{{ base_path }}/sw.js?v={{ app_version|default('0')|e('url') }}')
+        const workerUrl = new URL('{{ base_path }}/sw.js?v={{ app_version|default('0')|e('url') }}', window.location.href).href;
+        navigator.serviceWorker.register(workerUrl)
           .then(function(registration) {
             pwaLog('[PWA] Service Worker registered:', registration.scope);
 
@@ -91,9 +92,12 @@
                 if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
                   // New content available, notify user
                   pwaLog('[PWA] New content available, please refresh.');
-                  // Show a non-blocking update banner
+                  // This page already comes from the new version: nothing to offer.
+                  if (newWorker.scriptURL === workerUrl) return;
+                  // The worker takes over and purges the old caches by itself; an
+                  // open tab only reloads if the visitor asks for it.
                   window.cimaiseShowUpdate('{{ trans('updates.available', {}, 'New version available')|e('js') }}', function() {
-                    newWorker.postMessage({ type: 'SKIP_WAITING' });
+                    window.location.reload();
                   }, 'application');
                 }
               });
@@ -102,25 +106,6 @@
           .catch(function(error) {
             pwaLog('[PWA] Service Worker registration failed:', error);
           });
-
-        // Reload page when a NEW service worker replaces the current one (user
-        // accepted the update banner). The first-install claim() also fires
-        // controllerchange (controller: null → SW); reloading there would make
-        // every first visit load the page twice, so it must be skipped.
-        let refreshing = false;
-        let hadController = !!navigator.serviceWorker.controller;
-        navigator.serviceWorker.addEventListener('controllerchange', function() {
-          if (!hadController) {
-            // First-install claim: adopt the controller silently. A later
-            // controllerchange in the same page life (real update) reloads.
-            hadController = true;
-            return;
-          }
-          if (!refreshing) {
-            refreshing = true;
-            window.location.reload();
-          }
-        });
       });
     }
     </script>

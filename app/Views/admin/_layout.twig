@@ -54,6 +54,77 @@
       }
       return out;
     };
+
+    // Lifecycle of the scripts inside #page-content across AJAX navigation. Whatever a
+    // page registers on document/window, and any interval it starts, lasts as long as
+    // the page; DOMContentLoaded handlers run after each load, not only the first.
+    window.AdminPageScope = (function () {
+      const nativeAdd = EventTarget.prototype.addEventListener;
+      const nativeSetInterval = window.setInterval;
+      let depth = 0;
+      let listeners = [];
+      let intervals = [];
+      let ready = [];
+
+      function active() {
+        if (depth > 0) return true;
+        const script = document.currentScript;
+        // Shared libraries keep their own document listeners.
+        return !!script && !!script.closest('#page-content')
+          && !(script.getAttribute('src') || '').includes('/assets/vendor/');
+      }
+
+      function run(fn) {
+        depth++;
+        try { return fn(); } finally { depth--; }
+      }
+
+      [document, window].forEach(function (target) {
+        target.addEventListener = function (type, listener, options) {
+          if (!listener || !active()) return nativeAdd.call(target, type, listener, options);
+          if (type === 'DOMContentLoaded' || (type === 'load' && target === window)) {
+            const call = function (event) {
+              run(() => typeof listener === 'function' ? listener.call(target, event) : listener.handleEvent(event));
+            };
+            if (document.readyState !== 'complete') return nativeAdd.call(target, type, call, options);
+            if (!ready.some(item => item.listener === listener)) ready.push({ listener, type, call });
+            return;
+          }
+          listeners.push([target, type, listener, options]);
+          return nativeAdd.call(target, type, listener, options);
+        };
+      });
+
+      window.setInterval = function () {
+        const id = nativeSetInterval.apply(window, arguments);
+        if (active()) intervals.push(id);
+        return id;
+      };
+
+      return {
+        run,
+        // Call before the content is replaced.
+        leave() {
+          listeners.forEach(([target, type, listener, options]) => target.removeEventListener(type, listener, options));
+          intervals.forEach(id => window.clearInterval(id));
+          listeners = [];
+          intervals = [];
+          ready = [];
+          // "Already bound" marks go with the listeners they stand for.
+          Object.keys(document.body.dataset).forEach(key => {
+            if (key.endsWith('Bound')) delete document.body.dataset[key];
+          });
+        },
+        // Call once the scripts of the new content have run.
+        ready() {
+          const queue = ready;
+          ready = [];
+          queue.forEach(({ type, call }) => {
+            try { call(new Event(type)); } catch (e) { console.error('Page script failed', e); }
+          });
+        }
+      };
+    })();
   </script>
   <style nonce="{{ csp_nonce() }}">
     body {
@@ -958,12 +1029,8 @@
       }
     }
 
-    // SPA-safe global UI listeners. The admin SPA re-executes every inline
-    // script on each navigation, so per-run document.addEventListener calls
-    // would stack duplicates, and per-element bindings in DOMContentLoaded
-    // (which never re-fires on SPA nav) would miss dynamically-loaded content.
-    // Bind ONCE (window guard) using event delegation on document, so every
-    // handler also covers content loaded later via SPA navigation.
+    // Global UI listeners, delegated on document so they also cover content
+    // loaded later via AJAX navigation.
     if (!window.__adminGlobalListenersBound) {
       window.__adminGlobalListenersBound = true;
 
@@ -1251,8 +1318,37 @@
         return true;
       }
       
+      // Inserted through innerHTML, scripts are inert: replace each with a live copy, in order.
+      // The layout's own scripts are outside #page-content and keep running, so they stay out.
+      async function runPageScripts() {
+        for (const inert of Array.from(pageContent.querySelectorAll('script'))) {
+          if (!inert.isConnected) continue;
+          const live = document.createElement('script');
+          if (inert.type) live.type = inert.type;
+          if (window.cspNonce) live.setAttribute('nonce', window.cspNonce);
+          const src = inert.getAttribute('src');
+          if (src) {
+            live.async = false;
+            const done = new Promise(resolve => { live.onload = live.onerror = resolve; });
+            live.src = src;
+            inert.replaceWith(live);
+            await done;
+          } else {
+            // A block scopes const/let/class, which a second visit could not redeclare;
+            // function declarations still become global.
+            const classic = !inert.type || /^(text|application)\/javascript$/i.test(inert.type);
+            live.text = classic ? `{\n${inert.textContent}\n}` : inert.textContent;
+            inert.replaceWith(live);
+          }
+        }
+        window.AdminPageScope.ready();
+      }
+
+      let latestLoad = 0;
+
       // Function to load page content via AJAX
       async function loadPageContent(url) {
+        const load = ++latestLoad;
         try {
           showLoading();
           
@@ -1268,6 +1364,7 @@
           }
           
           const html = await response.text();
+          if (load !== latestLoad) return;
 
           // Keep CSRF fields in sync with the live session token after navigation.
           // CsrfMiddleware echoes the current token on every response; use it for free.
@@ -1281,51 +1378,21 @@
           // Extract content from the response (assuming it's a full page)
           const parser = new DOMParser();
           const doc = parser.parseFromString(html, 'text/html');
-          const content = doc.querySelector('#page-content') || doc.querySelector('main') || doc.body;
+          const content = doc.querySelector('#page-content');
           
           if (content) {
             // Fade out current content
             pageContent.style.opacity = '0';
             
             setTimeout(() => {
+              if (load !== latestLoad) return;
+              window.AdminPageScope.leave();
               pageContent.innerHTML = content.innerHTML;
 
-              // Execute scripts from the loaded content in order, wait for externals, then init
+              // Run the page's scripts in order, wait for externals, then init
               (async () => {
-                try {
-                  // Get the current page's CSP nonce from global variable (set on page load)
-                  const currentNonce = window.cspNonce || '';
-
-                  // Collect scripts from the fetched document (not just #page-content),
-                  // because Twig's "scripts" block is rendered outside #page-content.
-                  const scripts = Array.from(doc.querySelectorAll('script'));
-                  try { console.log('SPA: executing page scripts count =', scripts.length); } catch(e){}
-                  for (const s of scripts) {
-                    const sc = document.createElement('script');
-                    if (s.type) sc.type = s.type;
-                    // Apply current page's nonce for CSP compliance
-                    if (currentNonce) sc.setAttribute('nonce', currentNonce);
-                    const src = s.getAttribute('src');
-                    if (src) {
-                      if (src.includes('/assets/admin.js')) continue; // skip main bundle
-                      sc.src = src;
-                      sc.async = false;
-                      const done = new Promise(resolve => {
-                        sc.onload = () => resolve();
-                        sc.onerror = () => resolve(); // continue on error
-                      });
-                      document.body.appendChild(sc);
-                      await done;
-                      setTimeout(() => sc.remove(), 0);
-                    } else {
-                      sc.text = s.textContent || '';
-                      document.body.appendChild(sc);
-                      setTimeout(() => sc.remove(), 0);
-                    }
-                  }
-                } catch (e) {
-                  // Keep going even if some inline scripts fail
-                }
+                await runPageScripts();
+                if (load !== latestLoad) return;
 
                 // Reinitialize any JavaScript that might be needed
                 initializePageScripts();
@@ -1356,10 +1423,12 @@
               })();
             }, 150);
           } else {
-            throw new Error('Could not find content in response');
+            // Not an admin page, e.g. the login form after the session expired
+            window.location.href = url;
           }
-          
+
         } catch (error) {
+          if (load !== latestLoad) return;
           console.error('Failed to load page content:', error);
           hideLoading();
           showToast('{{ trans('admin.common.page_load_error')|e('js') }}', 'error');
@@ -1415,9 +1484,7 @@
         initPageSpecificComponents();
         
         // Call page-specific initializers based on current page
-        initPageSpecificInitializers();
-        
-        
+        window.AdminPageScope.run(initPageSpecificInitializers);
       }
       
       // Initialize page-specific components
@@ -1484,7 +1551,7 @@
           }
           
           // Albums main page (index)
-          if (currentPath === '/admin/albums' && window.pageInitializers.albumsIndex) {
+          if (currentPath.endsWith('/admin/albums') && window.pageInitializers.albumsIndex) {
             try {
               window.pageInitializers.albumsIndex();
               

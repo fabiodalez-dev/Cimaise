@@ -14,6 +14,9 @@ use App\Services\PageCacheService;
 use App\Support\Database;
 use App\Support\Hooks;
 use App\Support\Logger;
+use App\Support\HomeTemplates;
+use App\Support\PagePermalinks;
+use App\Support\QueryParam;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
@@ -28,6 +31,11 @@ class PageController extends BaseController
      * same shape as the >5KB fallback in generateLQIPDataUri()).
      */
     private const MAX_INLINE_LQIP = 30;
+
+    /** Albums per page of a category or tag listing. */
+    private const TAXONOMY_PAGE_SIZE = 60;
+
+    private const MAX_EXCLUDED_IDS = 5000;
 
     private ?NavigationService $navigationService = null;
     private ?PageCacheService $pageCacheService = null;
@@ -109,7 +117,7 @@ class PageController extends BaseController
             return null;
         }
 
-        $root = dirname(__DIR__, 2);
+        $root = dirname(__DIR__, 3);
         $publicDir = $root . '/public';
         $absolutePath = $publicDir . $lqipPath;
 
@@ -324,7 +332,7 @@ class PageController extends BaseController
      * @param array<string, mixed> $entity
      * @return array<string, mixed>
      */
-    private function taxonomyRequestSeo(Request $request, array $entity, string $type): array
+    private function taxonomyRequestSeo(Request $request, array $entity, string $type, int $page = 1): array
     {
         $name = (string) ($entity['name'] ?? '');
         $slug = (string) ($entity['slug'] ?? '');
@@ -347,12 +355,51 @@ class PageController extends BaseController
         }
 
         $seo = $this->buildSeo($request, $title, $description);
+        $seo['canonical_url'] .= self::pageQuery($page);
         $seo['breadcrumbs'] = [
             ['name' => trans('nav.home', [], 'Home'), 'url' => '/'],
             ['name' => $title, 'url' => $url],
         ];
 
         return $seo;
+    }
+
+    /**
+     * The chosen cover as the album templates need it: only formats every
+     * browser decodes, no placeholders, no private paths (the template picks the
+     * widest variant, the first one on a tie). Protected albums use the
+     * session-checked media URLs, like the photos of the grid.
+     *
+     * @param array<string, mixed> $cover Image row with its `variants`
+     * @return array<string, mixed>
+     */
+    private function heroCover(array $cover, bool $protectedMedia): array
+    {
+        $byFormat = ['webp' => [], 'jpg' => [], 'avif' => []];
+        foreach ((array) ($cover['variants'] ?? []) as $variant) {
+            $name = (string) ($variant['variant'] ?? '');
+            $format = (string) ($variant['format'] ?? '');
+            $path = (string) ($variant['path'] ?? '');
+            if (!isset($byFormat[$format]) || in_array($name, ['blur', 'lqip'], true)
+                || $path === '' || str_starts_with($path, '/storage/')) {
+                continue;
+            }
+            $byFormat[$format][] = [
+                'variant' => $name,
+                'format' => $format,
+                'path' => $protectedMedia
+                    ? '/media/protected/' . (int) $cover['id'] . '/' . $name . '.' . $format
+                    : $path,
+                'width' => (int) ($variant['width'] ?? 0),
+                'height' => (int) ($variant['height'] ?? 0),
+            ];
+        }
+
+        return [
+            'id' => (int) $cover['id'],
+            'alt_text' => (string) ($cover['alt_text'] ?? ''),
+            'variants' => array_merge(...array_values($byFormat)),
+        ];
     }
 
     /**
@@ -526,7 +573,8 @@ class PageController extends BaseController
             $cacheService = $this->getPageCacheService();
             $cached = $cacheService->get('home');
 
-            if ($cached !== null && isset($cached['template_file'], $cached['data']) && is_array($cached['data'])) {
+            if ($cached !== null && isset($cached['template_file'], $cached['data']) && is_array($cached['data'])
+                && $this->view->getLoader()->exists((string) $cached['template_file'])) {
                 // Fresh cache hit - render with cached data + session-specific vars
                 $svc = new \App\Services\SettingsService($this->db);
                 $siteDescription = (string) ($svc->get('site.description', '') ?? '');
@@ -548,7 +596,8 @@ class PageController extends BaseController
 
             // Lazy regeneration: try stale cache while regenerating
             $staleCached = $cacheService->get('home', allowStale: true);
-            if ($staleCached !== null && isset($staleCached['template_file'], $staleCached['data']) && is_array($staleCached['data'])) {
+            if ($staleCached !== null && isset($staleCached['template_file'], $staleCached['data']) && is_array($staleCached['data'])
+                && $this->view->getLoader()->exists((string) $staleCached['template_file'])) {
                 // Serve stale data immediately for fast response
                 $svc = new \App\Services\SettingsService($this->db);
                 $siteDescription = (string) ($svc->get('site.description', '') ?? '');
@@ -764,10 +813,12 @@ class PageController extends BaseController
             'bento' => 'frontend/home_bento.twig',
             'filmstrip' => 'frontend/home_filmstrip.twig',
         ];
-        $templateFile = $templateMap[$homeTemplate] ?? 'frontend/home.twig';
+        // Templates added by plugins; a missing one falls back to the classic home.
+        $customTemplate = HomeTemplates::find($homeTemplate);
+        $templateFile = $templateMap[$homeTemplate] ?? $customTemplate['template_file'] ?? 'frontend/home.twig';
 
         // Get galleries slug for JSON-LD SearchAction
-        $galleriesSlug = (string) ($svc->get('galleries.slug', 'galleries') ?? 'galleries');
+        $galleriesSlug = PagePermalinks::slug($svc, 'galleries');
 
         // Build cacheable data (excludes session-specific vars like nsfw_consent, is_admin)
         $cacheableData = [
@@ -785,7 +836,7 @@ class PageController extends BaseController
             'shown_album_ids' => $shownAlbumIds,
             'total_images' => $totalImagesCount,
             'has_more_images' => $hasMoreImages,
-        ];
+        ] + (array) ($customTemplate['view_data'] ?? []);
 
         // Save to cache for future public requests (excludes admin/NSFW users)
         if ($canUseCache) {
@@ -829,14 +880,11 @@ class PageController extends BaseController
         $includeNsfw = $isAdmin || $nsfwConsent;
 
         $params = $request->getQueryParams();
-        $maxExcludes = 1000;
-        $excludeImageIds = isset($params['exclude'])
-            ? array_slice(array_filter(array_map(intval(...), explode(',', $params['exclude']))), 0, $maxExcludes)
-            : [];
-        $excludeAlbumIds = isset($params['excludeAlbums'])
-            ? array_slice(array_filter(array_map(intval(...), explode(',', $params['excludeAlbums']))), 0, $maxExcludes)
-            : [];
-        $limit = max(1, min(100, (int) ($params['limit'] ?? 20)));
+        // High enough for every id a request line can carry: dropping some would
+        // send photos the visitor already has.
+        $excludeImageIds = QueryParam::ids($params['exclude'] ?? null, self::MAX_EXCLUDED_IDS);
+        $excludeAlbumIds = QueryParam::ids($params['excludeAlbums'] ?? null, self::MAX_EXCLUDED_IDS);
+        $limit = max(1, min(100, QueryParam::int($params['limit'] ?? null, 20)));
         $mode = ($params['mode'] ?? '') === 'masonry' ? 'masonry' : 'default';
 
         // Use HomeImageService for progressive loading
@@ -901,7 +949,7 @@ class PageController extends BaseController
             'images' => $data,
             'newAlbumIds' => $newAlbumIds,
             'hasMore' => $result['hasMore'],
-        ]));
+        ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
         return $response->withHeader('Content-Type', 'application/json');
     }
 
@@ -978,7 +1026,7 @@ class PageController extends BaseController
     {
         $layoutPreview = $previewAlbumId !== null;
         $params = $request->getQueryParams();
-        $templateId = isset($params['template']) ? (int) $params['template'] : null;
+        $templateId = isset($params['template']) ? QueryParam::int($params['template']) : null;
         $pdo = $this->db->pdo();
         $templateService = new \App\Services\TemplateService($this->db);
 
@@ -1013,7 +1061,7 @@ class PageController extends BaseController
                 $navCategories = $this->getNavigationService()->getNavigationCategories();
                 $query = $request->getQueryParams();
                 // Pass error type: '1' for wrong password, 'nsfw' for NSFW confirmation required
-                $error = $query['error'] ?? null;
+                $error = QueryParam::text($query['error'] ?? '');
                 $gate = $this->view->render($response, 'frontend/album_password.twig', [
                     'album' => $album,
                     'categories' => $navCategories,
@@ -1584,7 +1632,7 @@ class PageController extends BaseController
             // Missing on a pre-1.4.24 schema: default to visible.
             'show_equipment' => (int) ($album['show_equipment'] ?? 1) === 1,
             'allow_downloads' => !empty($album['allow_downloads']),
-            'cover' => $album['cover'] ?? null,
+            'cover' => null,
         ];
 
         // Ensure cover is available (for hero layouts and meta image)
@@ -1598,6 +1646,7 @@ class PageController extends BaseController
                     $variantsStmt->execute([':id' => $cover['id']]);
                     $cover['variants'] = $variantsStmt->fetchAll();
                     $album['cover'] = $cover;
+                    $galleryMeta['cover'] = $this->heroCover($cover, $isProtectedAlbum && !$isAdmin);
                 }
             }
         } catch (\Throwable) {
@@ -1895,7 +1944,7 @@ class PageController extends BaseController
         // expired — the server-side revocation (PW1) never got asked. Force
         // revalidation; CacheMiddleware honours an existing private/no-cache.
         if (!empty($album['password_hash']) || !empty($album['is_nsfw'])) {
-            $rendered = $rendered->withHeader('Cache-Control', 'private, no-cache, must-revalidate');
+            $rendered = $rendered->withHeader('Cache-Control', 'private, no-store, must-revalidate');
         }
 
         return $rendered;
@@ -1922,7 +1971,7 @@ class PageController extends BaseController
             return $response->withHeader('Location', $this->redirect('/album/' . $slug))->withStatus(302);
         }
         $data = (array) ($request->getParsedBody() ?? []);
-        $password = (string) ($data['password'] ?? '');
+        $password = is_string($data['password'] ?? null) ? $data['password'] : '';
 
         // Verify password FIRST to avoid information disclosure about NSFW status
         if ($password !== '' && password_verify($password, (string) $album['password_hash'])) {
@@ -2052,7 +2101,7 @@ class PageController extends BaseController
 
             $slug = $args['slug'] ?? '';
             $params = $request->getQueryParams();
-            $templateId = isset($params['template']) ? (int) $params['template'] : null;
+            $templateId = isset($params['template']) ? QueryParam::int($params['template']) : null;
             $templateService = new \App\Services\TemplateService($this->db);
 
             if (!$templateId || !$slug) {
@@ -2416,9 +2465,37 @@ class PageController extends BaseController
         }
     }
 
+    private static function pageQuery(int $page): string
+    {
+        return $page > 1 ? '?page=' . $page : '';
+    }
+
+    /**
+     * Page state of a category/tag listing. URLs are root-relative, without the
+     * base path, like every other address handed to the templates.
+     *
+     * @return array{page:int,per_page:int,total:int,pages:int,has_prev:bool,has_next:bool,prev_url:string,next_url:string}
+     */
+    private function taxonomyPagination(string $path, int $page, int $total): array
+    {
+        $pages = max(1, (int) ceil($total / self::TAXONOMY_PAGE_SIZE));
+
+        return [
+            'page' => $page,
+            'per_page' => self::TAXONOMY_PAGE_SIZE,
+            'total' => $total,
+            'pages' => $pages,
+            'has_prev' => $page > 1,
+            'has_next' => $page < $pages,
+            'prev_url' => $page > 1 ? $path . self::pageQuery($page - 1) : '',
+            'next_url' => $page < $pages ? $path . self::pageQuery($page + 1) : '',
+        ];
+    }
+
     public function category(Request $request, Response $response, array $args): Response
     {
-        $slug = $args['slug'] ?? '';
+        $slug = QueryParam::text($args['slug'] ?? '');
+        $page = QueryParam::page($request->getQueryParams()['page'] ?? 1);
         $pdo = $this->db->pdo();
         $isAdmin = $this->isAdmin();
         $nsfwConsent = $this->hasNsfwConsent();
@@ -2429,13 +2506,16 @@ class PageController extends BaseController
         $category = $stmt->fetch();
 
         if (!$category) {
-            return $response->withStatus(404);
+            return $this->view->render($response->withStatus(404), 'frontend/404.twig', [
+                'page_title' => '404 — Category not found',
+                'meta_description' => 'Category not found'
+            ]);
         }
 
         // Cache is only used for public view (no admin, no NSFW consent, and no
         // unlocked-album session — see N1 in GalleriesController::index).
         $canUseCache = !$isAdmin && !$nsfwConsent && empty($_SESSION['album_access']);
-        $cacheKey = 'category_' . $slug;
+        $cacheKey = 'category_' . $slug . ($page > 1 ? '_p' . $page : '');
 
         // Try cache first for public view
         if ($canUseCache) {
@@ -2446,7 +2526,7 @@ class PageController extends BaseController
                 // Fresh cache hit - render with cached data + session-specific vars
                 return $this->view->render($response, 'frontend/category.twig', array_merge(
                     $cached['data'],
-                    $this->taxonomyRequestSeo($request, (array) $category, 'category'),
+                    $this->taxonomyRequestSeo($request, (array) $category, 'category', $page),
                     [
                     'nsfw_consent' => $nsfwConsent,
                     'is_admin' => $isAdmin,
@@ -2463,7 +2543,7 @@ class PageController extends BaseController
                 $response = $response->withHeader('Cache-Control', 'no-store');
                 return $this->view->render($response, 'frontend/category.twig', array_merge(
                     $staleCached['data'],
-                    $this->taxonomyRequestSeo($request, (array) $category, 'category'),
+                    $this->taxonomyRequestSeo($request, (array) $category, 'category', $page),
                     [
                     'nsfw_consent' => $nsfwConsent,
                     'is_admin' => $isAdmin,
@@ -2475,8 +2555,7 @@ class PageController extends BaseController
 
         // Generate fresh data
         // Get albums in category (supports both legacy category_id and junction table)
-        $stmt = $pdo->prepare('
-            SELECT a.*, c.name as category_name, c.slug as category_slug
+        $from = '
             FROM albums a
             JOIN categories c ON c.slug = :slug
             WHERE a.is_published = 1
@@ -2487,9 +2566,20 @@ class PageController extends BaseController
                   FROM album_category ac
                   WHERE ac.album_id = a.id AND ac.category_id = c.id
                 )
-              )
-            ORDER BY a.published_at DESC
-        ');
+              )';
+        $stmt = $pdo->prepare('SELECT COUNT(*)' . $from);
+        $stmt->execute([':slug' => $slug]);
+        $pagination = $this->taxonomyPagination('/category/' . $category['slug'], $page, (int) $stmt->fetchColumn());
+        if ($page > $pagination['pages']) {
+            return $this->view->render($response->withStatus(404), 'frontend/404.twig', [
+                'page_title' => '404 — Page not found',
+                'meta_description' => 'Page not found'
+            ]);
+        }
+
+        $stmt = $pdo->prepare('SELECT a.*, c.name as category_name, c.slug as category_slug' . $from . '
+            ORDER BY a.published_at DESC, a.id DESC
+            LIMIT ' . $pagination['per_page'] . ' OFFSET ' . ($page - 1) * $pagination['per_page']);
         $stmt->execute([':slug' => $slug]);
         $albums = $stmt->fetchAll();
 
@@ -2519,6 +2609,7 @@ class PageController extends BaseController
             'Photography albums in category: ' . $category['name']
         );
         $seo = $this->buildSeo($request, (string) $category['name'], $categoryDesc);
+        $seo['canonical_url'] .= self::pageQuery($page);
 
         $categoryBreadcrumbs = [
             ['name' => trans('nav.home', [], 'Home'), 'url' => '/'],
@@ -2528,6 +2619,7 @@ class PageController extends BaseController
         $data = [
             'category' => $category,
             'albums' => $albums,
+            'pagination' => $pagination,
             'categories' => $categories,
             // Match the $categories list above: admins / consented users get the
             // NSFW-inclusive hierarchy, anonymous visitors the filtered one.
@@ -2559,7 +2651,8 @@ class PageController extends BaseController
 
     public function tag(Request $request, Response $response, array $args): Response
     {
-        $slug = $args['slug'] ?? '';
+        $slug = QueryParam::text($args['slug'] ?? '');
+        $page = QueryParam::page($request->getQueryParams()['page'] ?? 1);
         $pdo = $this->db->pdo();
         $isAdmin = $this->isAdmin();
         $nsfwConsent = $this->hasNsfwConsent();
@@ -2579,7 +2672,7 @@ class PageController extends BaseController
         // Cache is only used for public view (no admin, no NSFW consent, and no
         // unlocked-album session — see N1 in GalleriesController::index).
         $canUseCache = !$isAdmin && !$nsfwConsent && empty($_SESSION['album_access']);
-        $cacheKey = 'tag_' . $slug;
+        $cacheKey = 'tag_' . $slug . ($page > 1 ? '_p' . $page : '');
 
         // Try cache first for public view
         if ($canUseCache) {
@@ -2590,7 +2683,7 @@ class PageController extends BaseController
                 // Fresh cache hit - render with cached data + session-specific vars
                 return $this->view->render($response, 'frontend/tag.twig', array_merge(
                     $cached['data'],
-                    $this->taxonomyRequestSeo($request, (array) $tag, 'tag'),
+                    $this->taxonomyRequestSeo($request, (array) $tag, 'tag', $page),
                     [
                     'nsfw_consent' => $nsfwConsent,
                     'is_admin' => $isAdmin,
@@ -2607,7 +2700,7 @@ class PageController extends BaseController
                 $response = $response->withHeader('Cache-Control', 'no-store');
                 return $this->view->render($response, 'frontend/tag.twig', array_merge(
                     $staleCached['data'],
-                    $this->taxonomyRequestSeo($request, (array) $tag, 'tag'),
+                    $this->taxonomyRequestSeo($request, (array) $tag, 'tag', $page),
                     [
                     'nsfw_consent' => $nsfwConsent,
                     'is_admin' => $isAdmin,
@@ -2618,6 +2711,21 @@ class PageController extends BaseController
         }
 
         // Generate fresh data
+        $stmt = $pdo->prepare('
+            SELECT COUNT(*)
+            FROM albums a
+            JOIN album_tag at ON at.album_id = a.id
+            WHERE at.tag_id = :tag_id AND a.is_published = 1
+        ');
+        $stmt->execute([':tag_id' => (int) $tag['id']]);
+        $pagination = $this->taxonomyPagination('/tag/' . $tag['slug'], $page, (int) $stmt->fetchColumn());
+        if ($page > $pagination['pages']) {
+            return $this->view->render($response->withStatus(404), 'frontend/404.twig', [
+                'page_title' => '404 — Page not found',
+                'meta_description' => 'Page not found'
+            ]);
+        }
+
         // Get albums with this tag (supports both legacy category_id and junction table)
         $stmt = $pdo->prepare('
             SELECT a.*,
@@ -2638,8 +2746,8 @@ class PageController extends BaseController
                 LIMIT 1
             )
             WHERE t.slug = :slug AND a.is_published = 1
-            ORDER BY a.published_at DESC
-        ');
+            ORDER BY a.published_at DESC, a.id DESC
+            LIMIT ' . $pagination['per_page'] . ' OFFSET ' . ($page - 1) * $pagination['per_page']);
         $stmt->execute([':slug' => $slug]);
         $albums = $stmt->fetchAll();
 
@@ -2668,6 +2776,7 @@ class PageController extends BaseController
             'Photography albums tagged with: ' . $tag['name']
         );
         $seo = $this->buildSeo($request, '#' . $tag['name'], $tagDesc);
+        $seo['canonical_url'] .= self::pageQuery($page);
 
         $tagBreadcrumbs = [
             ['name' => trans('nav.home', [], 'Home'), 'url' => '/'],
@@ -2677,6 +2786,7 @@ class PageController extends BaseController
         $data = [
             'tag' => $tag,
             'albums' => $albums,
+            'pagination' => $pagination,
             'tags' => $tags,
             'categories' => $navCategories,
             'parent_categories' => $this->getNavigationService()->getParentCategoriesForNavigation(),
@@ -2735,6 +2845,7 @@ class PageController extends BaseController
         // buildSeo truncates on a word boundary, so pass the full text here.
         $shortAbout = trim(strip_tags($aboutText));
         $seo = $this->buildSeo($request, $aboutTitle, $shortAbout, $aboutPhoto ?: null);
+        $seo['canonical_url'] = $seo['canonical_base'] . '/' . PagePermalinks::slug($settings, 'about');
         return $this->view->render($response, 'frontend/about.twig', [
             'categories' => $navCategories,
             'parent_categories' => $this->getNavigationService()->getParentCategoriesForNavigation(),
@@ -2766,17 +2877,16 @@ class PageController extends BaseController
     public function aboutContact(Request $request, Response $response): Response
     {
         $settings = new \App\Services\SettingsService($this->db);
-        $aboutSlug = trim((string)($settings->get('about.slug', 'about') ?? 'about'));
-        $aboutPath = '/' . (preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $aboutSlug) ? $aboutSlug : 'about');
+        $aboutPath = '/' . PagePermalinks::slug($settings, 'about');
         // CSRF validation
         if (!$this->validateCsrf($request)) {
             return $response->withHeader('Location', $this->redirect($aboutPath . '?error=1'))->withStatus(302);
         }
 
         $data = (array) ($request->getParsedBody() ?? []);
-        $name = trim((string) ($data['name'] ?? ''));
-        $email = trim((string) ($data['email'] ?? ''));
-        $message = trim((string) ($data['message'] ?? ''));
+        $name = QueryParam::text($data['name'] ?? '');
+        $email = QueryParam::text($data['email'] ?? '', 320);
+        $message = QueryParam::text($data['message'] ?? '', 100000);
 
         if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $message === '') {
             return $response->withHeader('Location', $this->redirect($aboutPath . '?error=1'))->withStatus(302);
@@ -2787,7 +2897,7 @@ class PageController extends BaseController
         $recaptchaSecretKey = (string) ($settings->get('recaptcha.secret_key', '') ?? '');
 
         if ($recaptchaEnabled && $recaptchaSecretKey !== '') {
-            $recaptchaToken = trim((string) ($data['recaptcha_token'] ?? ''));
+            $recaptchaToken = QueryParam::text($data['recaptcha_token'] ?? '', 8192);
 
             if ($recaptchaToken === '') {
                 return $response->withHeader('Location', $this->redirect($aboutPath . '?error=1'))->withStatus(302);
@@ -2885,6 +2995,7 @@ class PageController extends BaseController
         // buildSeo truncates on a word boundary, so pass the full text.
         $shortContent = trim(strip_tags($licenseContent));
         $seo = $this->buildSeo($request, $licenseTitle, $shortContent ?: trans('frontend.license.default_description'));
+        $seo['canonical_url'] = $seo['canonical_base'] . '/' . PagePermalinks::slug($settings, 'license');
 
         return $this->view->render($response, 'frontend/license.twig', [
             'categories' => $navCategories,
@@ -2919,6 +3030,7 @@ class PageController extends BaseController
         // buildSeo truncates on a word boundary, so pass the full text.
         $shortContent = trim(strip_tags($privacyContent));
         $seo = $this->buildSeo($request, $privacyTitle, $shortContent ?: trans('frontend.privacy.default_description'));
+        $seo['canonical_url'] = $seo['canonical_base'] . '/' . PagePermalinks::slug($settings, 'privacy');
 
         return $this->view->render($response, 'frontend/privacy.twig', [
             'categories' => $navCategories,
@@ -2953,6 +3065,7 @@ class PageController extends BaseController
         // buildSeo truncates on a word boundary, so pass the full text.
         $shortContent = trim(strip_tags($cookieContent));
         $seo = $this->buildSeo($request, $cookieTitle, $shortContent ?: trans('frontend.cookie.default_description'));
+        $seo['canonical_url'] = $seo['canonical_base'] . '/' . PagePermalinks::slug($settings, 'cookie');
 
         return $this->view->render($response, 'frontend/cookie.twig', [
             'categories' => $navCategories,

@@ -10,6 +10,7 @@ use App\Services\BaseUrlService;
 use App\Services\SearchService;
 use App\Services\SettingsService;
 use App\Support\Database;
+use App\Support\QueryParam;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
@@ -39,8 +40,8 @@ final class SearchController extends BaseController
     {
         $params = $request->getQueryParams();
         // Accept both ?q= and the legacy ?search= the header form used.
-        $query = trim((string) ($params['q'] ?? $params['search'] ?? ''));
-        $page = max(1, (int) ($params['page'] ?? 1));
+        $query = QueryParam::text($params['q'] ?? $params['search'] ?? '');
+        $page = QueryParam::page($params['page'] ?? 1);
         $perPage = 12;
 
         $isAdmin = $this->isAdmin();

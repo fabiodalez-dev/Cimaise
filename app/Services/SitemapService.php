@@ -60,15 +60,14 @@ class SitemapService
             // Static pages — use the configured slugs (the same settings the rest
             // of the app builds these URLs from). No real modified date exists for
             // them, so lastmod is intentionally omitted.
-            $galleriesSlug = $this->slugSetting('galleries.slug', 'galleries');
-            $aboutSlug = $this->slugSetting('about.slug', 'about');
-            $sitemap->addURL('/' . $galleriesSlug, null, 'weekly', 0.9);
-            $sitemap->addURL('/' . $aboutSlug, null, 'monthly', 0.8);
+            $slugs = \App\Support\PagePermalinks::all($this->getSettingsService());
+            $sitemap->addURL('/' . $slugs['galleries'], null, 'weekly', 0.9);
+            $sitemap->addURL('/' . $slugs['about'], null, 'monthly', 0.8);
 
             // Legal / static content pages (public routes).
-            $sitemap->addURL('/' . $this->slugSetting('license.slug', 'license'), null, 'yearly', 0.3);
-            $sitemap->addURL('/' . $this->slugSetting('privacy.slug', 'privacy-policy'), null, 'yearly', 0.3);
-            $sitemap->addURL('/' . $this->slugSetting('cookie.slug', 'cookie-policy'), null, 'yearly', 0.3);
+            $sitemap->addURL('/' . $slugs['license'], null, 'yearly', 0.3);
+            $sitemap->addURL('/' . $slugs['privacy'], null, 'yearly', 0.3);
+            $sitemap->addURL('/' . $slugs['cookie'], null, 'yearly', 0.3);
 
             // Categories — only those that actually contain a publicly visible,
             // indexable album (mirrors the frontend's "empty categories are
@@ -466,16 +465,6 @@ class SitemapService
                 @unlink($temporary);
             }
         }
-    }
-
-    /**
-     * Read a page-slug setting, guaranteeing a non-empty, path-safe value.
-     */
-    private function slugSetting(string $key, string $default): string
-    {
-        $slug = trim((string) ($this->getSettingsService()->get($key, $default) ?? $default));
-        $slug = trim($slug, '/');
-        return $slug !== '' ? $slug : $default;
     }
 
     /**
