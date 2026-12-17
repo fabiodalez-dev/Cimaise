@@ -77,7 +77,8 @@ final class MigrationsTest extends TestCase
             CREATE TABLE albums (id INTEGER PRIMARY KEY, title TEXT);
             -- original_path present since the beginning; 1.4.19 indexes it.
             CREATE TABLE images (id INTEGER PRIMARY KEY, album_id INTEGER, original_path TEXT, date_original TEXT);
-            INSERT INTO images (id, date_original) VALUES (901, "1591006830"), (902, "2020:06:01 10:20:30"), (903, "-86400"), (904, "12a45");
+            INSERT INTO images (id, date_original) VALUES (901, "1591006830"), (902, "2020:06:01 10:20:30"), (903, "-86400"), (904, "12a45"),
+                (905, "3600"), (906, "8640"), (907, "0"), (908, "2024"), (909, "1850"), (910, "2100"), (911, "-"), (912, "");
             -- image_variants in its pre-1.4.13 shape (format CHECK without
             -- jxl); the 1.4.13 migration rebuilds it to widen the CHECK.
             CREATE TABLE image_variants (
@@ -176,7 +177,8 @@ final class MigrationsTest extends TestCase
 
         // 1.5.2 — Unix timestamps in date_original become EXIF dates.
         $dates = $db->query('SELECT date_original FROM images WHERE id > 900 ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
-        self::assertSame(['2020:06:01 10:20:30', '2020:06:01 10:20:30', '1969:12:31 00:00:00', '12a45'], $dates);
+        self::assertSame(['2020:06:01 10:20:30', '2020:06:01 10:20:30', '1969:12:31 00:00:00', '12a45',
+            '1970:01:01 01:00:00', '1970:01:01 02:24:00', '1970:01:01 00:00:00', '2024', '1850', '1970:01:01 00:35:00', '-', ''], $dates);
     }
 
     public function testMigrationsAreIdempotent(): void

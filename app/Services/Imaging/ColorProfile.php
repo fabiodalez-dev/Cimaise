@@ -38,14 +38,28 @@ final class ColorProfile
 
     /**
      * GD ignores profiles and drops them. Copy the one of a JPEG source into
-     * the JPEG that GD wrote, so browsers read its colours correctly.
+     * the JPEG that GD wrote, so browsers read its colours correctly. GD turns
+     * CMYK into RGB while decoding: a CMYK profile no longer fits the pixels.
      */
     public static function copyJpegProfile(string $source, string $destination): void
     {
-        $segments = self::jpegProfileSegments($source);
-        $bytes = $segments === '' ? false : @file_get_contents($destination);
-        if ($bytes === false || !str_starts_with($bytes, "\xFF\xD8")) {
+        $bytes = (string) @file_get_contents($destination);
+        $result = self::withJpegProfile($source, $bytes);
+        if ($result === $bytes) {
             return;
+        }
+        $temporary = $destination . '.tmp-' . bin2hex(random_bytes(6));
+        if (@file_put_contents($temporary, $result) !== strlen($result) || !@rename($temporary, $destination)) {
+            \App\Services\UploadService::safeUnlink($temporary);
+        }
+    }
+
+    /** $bytes, a JPEG that GD made from $source, with the profile of $source if it fits. */
+    public static function withJpegProfile(string $source, string $bytes): string
+    {
+        $segments = self::jpegProfileSegments($source);
+        if ($segments === '' || !str_starts_with($bytes, "\xFF\xD8")) {
+            return $bytes;
         }
         // Keep the JFIF header first
         $at = 2;
@@ -53,13 +67,10 @@ final class ColorProfile
             $length = unpack('n', substr($bytes, 4, 2));
             $at = 4 + (int)($length[1] ?? 0);
         }
-        $temporary = $destination . '.tmp-' . bin2hex(random_bytes(6));
-        $result = substr($bytes, 0, $at) . $segments . substr($bytes, $at);
-        if (@file_put_contents($temporary, $result) !== strlen($result) || !@rename($temporary, $destination)) {
-            \App\Services\UploadService::safeUnlink($temporary);
-        }
+        return substr($bytes, 0, $at) . $segments . substr($bytes, $at);
     }
 
+    /** The ICC segments of a JPEG, or '' when its profile does not describe RGB or grey pixels. */
     private static function jpegProfileSegments(string $path): string
     {
         $file = @fopen($path, 'rb');
@@ -67,6 +78,7 @@ final class ColorProfile
             return '';
         }
         $segments = '';
+        $colorSpace = '';
         try {
             if (fread($file, 2) !== "\xFF\xD8") {
                 return '';
@@ -82,12 +94,16 @@ final class ColorProfile
                 }
                 if ($head[1] === "\xE2" && str_starts_with($data, "ICC_PROFILE\0")) {
                     $segments .= $head . $data;
+                    // Chunk number 1 starts with the profile header
+                    if (($data[12] ?? '') === "\x01") {
+                        $colorSpace = substr($data, 14 + 16, 4);
+                    }
                 }
             }
         } finally {
             fclose($file);
         }
-        return $segments;
+        return in_array($colorSpace, ['RGB ', 'GRAY'], true) ? $segments : '';
     }
 
     /** A minimal ICC v4 sRGB profile (D50-adapted primaries, exact sRGB curve). */

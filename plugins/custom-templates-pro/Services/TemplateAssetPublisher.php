@@ -14,7 +14,7 @@ class TemplateAssetPublisher
 {
     private const EXTENSIONS = ['css', 'js', 'jpg', 'jpeg', 'png', 'svg'];
 
-    /** @var array<string, true> */
+    /** @var array<string, bool> outcome by published directory */
     private static array $done = [];
 
     private string $pluginDir;
@@ -29,40 +29,86 @@ class TemplateAssetPublisher
     /**
      * Publish the template that owns an asset path (uploads/<type>/<slug>/...).
      * Files already published and unchanged are left alone.
+     *
+     * @return bool whether every file of the template is reachable by the
+     *              browser in its current version
      */
-    public function publish(string $assetPath): void
+    public function publish(string $assetPath): bool
     {
         $template = $this->templateDir($assetPath);
-        if ($template === null || isset(self::$done[$this->publicDir . '/' . $template])) {
-            return;
+
+        return $template !== null && $this->publishDir($template);
+    }
+
+    /** Publish the scripts and styles of the plugin's own admin pages. */
+    public function publishAdminAssets(): bool
+    {
+        return $this->publishDir('assets');
+    }
+
+    /**
+     * Remove the published copy of a deleted template.
+     *
+     * @return bool whether nothing is left of it
+     * @phpstan-impure
+     */
+    public function unpublish(string $assetPath): bool
+    {
+        $template = $this->templateDir($assetPath);
+        if ($template === null || $this->isLinked()) {
+            return true;
         }
-        self::$done[$this->publicDir . '/' . $template] = true;
+        $dir = $this->publicDir . '/' . $template;
+        unset(self::$done[$dir]);
+        $this->removeTree($dir);
+        clearstatcache();
+        if (file_exists($dir) || is_link($dir)) {
+            error_log('Custom Templates Pro: cannot remove the public copy of ' . $template);
+            return false;
+        }
+
+        return true;
+    }
+
+    private function publishDir(string $directory): bool
+    {
+        $public = $this->publicDir . '/' . $directory;
+        if (isset(self::$done[$public])) {
+            return self::$done[$public];
+        }
         if ($this->isLinked()) {
-            return;
+            return self::$done[$public] = true;
         }
 
         try {
             $this->removeLegacyCopy();
-            $source = $this->pluginDir . '/' . $template;
+            $source = $this->pluginDir . '/' . $directory;
             foreach ($this->files($source) as $relative) {
-                if (in_array(strtolower(pathinfo($relative, PATHINFO_EXTENSION)), self::EXTENSIONS, true)) {
-                    $this->copyIfChanged($source . '/' . $relative, $this->publicDir . '/' . $template . '/' . $relative);
+                if ($this->isStatic($relative)) {
+                    $this->copyIfChanged($source . '/' . $relative, $public . '/' . $relative);
                 }
             }
+            return self::$done[$public] = true;
         } catch (\Throwable $e) {
-            error_log('Custom Templates Pro: cannot publish the assets of ' . $template . ': ' . $e->getMessage());
+            error_log('Custom Templates Pro: cannot publish ' . $directory . ': ' . $e->getMessage());
+            return self::$done[$public] = $this->isServedDirectly();
         }
     }
 
-    /** Remove the published copy of a deleted template. */
-    public function unpublish(string $assetPath): void
+    private function isStatic(string $file): bool
     {
-        $template = $this->templateDir($assetPath);
-        if ($template === null || $this->isLinked()) {
-            return;
-        }
-        unset(self::$done[$this->publicDir . '/' . $template]);
-        $this->removeTree($this->publicDir . '/' . $template);
+        return in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::EXTENSIONS, true);
+    }
+
+    /** With the document root on the application root, or above it, the copy is not used. */
+    private function isServedDirectly(): bool
+    {
+        $root = (string) ($_SERVER['DOCUMENT_ROOT'] ?? '');
+        $root = $root === '' ? false : realpath($root);
+        $plugin = realpath($this->pluginDir);
+
+        return $root !== false && $plugin !== false
+            && str_starts_with($plugin, rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR);
     }
 
     private function templateDir(string $assetPath): ?string
@@ -82,18 +128,23 @@ class TemplateAssetPublisher
 
     /**
      * Releases up to 1.5.1 shipped a full copy of the plugin, PHP included,
-     * under the web root.
+     * under the web root. Its static files stay: the admin pages use them.
      */
     private function removeLegacyCopy(): void
     {
         if (!is_file($this->publicDir . '/plugin.php')) {
             return;
         }
+        $removed = true;
         foreach ($this->files($this->publicDir) as $relative) {
-            if (!str_starts_with($relative, 'uploads/')
-                || !in_array(strtolower(pathinfo($relative, PATHINFO_EXTENSION)), self::EXTENSIONS, true)) {
-                @unlink($this->publicDir . '/' . $relative);
+            if ($relative === 'plugin.php' || (preg_match('#^(?:uploads|assets)/#', $relative) === 1 && $this->isStatic($relative))) {
+                continue;
             }
+            $removed = @unlink($this->publicDir . '/' . $relative) && $removed;
+        }
+        // Last, because it marks the copy: what could not be removed is tried again.
+        if (!$removed || !@unlink($this->publicDir . '/plugin.php')) {
+            error_log('Custom Templates Pro: cannot remove the old plugin copy in ' . $this->publicDir);
         }
     }
 
@@ -110,6 +161,9 @@ class TemplateAssetPublisher
         $temporary = $dir . '/.' . bin2hex(random_bytes(6)) . '.tmp';
         if (!@copy($source, $temporary) || !@rename($temporary, $target)) {
             @unlink($temporary);
+            if (is_file($target) && hash_file('sha256', $target) === hash_file('sha256', $source)) {
+                return; // read-only web root, but the release shipped this very file
+            }
             throw new \RuntimeException('file not writable: ' . $target);
         }
         @chmod($target, 0644);
@@ -134,7 +188,10 @@ class TemplateAssetPublisher
 
     private function removeTree(string $dir): void
     {
-        if (!is_dir($dir) || is_link($dir)) {
+        if (is_link($dir)) {
+            @unlink($dir);
+        }
+        if (!is_dir($dir)) {
             return;
         }
         $items = new \RecursiveIteratorIterator(

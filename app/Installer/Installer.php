@@ -109,7 +109,30 @@ class Installer
         }
     }
 
-    public function install(array $data): bool
+    /**
+     * @param bool $reinstall Whether a site that is already installed may be
+     *                        replaced by a new one on an empty database
+     */
+    public function install(array $data, bool $reinstall = true): bool
+    {
+        $databaseDir = $this->rootPath . '/database';
+        if (!is_dir($databaseDir)) {
+            @mkdir($databaseDir, 0755, true);
+        }
+        $lock = InstallGuard::acquireLock($this->rootPath);
+        try {
+            // Checked again: another run may have finished since the questions.
+            if (!$reinstall && $this->isInstalled()) {
+                throw new \RuntimeException('Cimaise has been installed in the meantime; nothing was changed.');
+            }
+            return $this->runInstall($data);
+        } finally {
+            InstallGuard::releaseLock($lock);
+        }
+    }
+
+    /** @param array<string, mixed> $data */
+    private function runInstall(array $data): bool
     {
         // Reset state tracking
         $this->envWritten = false;
@@ -412,6 +435,9 @@ class Installer
                 $dbPath = $this->rootPath . '/' . $dbPath;
             }
 
+            if ($this->isEnvFile($dbPath)) {
+                throw new \RuntimeException("{$dbPath} is the configuration file. Choose another path for the database; nothing was changed.");
+            }
             if (!InstallGuard::sqliteIsEmpty($dbPath)) {
                 throw new \RuntimeException("{$dbPath} already exists and is not empty. Move it away or choose another path; nothing was changed.");
             }
@@ -468,6 +494,27 @@ class Installer
             // Test that we have proper privileges
             $this->testMySQLPrivileges();
         }
+    }
+
+    /** Whether a path names .env, or the file .env links to (Docker), existing or not. */
+    private function isEnvFile(string $path): bool
+    {
+        $resolve = static function (string $file): string {
+            for ($i = 0; $i < 20 && is_link($file); $i++) {
+                $target = (string) readlink($file);
+                $file = str_starts_with($target, '/') ? $target : dirname($file) . '/' . $target;
+            }
+            return (realpath(dirname($file)) ?: dirname($file)) . '/' . basename($file);
+        };
+        $env = $resolve($this->rootPath . '/.env');
+        $path = $resolve($path);
+        if ($path === $env) {
+            return true;
+        }
+        // Same file under another spelling: hard link, case-insensitive disk.
+        $a = @stat($path);
+        $b = @stat($env);
+        return $a !== false && $b !== false && $a['ino'] !== 0 && [$a['dev'], $a['ino']] === [$b['dev'], $b['ino']];
     }
 
     /**

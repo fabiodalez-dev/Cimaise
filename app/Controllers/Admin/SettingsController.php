@@ -341,24 +341,29 @@ class SettingsController extends BaseController
     }
 
     /**
-     * The result is printed unescaped inside a <style> element. "<" and ">"
-     * are valid CSS (range queries, child selectors) and are kept.
+     * Saving the result again changes nothing. "<" and ">" are valid CSS (range
+     * queries, child selectors) and are kept: the templates print the value with
+     * the style_text filter, which keeps it inside its <style> element.
      */
     public static function sanitizeCustomCss(string $css): string
     {
-        $css = mb_substr(mb_scrub($css, 'UTF-8'), 0, 50000, 'UTF-8');
-        $css = (string) preg_replace([
-            '~</?(?:style|script)\b[^<>]*>~i', // pasted with its tags
-            '/<!--.*?-->/s',
-        ], '', $css);
+        // Browsers send line breaks as CRLF but count them as one character.
+        $css = str_replace(["\r\n", "\r"], "\n", mb_scrub($css, 'UTF-8'));
+        $css = mb_substr($css, 0, 50000, 'UTF-8');
+        do {
+            $before = $css;
+            $css = (string) preg_replace([
+                '~</?(?:style|script)\b[^<>]*>~i', // pasted with its tags
+                '/<!--.*?-->/s',
+            ], '', $css);
+        } while ($css !== $before); // a removal can join the pieces of another tag
         // Remote code: javascript:/data: URLs, @import, old IE expression() and behavior.
         $css = (string) preg_replace('/url\s*\(\s*[\'"]?\s*(?:javascript|data):/i', 'url(#blocked:', $css);
-        $css = (string) preg_replace('/@import\s+(?:url\s*\()?[^;]+;/i', '/* @import blocked */', $css);
+        $css = (string) preg_replace('/@import\s+(?!blocked \*\/)(?:url\s*\()?[^;]+;/i', '/* @import blocked */', $css);
         $css = (string) preg_replace('/expression\s*\(/i', '/* expression blocked */ (', $css);
         $css = (string) preg_replace('/behavior\s*:\s*url\s*\([^)]+\)/i', '/* behavior blocked */', $css);
-        // Last, so no removal above can join the pieces again: only "</" can
-        // close the element, and in a CSS string "\/" still means "/".
-        return trim(str_replace('</', '<\\/', $css));
+        // The notes above can make it longer than what the next save accepts.
+        return trim(mb_substr(trim($css), 0, 50000, 'UTF-8'));
     }
 
     public function generateImages(Request $request, Response $response): Response

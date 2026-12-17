@@ -177,7 +177,7 @@ class RateLimitMiddleware implements MiddlewareInterface
             $response = $handler->handle($request);
         } catch (\Throwable $e) {
             if ($slot !== null) {
-                $this->ledger->settle($file, $slot, null, $now);
+                $this->ledger->settle($file, $slot, null, time());
             }
             throw $e;
         }
@@ -251,7 +251,7 @@ class RateLimitMiddleware implements MiddlewareInterface
         // Only touch the counter when there is something to record or release.
         $success = $isSuccessfulAuth ? true : ($isFailedAttempt || $isDownloadFailure ? false : null);
         if ($slot !== null || $success !== null) {
-            $this->ledger->settle($file, $slot, $success, $now);
+            $this->ledger->settle($file, $slot, $success, time());
         }
 
         return $response;

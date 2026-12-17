@@ -43,9 +43,10 @@ final readonly class ImageAttachmentService
 
     /**
      * @param array<string, mixed> $source Full images row of the photo to copy.
-     * @return int ID of the new image. Sizes that could not be copied are queued.
+     * @return array{id: int, complete: bool} The new image. Sizes that could not be
+     *         copied are queued; not complete when some are neither there nor queued.
      */
-    public function attach(array $source, int $albumId): int
+    public function attach(array $source, int $albumId): array
     {
         $pdo = $this->db->pdo();
         $sourceId = (int) $source['id'];
@@ -102,8 +103,7 @@ final readonly class ImageAttachmentService
             throw $e;
         }
 
-        $this->complete($newId, $protected, $hasPreview);
-        return $newId;
+        return ['id' => $newId, 'complete' => $this->complete($newId, $protected, $hasPreview)];
     }
 
     /**
@@ -156,20 +156,48 @@ final readonly class ImageAttachmentService
         }
     }
 
-    /** The album page needs a preview at once; the queue makes everything else. */
-    private function complete(int $imageId, bool $protected, bool $hasPreview): void
+    /**
+     * The album page needs a preview at once; the queue makes everything else.
+     *
+     * @return bool Whether every size exists or will be made by the queue.
+     */
+    private function complete(int $imageId, bool $protected, bool $hasPreview): bool
+    {
+        $queued = $this->attempt($imageId, fn () => (new ImageJobQueue($this->db))->enqueue($imageId));
+        $uploads = new UploadService($this->db);
+        if (!$hasPreview) {
+            $this->attempt($imageId, static fn () => $uploads->generateVariantsForImage($imageId, false, 'sm', 'jpg'));
+        }
+        if ($protected) {
+            $this->attempt($imageId, static fn () => $uploads->generateBlurredVariant($imageId));
+        }
+        return $queued || $this->hasEveryVariant($imageId, $protected);
+    }
+
+    /** The photo is already saved: a failed step must not stop the next ones. */
+    private function attempt(int $imageId, callable $step): bool
     {
         try {
-            (new ImageJobQueue($this->db))->enqueue($imageId);
-            $uploads = new UploadService($this->db);
-            if (!$hasPreview) {
-                $uploads->generateVariantsForImage($imageId, false, 'sm', 'jpg');
-            }
-            if ($protected) {
-                $uploads->generateBlurredVariant($imageId);
-            }
+            $step();
+            return true;
         } catch (\Throwable $e) {
             Logger::warning('Attached photo not fully generated yet', ['image_id' => $imageId, 'error' => $e->getMessage()], 'upload');
+            return false;
         }
+    }
+
+    private function hasEveryVariant(int $imageId, bool $protected): bool
+    {
+        [$formats, $variants] = (new VariantMaintenanceService($this->db))->resolveEnabledFormatsAndVariants(new SettingsService($this->db));
+        $expected = $protected ? ['blur.jpg'] : [];
+        foreach ($variants as $variant) {
+            foreach ($formats as $format) {
+                $expected[] = $variant . '.' . $format;
+            }
+        }
+        $rows = $this->db->pdo()->prepare('SELECT variant, format FROM image_variants WHERE image_id = ?');
+        $rows->execute([$imageId]);
+        $existing = array_map(static fn (array $row): string => $row['variant'] . '.' . $row['format'], $rows->fetchAll(\PDO::FETCH_ASSOC));
+        return array_diff($expected, $existing) === [];
     }
 }

@@ -263,15 +263,16 @@ class CustomFieldService
     }
 
     /**
-     * Tell chosen options from typed text, which may be a number too.
-     * "option:ID" is always an option. A bare number is an option ID only when
-     * this type has an option with that ID; callers whose form marks its
-     * options pass $bareIds = false. Text equal to an option selects it.
+     * Tell chosen options from typed text, which may be any text, numbers too.
+     * A form that marks its options sends "$optionMark:ID" for them, with a mark
+     * made up for that page so that no text looks like one. Without a mark, a
+     * bare number is an option ID when this type has an option with that ID.
+     * Text equal to an option selects it.
      *
      * @param array<array-key, mixed> $values
      * @return list<array{0: int|null, 1: string|null}> [field_value_id, custom_value]
      */
-    private function resolveValues(int $fieldTypeId, array $values, bool $bareIds): array
+    private function resolveValues(int $fieldTypeId, array $values, ?string $optionMark): array
     {
         $options = [];
         foreach ($this->getFieldValues($fieldTypeId) as $option) {
@@ -284,12 +285,12 @@ class CustomFieldService
             }
             $text = (string) $value;
             $id = null;
-            if (preg_match('/^option:(\d+)$/D', $text, $match)) {
+            if ($optionMark !== null && preg_match('/^' . preg_quote($optionMark, '/') . ':(\d+)$/D', $text, $match)) {
                 if (!isset($options[(int) $match[1]])) {
                     continue; // deleted meanwhile
                 }
                 $id = (int) $match[1];
-            } elseif ($bareIds && preg_match('/^[1-9]\d*$/D', $text) && isset($options[(int) $text])) {
+            } elseif ($optionMark === null && preg_match('/^[1-9]\d*$/D', $text) && isset($options[(int) $text])) {
                 $id = (int) $text;
             } elseif (($found = array_search($text, $options, true)) !== false) {
                 $id = $found;
@@ -302,9 +303,9 @@ class CustomFieldService
     /**
      * Assign metadata to an image
      */
-    public function setImageMetadata(int $imageId, int $fieldTypeId, array $values, bool $isOverride = false, bool $bareIds = true): void
+    public function setImageMetadata(int $imageId, int $fieldTypeId, array $values, bool $isOverride = false, ?string $optionMark = null): void
     {
-        $resolved = $this->resolveValues($fieldTypeId, $values, $bareIds);
+        $resolved = $this->resolveValues($fieldTypeId, $values, $optionMark);
 
         // Remove existing values for this type
         $stmt = $this->db->prepare(
@@ -366,9 +367,9 @@ class CustomFieldService
     /**
      * Assign multiple metadata values to an album
      */
-    public function setAlbumMetadata(int $albumId, int $fieldTypeId, array $values, bool $bareIds = true): void
+    public function setAlbumMetadata(int $albumId, int $fieldTypeId, array $values, ?string $optionMark = null): void
     {
-        $resolved = $this->resolveValues($fieldTypeId, $values, $bareIds);
+        $resolved = $this->resolveValues($fieldTypeId, $values, $optionMark);
 
         // Remove only non-auto-added values for this type
         $stmt = $this->db->prepare(

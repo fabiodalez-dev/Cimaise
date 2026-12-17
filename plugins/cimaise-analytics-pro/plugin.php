@@ -264,6 +264,8 @@ class CimaiseAnalyticsProPlugin
             'category' => 'engagement',
             'action' => 'view_page',
             'label' => $path,
+            // Where the visitor came from; the Referer header of the beacon is this site.
+            'referrer' => (string) ($pageData['referrer'] ?? ''),
             // The raw referrer, user agent and session id never belong here:
             // the event columns hold what the privacy settings allow.
             'metadata' => ['referrer_category' => $this->categorizeReferrer((string) ($pageData['referrer'] ?? ''))]
@@ -310,7 +312,7 @@ class CimaiseAnalyticsProPlugin
      */
     public function trackImageDownload(int $imageId, array $imageData): void
     {
-        if (!$this->analytics) {
+        if (!$this->analytics?->tracksVisitors()) {
             return;
         }
 
@@ -331,7 +333,7 @@ class CimaiseAnalyticsProPlugin
      */
     public function trackSearch(string $query, array $results): void
     {
-        if (!$this->analytics) {
+        if (!$this->analytics?->tracksVisitors()) {
             return;
         }
 

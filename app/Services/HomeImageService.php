@@ -127,11 +127,11 @@ class HomeImageService
     ): array {
         $pdo = $this->db->pdo();
         $excluded = array_values(array_unique(array_filter(array_map(intval(...), $excludeImageIds), static fn (int $id): bool => $id > 0)));
-        $where = 'a.is_published = 1'
+        $eligible = 'a.is_published = 1'
             . ($includeNsfw ? '' : ' AND a.is_nsfw = 0')
             . (new HomeAlbumVisibility($this->db))->eligibleSql()
-            . $this->classicAlbumLimitSql()
-            . ($excluded === [] ? '' : ' AND i.id NOT IN (' . implode(',', $excluded) . ')');
+            . $this->classicAlbumLimitSql();
+        $where = $eligible . ($excluded === [] ? '' : ' AND i.id NOT IN (' . implode(',', $excluded) . ')');
 
         $rows = $pdo->query("
             SELECT i.album_id, COUNT(*) AS photos, MAX(i.id) AS newest
@@ -175,19 +175,7 @@ class HomeImageService
                 }
             }
 
-            $candidates = $pdo->query("
-                SELECT i.album_id, i.id
-                FROM images i
-                JOIN albums a ON a.id = i.album_id
-                WHERE {$where} AND i.album_id IN (" . implode(',', array_keys($quota)) . ')
-                ORDER BY i.album_id, i.id
-            ')->fetchAll(\PDO::FETCH_COLUMN | \PDO::FETCH_GROUP);
-            $ids = [];
-            foreach ($quota as $albumId => $wanted) {
-                $pool = $candidates[$albumId] ?? [];
-                shuffle($pool);
-                array_push($ids, ...array_map(intval(...), array_slice($pool, 0, $wanted)));
-            }
+            $ids = $this->pickIds($quota, $eligible, $excluded);
             shuffle($ids);
         } finally {
             if ($seed !== null) {
@@ -196,21 +184,58 @@ class HomeImageService
             }
         }
 
-        $result['images'] = $this->loadImages($ids);
+        $result['images'] = $this->loadImages($ids, $where);
+        $result['newAlbumIds'] = array_values(array_intersect($result['newAlbumIds'], array_column($result['images'], 'album_id')));
 
         return $result;
     }
 
     /**
+     * Random photos of each album, chosen by the database: an album can hold
+     * far more photos than the page needs. One statement for all albums.
+     *
+     * @param array<int, int> $quota Album ID => number of photos, at most MAX_FETCH_LIMIT albums
+     * @param int[] $excluded
+     * @return list<int>
+     */
+    private function pickIds(array $quota, string $eligible, array $excluded): array
+    {
+        $pdo = $this->db->pdo();
+        // Each part below lists only the exclusions of its own album, so a long
+        // list is not repeated for every album.
+        $shown = $excluded === [] ? [] : $pdo->query(
+            'SELECT album_id, id FROM images WHERE id IN (' . implode(',', $excluded) . ')'
+        )->fetchAll(\PDO::FETCH_COLUMN | \PDO::FETCH_GROUP);
+
+        $parts = [];
+        foreach ($quota as $albumId => $wanted) {
+            $skip = isset($shown[$albumId]) ? ' AND i.id NOT IN (' . implode(',', array_map(intval(...), $shown[$albumId])) . ')' : '';
+            // Random order that also works with a seed, unlike RAND(): the
+            // factor keeps the product of a 32-bit ID inside 64 bits.
+            $order = '(i.id * ' . mt_rand(1, 0x3FFFFFFF) . ' + ' . mt_rand(0, 0x3FFFFFFF) . ') % 2147483647';
+            $parts[] = "SELECT id FROM (
+                SELECT i.id FROM images i JOIN albums a ON a.id = i.album_id
+                WHERE i.album_id = {$albumId} AND {$eligible}{$skip}
+                ORDER BY {$order}, i.id LIMIT {$wanted}
+            ) pick{$albumId}";
+        }
+        $ids = array_map(intval(...), $pdo->query(implode(' UNION ALL ', $parts))->fetchAll(\PDO::FETCH_COLUMN));
+        sort($ids); // UNION promises no order, and the seeded shuffle needs one
+
+        return $ids;
+    }
+
+    /**
      * @param int[] $ids
+     * @param string $where Who may be shown, checked again: an album can be withdrawn after the choice
      * @return list<array<string, mixed>> Rows in the order of $ids
      */
-    private function loadImages(array $ids): array
+    private function loadImages(array $ids, string $where): array
     {
         if ($ids === []) {
             return [];
         }
-        $rows = $this->db->pdo()->query('
+        $rows = $this->db->pdo()->query("
             SELECT i.id, i.album_id, i.original_path, i.width, i.height, i.alt_text, i.caption,
                    a.title as album_title, a.slug as album_slug, a.excerpt as album_description,
                    GROUP_CONCAT(c.slug) as category_slugs
@@ -218,7 +243,7 @@ class HomeImageService
             JOIN albums a ON a.id = i.album_id
             LEFT JOIN album_category ac ON ac.album_id = a.id
             LEFT JOIN categories c ON c.id = ac.category_id
-            WHERE i.id IN (' . implode(',', array_map(intval(...), $ids)) . ')
+            WHERE {$where} AND i.id IN (" . implode(',', array_map(intval(...), $ids)) . ')
             GROUP BY i.id
         ')->fetchAll(\PDO::FETCH_ASSOC);
         $byId = array_column($this->normalizeCategorySlugs($rows), null, 'id');

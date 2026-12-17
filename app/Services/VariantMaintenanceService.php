@@ -113,6 +113,8 @@ class VariantMaintenanceService
         $deadline = $timeBudget > 0 ? microtime(true) + $timeBudget : null;
         $storage = new ProtectedMediaStorage($this->db);
         $attachments = new ImageAttachmentService($this->db);
+        $queue = new ImageJobQueue($this->db);
+        $current = $pdo->prepare('SELECT path FROM image_variants WHERE id = ?');
         $oldPaths = [];
         $incomplete = [];
 
@@ -123,10 +125,18 @@ class VariantMaintenanceService
             }
             $imageId = (int) $row['image_id'];
             try {
-                $path = ImageProcessingLock::run($imageId, function () use ($pdo, $storage, $attachments, $row, $imageId): ?string {
+                $path = ImageProcessingLock::run($imageId, function () use ($pdo, $current, $queue, $storage, $attachments, $row, $imageId): string|false|null {
+                    // Regenerated since the list was read: its new file must stay.
+                    $current->execute([$row['id']]);
+                    $currentPath = $current->fetchColumn();
+                    $current->closeCursor();
+                    if ($currentPath !== $row['path']) {
+                        return false;
+                    }
                     $path = $attachments->copyVariant($row, $imageId, $storage->isImageProtected($imageId));
-                    // Matching the old path keeps a concurrent regeneration's row.
                     if ($path === null) {
+                        // Queued first: without its row nothing would look for this image again.
+                        $queue->enqueue($imageId);
                         $pdo->prepare('DELETE FROM image_variants WHERE id = ? AND path = ?')->execute([$row['id'], $row['path']]);
                     } else {
                         $pdo->prepare('UPDATE image_variants SET path = ? WHERE id = ? AND path = ?')->execute([$path, $row['id'], $row['path']]);
@@ -136,7 +146,7 @@ class VariantMaintenanceService
                 $oldPaths[(string) $row['path']] = true;
                 if ($path === null) {
                     $incomplete[$imageId] = true;
-                } else {
+                } elseif ($path !== false) {
                     $stats['repaired']++;
                 }
             } catch (\Throwable $e) {
@@ -145,11 +155,7 @@ class VariantMaintenanceService
             }
         }
 
-        $queue = new ImageJobQueue($this->db);
-        foreach (array_keys($incomplete) as $imageId) {
-            $queue->enqueue($imageId);
-            $stats['queued']++;
-        }
+        $stats['queued'] = count($incomplete);
         $this->releaseSourceFiles($storage, array_map(strval(...), array_keys($oldPaths)));
         Logger::info('Attached photo variants repaired', $stats, 'maintenance');
         return $stats;

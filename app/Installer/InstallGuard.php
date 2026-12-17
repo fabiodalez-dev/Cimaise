@@ -36,7 +36,7 @@ final class InstallGuard
     {
         $envFile = $root . '/.env';
         if (!self::hasEnv($root)) {
-            return self::sqliteHasUsers($root . '/database/database.sqlite') ? self::ORPHANED : self::OPEN;
+            return self::sqliteHasUsers($root . '/database/database.sqlite') === false ? self::OPEN : self::ORPHANED;
         }
         $content = is_readable($envFile) ? @file_get_contents($envFile) : false;
         if (!is_string($content)) {
@@ -58,7 +58,10 @@ final class InstallGuard
             if (!self::hasContent($path)) {
                 return self::isUntouchedTemplate($root, $env, $installedMarker) ? self::OPEN : self::DATABASE_MISSING;
             }
-            $installed = $installedMarker || self::sqliteHasUsers($path);
+            $installed = $installedMarker ?: self::sqliteHasUsers($path);
+            if ($installed === null) {
+                return self::UNVERIFIED;
+            }
         } else {
             $installed = $installedMarker;
             if (!$installed) {
@@ -85,6 +88,46 @@ final class InstallGuard
             return self::INSTALLED;
         }
         return self::isUntouchedTemplate($root, $env, $installedMarker) ? self::OPEN : self::UNVERIFIED;
+    }
+
+    /**
+     * One installation at a time, web wizard and console alike. Taken before
+     * the final state check and held until .env is written or rolled back: the
+     * lock ends with releaseLock() or with the process.
+     *
+     * @return resource|null null where the file system has no locks (some
+     *                       shared hosts): installing must stay possible there
+     */
+    public static function acquireLock(string $root)
+    {
+        $file = $root . '/database/.install.lock';
+        // Read-only is enough to lock a file left by the console's user.
+        $lock = @fopen($file, 'c') ?: @fopen($file, 'r');
+        if ($lock === false) {
+            throw new \RuntimeException('Directory database/ is not writable.');
+        }
+        if (flock($lock, LOCK_EX | LOCK_NB, $busy)) {
+            return $lock;
+        }
+        fclose($lock);
+        if ($busy === 1) {
+            throw new \RuntimeException('Another installation is running. Wait for it to finish, then reload the page or try again.');
+        }
+        error_log('Installer: this file system does not support locks');
+        return null;
+    }
+
+    /**
+     * The file itself stays: deleting it would let a waiting process and a new
+     * one lock two different files.
+     *
+     * @param resource|null $lock
+     */
+    public static function releaseLock($lock): void
+    {
+        if (is_resource($lock)) {
+            fclose($lock);
+        }
     }
 
     /** Whether .env exists with any content (an unreadable one counts). */
@@ -190,8 +233,8 @@ final class InstallGuard
         }
     }
 
-    /** Non-empty database with at least one user; unreadable counts as yes (fail closed). */
-    private static function sqliteHasUsers(string $path): bool
+    /** Whether the database has at least one user; null when it cannot be read. */
+    private static function sqliteHasUsers(string $path): ?bool
     {
         if (!self::hasContent($path)) {
             return false;
@@ -203,7 +246,7 @@ final class InstallGuard
             }
             return (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() > 0;
         } catch (\Throwable) {
-            return true;
+            return null;
         }
     }
 

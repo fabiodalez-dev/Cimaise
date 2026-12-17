@@ -195,15 +195,20 @@ function testDatabaseConnection(array $config): array
 }
 
 /**
- * Why the chosen database must not be installed into, or null when it is empty.
+ * Why the chosen database cannot be installed into, or null when it is empty.
  *
  * @param array<string, mixed> $config
  */
 function databaseNotEmptyError(array $config, ?PDO $pdo): ?string
 {
-    $empty = $config['type'] === 'sqlite'
-        ? InstallGuard::sqliteIsEmpty(dirname(__DIR__) . '/database/database.sqlite')
-        : InstallGuard::mysqlTables($pdo) === [];
+    try {
+        $empty = $config['type'] === 'sqlite'
+            ? InstallGuard::sqliteIsEmpty(dirname(__DIR__) . '/database/database.sqlite')
+            : InstallGuard::mysqlTables($pdo) === [];
+    } catch (PDOException $e) {
+        error_log('Installer DB check error: ' . $e->getMessage());
+        return 'The connection to the database was lost while checking it. Please try again.';
+    }
     if ($empty) {
         return null;
     }
@@ -750,12 +755,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // What this run created, for the rollback. Existing data is never touched.
         $sqliteBuildPath = null;
         $sqliteInstalled = false;
+        $sqlitePrevious = null; // the empty file that was there, set aside
         $mysqlClaimed = false;
         $envWritten = false;
-        $previousEnv = is_file($envPath) ? file_get_contents($envPath) : null;
+        $previousEnv = null;
         $pdo = null;
         $stmt = null;
+        $installLock = null;
         try {
+            $installLock = InstallGuard::acquireLock($rootPath);
+            // Another session may have finished since this request started.
+            if (InstallGuard::state($rootPath) !== InstallGuard::OPEN) {
+                throw new Exception('This site has been installed in the meantime; nothing was changed. Reload the page.');
+            }
+            $previousEnv = is_file($envPath) ? file_get_contents($envPath) : null;
+
             $dbConfig = $_SESSION['db_config'] ?? [];
             $adminData = $_SESSION['admin_data'] ?? [];
             $settingsData = $_SESSION['settings_data'] ?? [];
@@ -1027,6 +1041,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         @unlink($targetDbPath . $suffix);
                     }
                 }
+                if (file_exists($targetDbPath)) {
+                    $sqlitePrevious = $sqliteBuildPath . '.previous';
+                    if (!rename($targetDbPath, $sqlitePrevious)) {
+                        $sqlitePrevious = null;
+                        throw new Exception('Could not replace the empty database file. Check permissions.');
+                    }
+                }
                 if (!rename($sqliteBuildPath, $targetDbPath)) {
                     throw new Exception('Could not create the database file. Check permissions.');
                 }
@@ -1063,6 +1084,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             file_put_contents($markerDir . '/.installed', date('Y-m-d H:i:s'), LOCK_EX);
 
+            if ($sqlitePrevious !== null) {
+                @unlink($sqlitePrevious);
+            }
+
             // Clear session data
             session_destroy();
 
@@ -1097,6 +1122,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     @unlink($leftover . $suffix); // created by this run
                 }
             }
+            if ($sqlitePrevious !== null) {
+                rename($sqlitePrevious, $rootPath . '/database/database.sqlite');
+            }
+        } finally {
+            InstallGuard::releaseLock($installLock);
         }
     }
 }

@@ -320,7 +320,6 @@ class AlbumsController extends BaseController
         $slug = trim((string)($d['slug'] ?? ''));
         $categoryIds = array_values(array_filter(array_map(intval(...), (array)($d['categories'] ?? [])), static fn ($id) => $id > 0));
         $category_id = (int)($d['category_id'] ?? ($categoryIds[0] ?? 0));
-        if ($category_id <= 0) { $category_id = $this->fallbackCategory(); }
         $excerpt = trim(strip_tags((string)($d['excerpt'] ?? ''))) ?: null;
         $bodyRaw = trim((string)($d['body'] ?? '')) ?: null;
         $body = $bodyRaw ? \App\Support\Sanitizer::html($bodyRaw) : null;
@@ -376,7 +375,7 @@ class AlbumsController extends BaseController
             $allow_template_switch = 0;
         }
 
-        if ($title === '' || $category_id <= 0) {
+        if ($title === '') {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.title_category_required')];
             return $response->withHeader('Location', $this->redirect('/admin/albums/create'))->withStatus(302);
         }
@@ -388,22 +387,12 @@ class AlbumsController extends BaseController
         $published_at = $is_published ? date('Y-m-d H:i:s') : null;
         $pdo = $this->db->pdo();
 
-        // H7: Wrap slug check + album creation + pivot inserts in transaction
-        $pdo->beginTransaction();
-
-        // Ensure unique slug by appending numeric suffix if needed
-        $baseSlug = $slug;
-        $counter = 2;
-        $checkStmt = $pdo->prepare('SELECT COUNT(*) FROM albums WHERE slug = :s');
-        $checkStmt->execute([':s' => $slug]);
-        while ((int)$checkStmt->fetchColumn() > 0) {
-            $suffix = '-' . $counter++;
-            $slug = substr($baseSlug, 0, self::SLUG_MAX - strlen($suffix)) . $suffix;
-            $checkStmt->execute([':s' => $slug]);
-        }
-
-        // Try with template_id/custom_template_id, custom equipment fields, and SEO fields
         try {
+            // H7: Wrap slug check + album creation + pivot inserts in transaction
+            $pdo->beginTransaction();
+            if ($category_id <= 0) { $category_id = $this->fallbackCategory(); }
+            $slug = $this->uniqueSlug($slug);
+
             // The shorter statements are for schemas older than these columns.
             $this->executeForSchema([
                 ['INSERT INTO albums(title, slug, category_id, excerpt, body, shoot_date, show_date, is_published, published_at, sort_order, template_id, custom_template_id, album_page_template, custom_cameras, custom_lenses, custom_films, custom_developers, custom_labs, allow_downloads, is_nsfw, allow_template_switch, password_hash, seo_title, seo_description, seo_keywords, og_title, og_description, og_image_path, schema_type, schema_data, canonical_url, robots_index, robots_follow) VALUES(:t,:s,:c,:e,:b,:sd,:sh,:p,:pa,:o,:ti,:cti,:apt,:cc,:cl,:cf,:cd,:clab,:dl,:nsfw,:ats,:ph,:seo_title,:seo_desc,:seo_kw,:og_title,:og_desc,:og_img,:schema_type,:schema_data,:canonical_url,:robots_index,:robots_follow)', [
@@ -503,11 +492,12 @@ class AlbumsController extends BaseController
             if ($this->customFieldService) {
                 try {
                     $customFields = (array)($d['custom_fields'] ?? []);
+                    $optionMark = $this->customFieldOptionMark($d);
                     foreach ($customFields as $typeId => $values) {
                         // Filter empty values, keep both numeric IDs and string values
                         $values = array_filter((array)$values, fn ($v) => $v !== '' && $v !== null);
                         if ($values !== []) {
-                            $this->customFieldService->setAlbumMetadata($albumId, (int)$typeId, array_values($values), empty($d['custom_fields_marked']));
+                            $this->customFieldService->setAlbumMetadata($albumId, (int)$typeId, array_values($values), $optionMark);
                         }
                     }
                 } catch (\Throwable) {
@@ -787,24 +777,11 @@ class AlbumsController extends BaseController
             return $response->withHeader('Location', $this->redirect('/admin/albums/'.$id.'/edit'))->withStatus(302);
         }
 
-        // H7: Wrap old album read + slug check + update + pivot sync in transaction
-        $pdo = $this->db->pdo();
-        $pdo->beginTransaction();
-
-        // Get old album data to detect protection status changes (NSFW or password) and slug changes
-        $oldAlbum = $pdo->prepare('SELECT * FROM albums WHERE id = ?');
-        $oldAlbum->execute([$id]);
-        $oldAlbumData = $oldAlbum->fetch(\PDO::FETCH_ASSOC) ?: [];
-        $oldNsfw = (int)($oldAlbumData['is_nsfw'] ?? 0);
-        $oldHasPassword = !empty($oldAlbumData['password_hash']);
-        $wasProtected = $oldNsfw === 1 || $oldHasPassword;
-
         $d = (array)$request->getParsedBody();
         $title = trim((string)($d['title'] ?? ''));
         $slug = trim((string)($d['slug'] ?? ''));
         $categoryIds = array_values(array_filter(array_map(intval(...), (array)($d['categories'] ?? [])), static fn ($id) => $id > 0));
         $category_id = (int)($d['category_id'] ?? ($categoryIds[0] ?? 0));
-        if ($category_id <= 0) { $category_id = $this->fallbackCategory(); }
         $excerpt = trim(strip_tags((string)($d['excerpt'] ?? ''))) ?: null;
         $bodyRaw = trim((string)($d['body'] ?? '')) ?: null;
         $body = $bodyRaw ? \App\Support\Sanitizer::html($bodyRaw) : null;
@@ -860,37 +837,38 @@ class AlbumsController extends BaseController
             $allow_template_switch = 0;
         }
 
-        if ($title === '' || $category_id <= 0) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
+        if ($title === '') {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.title_category_required')];
             return $response->withHeader('Location', $this->redirect('/admin/albums/'.$id.'/edit'))->withStatus(302);
         }
-        [$title, $seoTitle, $ogTitle, $ogImagePath, $canonicalUrl, $schemaType] = $this->fitAlbumFields([
-            'title' => $title, 'seo_title' => $seoTitle, 'og_title' => $ogTitle,
-            'og_image_path' => $ogImagePath, 'canonical_url' => $canonicalUrl, 'schema_type' => $schemaType,
-        ], $oldAlbumData);
-        $slug = substr(\App\Support\Str::slugOr($slug !== '' ? $slug : $title, 'album'), 0, self::SLUG_MAX);
-        // Only the first publication stamps "now"; the date also survives a
-        // period offline, like in unpublish().
-        $published_at = $is_published
-            ? (empty($oldAlbumData['published_at']) ? date('Y-m-d H:i:s') : (string) $oldAlbumData['published_at'])
-            : ($oldAlbumData['published_at'] ?? null);
 
-        // Ensure unique slug by appending numeric suffix if needed (exclude current album)
-        $baseSlug = $slug;
-        $counter = 2;
-        $checkStmt = $pdo->prepare('SELECT COUNT(*) FROM albums WHERE slug = :s AND id != :id');
-        $checkStmt->execute([':s' => $slug, ':id' => $id]);
-        while ((int)$checkStmt->fetchColumn() > 0) {
-            $suffix = '-' . $counter++;
-            $slug = substr($baseSlug, 0, self::SLUG_MAX - strlen($suffix)) . $suffix;
-            $checkStmt->execute([':s' => $slug, ':id' => $id]);
-        }
-
-        // Try with template_id/custom_template_id, custom equipment fields, and SEO fields
+        $pdo = $this->db->pdo();
         try {
+            // H7: Wrap old album read + slug check + update + pivot sync in transaction
+            $pdo->beginTransaction();
+            if ($category_id <= 0) { $category_id = $this->fallbackCategory(); }
+
+            // Get old album data to detect protection status changes (NSFW or password) and slug changes
+            $albumStmt = $pdo->prepare('SELECT * FROM albums WHERE id = ?');
+            $albumStmt->execute([$id]);
+            $oldAlbumData = $albumStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+            $albumStmt->closeCursor();
+            $oldNsfw = (int)($oldAlbumData['is_nsfw'] ?? 0);
+            $oldHasPassword = !empty($oldAlbumData['password_hash']);
+            $wasProtected = $oldNsfw === 1 || $oldHasPassword;
+
+            [$title, $seoTitle, $ogTitle, $ogImagePath, $canonicalUrl, $schemaType] = $this->fitAlbumFields([
+                'title' => $title, 'seo_title' => $seoTitle, 'og_title' => $ogTitle,
+                'og_image_path' => $ogImagePath, 'canonical_url' => $canonicalUrl, 'schema_type' => $schemaType,
+            ], $oldAlbumData);
+            $slug = substr(\App\Support\Str::slugOr($slug !== '' ? $slug : $title, 'album'), 0, self::SLUG_MAX);
+            $slug = $this->uniqueSlug($slug, $id);
+            // Only the first publication stamps "now"; the date also survives a
+            // period offline, like in unpublish().
+            $published_at = $is_published
+                ? (empty($oldAlbumData['published_at']) ? date('Y-m-d H:i:s') : (string) $oldAlbumData['published_at'])
+                : ($oldAlbumData['published_at'] ?? null);
+
             // The shorter statements are for schemas older than these columns.
             $used = $this->executeForSchema([
                 ['UPDATE albums SET title=:t, slug=:s, category_id=:c, excerpt=:e, body=:b, shoot_date=:sd, show_date=:sh, is_published=:p, published_at=:pa, sort_order=:o, template_id=:ti, custom_template_id=:cti, album_page_template=:apt, allow_template_switch=:ats, custom_cameras=:cc, custom_lenses=:cl, custom_films=:cf, custom_developers=:cd, custom_labs=:clab, seo_title=:seo_title, seo_description=:seo_desc, seo_keywords=:seo_kw, og_title=:og_title, og_description=:og_desc, og_image_path=:og_img, schema_type=:schema_type, schema_data=:schema_data, canonical_url=:canonical_url, robots_index=:robots_index, robots_follow=:robots_follow WHERE id=:id', [
@@ -1024,12 +1002,13 @@ class AlbumsController extends BaseController
             if ($this->customFieldService) {
                 try {
                     $customFields = (array)($d['custom_fields'] ?? []);
+                    $optionMark = $this->customFieldOptionMark($d);
                     foreach ($customFields as $typeId => $values) {
                         // Filter empty values, keep both numeric IDs and string values
                         $values = array_filter((array)$values, fn ($v) => $v !== '' && $v !== null);
                         // Always call setAlbumMetadata even with empty values to clear manual entries
                         // while preserving auto_added values from plugins
-                        $this->customFieldService->setAlbumMetadata($id, (int)$typeId, array_values($values), empty($d['custom_fields_marked']));
+                        $this->customFieldService->setAlbumMetadata($id, (int)$typeId, array_values($values), $optionMark);
                     }
                 } catch (\Throwable) {
                     // Custom fields table may not exist yet
@@ -1047,6 +1026,10 @@ class AlbumsController extends BaseController
             if (isset($d['home_visibility_present'])) {
                 (new HomeAlbumVisibility($this->db))->save($id, isset($d['hide_from_home']));
             }
+            // Read before the commit: later the row may hold somebody else's changes.
+            $albumStmt->execute([$id]);
+            $newAlbumData = $albumStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+            $albumStmt->closeCursor();
             $pdo->commit();
 
             // Handle blur variant generation when protection status changes (NSFW or password)
@@ -1083,9 +1066,6 @@ class AlbumsController extends BaseController
             // Publish state / slug / content may have changed — refresh the sitemap.
             $this->regenerateSitemap();
 
-            $newAlbum = $pdo->prepare('SELECT * FROM albums WHERE id = ?');
-            $newAlbum->execute([$id]);
-            $newAlbumData = $newAlbum->fetch(\PDO::FETCH_ASSOC) ?: [];
             unset($oldAlbumData['password_hash'], $newAlbumData['password_hash']);
             \App\Support\Hooks::doAction('album_updated', $id, $oldAlbumData, $newAlbumData);
 
@@ -1586,7 +1566,7 @@ class AlbumsController extends BaseController
         }
 
         try {
-            $newId = (new ImageAttachmentService($this->db))->attach($src, $albumId);
+            $attached = (new ImageAttachmentService($this->db))->attach($src, $albumId);
         } catch (\Throwable $e) {
             \App\Support\Logger::error('Photo not attached', ['image_id' => $sourceId, 'album_id' => $albumId, 'error' => $e->getMessage()], 'admin');
             return $this->jsonResponse($response, ['ok' => false, 'error' => trans('admin.flash.error_generic')], 500);
@@ -1598,8 +1578,11 @@ class AlbumsController extends BaseController
         // Image set changed — refresh the image sitemap.
         $this->regenerateSitemap();
 
-        $response->getBody()->write(json_encode(['ok' => true,'id' => $newId]));
-        return $response->withHeader('Content-Type', 'application/json');
+        $payload = ['ok' => true, 'id' => $attached['id']];
+        if (!$attached['complete']) {
+            $payload['warning'] = trans('admin.flash.attach_incomplete');
+        }
+        return $this->jsonResponse($response, $payload);
     }
 
     /**
@@ -1664,20 +1647,41 @@ class AlbumsController extends BaseController
         return array_values($values);
     }
 
+    /** Append a numeric suffix until no other album uses the slug. */
+    private function uniqueSlug(string $slug, int $albumId = 0): string
+    {
+        $base = $slug;
+        $counter = 2;
+        $check = $this->db->pdo()->prepare('SELECT COUNT(*) FROM albums WHERE slug = :s AND id <> :id');
+        $check->execute([':s' => $slug, ':id' => $albumId]);
+        while ((int) $check->fetchColumn() > 0) {
+            $suffix = '-' . $counter++;
+            $slug = substr($base, 0, self::SLUG_MAX - strlen($suffix)) . $suffix;
+            $check->execute([':s' => $slug, ':id' => $albumId]);
+        }
+        return $slug;
+    }
+
+    /**
+     * What the form put before the IDs of its custom field options, or null
+     * when it does not mark them.
+     *
+     * @param array<array-key, mixed> $form
+     */
+    private function customFieldOptionMark(array $form): ?string
+    {
+        $mark = $form['custom_fields_marked'] ?? null;
+        return is_string($mark) && $mark !== '' ? $mark : null;
+    }
+
     /** Albums saved by older versions under a title without Latin letters have no address. */
     private function repairEmptySlugs(): void
     {
         try {
             $pdo = $this->db->pdo();
-            $exists = $pdo->prepare('SELECT 1 FROM albums WHERE slug = ?');
             $update = $pdo->prepare("UPDATE albums SET slug = ? WHERE id = ? AND slug = ''");
             foreach ($pdo->query("SELECT id, title FROM albums WHERE slug = ''")->fetchAll(\PDO::FETCH_ASSOC) as $album) {
-                $slug = substr(\App\Support\Str::slugOr((string) $album['title'], 'album'), 0, 200);
-                $exists->execute([$slug]);
-                if ($exists->fetchColumn() !== false) {
-                    $slug .= '-' . $album['id'];
-                }
-                $exists->closeCursor();
+                $slug = $this->uniqueSlug(substr(\App\Support\Str::slugOr((string) $album['title'], 'album'), 0, self::SLUG_MAX), (int) $album['id']);
                 $update->execute([$slug, $album['id']]);
                 $this->invalidatePageCaches($slug, (int) $album['id']);
             }

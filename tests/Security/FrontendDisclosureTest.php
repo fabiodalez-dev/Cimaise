@@ -95,6 +95,33 @@ final class FrontendDisclosureTest extends TestCase
         self::assertStringNotContainsString('45.437', $body);
     }
 
+    public function testAnUnlockedAlbumLeavesTheListWhenItsPasswordChanges(): void
+    {
+        $api = new class($this->db, Twig::create(dirname(__DIR__, 2) . '/app/Views')) extends ApiController {
+            public ?\Closure $afterCheck = null;
+
+            protected function ensureSession(): void {}
+
+            protected function hasAlbumPasswordAccess(int $albumId, ?string $currentHash = null): bool
+            {
+                $access = parent::hasAlbumPasswordAccess($albumId, $currentHash);
+                ($this->afterCheck ?? static fn () => null)();
+                return $access;
+            }
+        };
+        $total = static function () use ($api): int {
+            // A page past the end: only the totals are read, no card is rendered.
+            $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/albums')->withQueryParams(['page' => '9']);
+            $response = $api->albums($request, (new ResponseFactory())->createResponse());
+            return json_decode((string) $response->getBody(), true)['pagination']['total'];
+        };
+        self::assertSame(1, $total());
+        $_SESSION['album_access'] = [2 => time()];
+        self::assertSame(2, $total());
+        $api->afterCheck = fn () => $this->db->execute("UPDATE albums SET password_hash = 'changed' WHERE id = 2");
+        self::assertSame(1, $total(), 'changed between the check and the list');
+    }
+
     public function testGpsPrivacyHelper(): void
     {
         self::assertSame(45.44, GpsPrivacy::mask('45.4371234', false));

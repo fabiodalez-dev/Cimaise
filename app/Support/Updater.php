@@ -2067,6 +2067,10 @@ class Updater
             // Clean up orphan files
             $this->debugLog('INFO', 'Cleaning orphan files');
             $this->cleanupOrphanFiles($sourcePath);
+            $exposed = $this->removePublicPluginCode();
+            if ($exposed !== []) {
+                throw new Exception(sprintf('Cannot remove old plugin code from the web root: %s. Delete it, then run the update again.', $exposed[0]));
+            }
 
             // Run database migrations
             $this->debugLog('INFO', 'Running database migrations', [
@@ -2130,9 +2134,7 @@ class Updater
                     $this->debugLog('INFO', 'Rollback completed');
                     $this->deleteDirectory($appBackupPath);
                 } else {
-                    // Out of storage/tmp, which is emptied automatically.
-                    $kept = $this->backupPath . '/app_files_' . date('Y-m-d_His');
-                    $kept = @rename($appBackupPath, $kept) ? $kept : $appBackupPath;
+                    $kept = $this->keepAppBackup($appBackupPath);
                     $this->debugLog('ERROR', 'Rollback incomplete', ['backup' => $kept, 'failures' => $failures]);
                     $error .= sprintf(
                         ' The previous files could not all be restored (%d errors, first: %s). They are kept in %s.',
@@ -2140,6 +2142,9 @@ class Updater
                         $failures[0],
                         $kept
                     );
+                    if ($kept === $appBackupPath) {
+                        $error .= ' That folder is temporary and is deleted after an hour: copy it elsewhere now.';
+                    }
                 }
             }
 
@@ -2152,6 +2157,22 @@ class Updater
                 'error' => $error
             ];
         }
+    }
+
+    /**
+     * Move the saved files out of reach of cleanupOldTempDirs(). When
+     * storage/backups does not take them (another filesystem, not writable), a
+     * name the cleanup ignores protects them where they are.
+     */
+    private function keepAppBackup(string $appBackupPath): string
+    {
+        $name = '/app_files_' . date('Y-m-d_His') . '_' . bin2hex(random_bytes(4));
+        foreach ([$this->backupPath, dirname($appBackupPath)] as $dir) {
+            if (@rename($appBackupPath, $dir . $name)) {
+                return $dir . $name;
+            }
+        }
+        return $appBackupPath;
     }
 
     /**
@@ -2341,6 +2362,9 @@ class Updater
                 if (is_dir($this->rootPath . '/' . $dir)) {
                     $this->backupPathTo($backupPath, $dir);
                 }
+            }
+            foreach ($this->publicPluginCode() as $relativePath) {
+                $this->backupPathTo($backupPath, $relativePath);
             }
             foreach ($this->packageEntries($packagePath) as $relativePath => $item) {
                 $current = $this->rootPath . '/' . $relativePath;
@@ -2547,6 +2571,48 @@ class Updater
                 }
             }
         }
+    }
+
+    /**
+     * Releases up to 1.5.1 shipped a full copy of a plugin, PHP included, under
+     * public/plugins. Everything there that is not a static file is such a
+     * leftover: published templates only contain the types listed here. Links
+     * (a git checkout, the Docker image) are neither followed nor reported.
+     *
+     * @return list<string> Paths relative to the application root
+     */
+    private function publicPluginCode(): array
+    {
+        $static = ['css', 'js', 'map', 'jpg', 'jpeg', 'png', 'svg', 'gif', 'webp', 'avif', 'ico', 'woff', 'woff2', 'ttf', 'otf'];
+        $base = $this->rootPath . '/public/plugins';
+        if (is_link($base) || !is_dir($base)) {
+            return [];
+        }
+        $code = [];
+        foreach (glob($base . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+            $slug = basename($dir);
+            if (is_link($dir) || (!is_file($dir . '/plugin.php') && !is_dir($this->rootPath . '/plugins/' . $slug))) {
+                continue;
+            }
+            foreach ($this->treeEntries($dir) as $relativePath => $item) {
+                if (!$item->isLink() && $item->isFile() && !in_array(strtolower($item->getExtension()), $static, true)) {
+                    $code[] = 'public/plugins/' . $slug . '/' . $relativePath;
+                }
+            }
+        }
+        return $code;
+    }
+
+    /** @return list<string> What could not be removed, relative to the application root */
+    private function removePublicPluginCode(): array
+    {
+        $failed = [];
+        foreach ($this->publicPluginCode() as $relativePath) {
+            if (!$this->safeUnlink($this->rootPath . '/' . $relativePath)) {
+                $failed[] = $relativePath;
+            }
+        }
+        return $failed;
     }
 
     /**
@@ -2787,7 +2853,6 @@ class Updater
                 } catch (\Throwable) {
                     // SQLite already rolled back on its own
                 }
-                $this->db->pdo()->exec('PRAGMA foreign_keys = ON');
             }
             $this->debugLog('ERROR', 'Migration error', [
                 'error' => $e->getMessage(),
@@ -2798,6 +2863,12 @@ class Updater
                 'executed' => $executed,
                 'error' => $e->getMessage()
             ];
+        } finally {
+            // On every way out, a BEGIN that never got its lock included: the
+            // request that repairs a site goes on with this connection.
+            if ($this->db->isSqlite()) {
+                $this->db->pdo()->exec('PRAGMA foreign_keys = ON');
+            }
         }
     }
 
@@ -2825,6 +2896,9 @@ class Updater
      * migrations, so go back to where the oldest unfinished update began.
      * Migrations already recorded are skipped. An install without unfinished
      * updates keeps its version: a fresh one has the full schema and no history.
+     *
+     * @throws \PDOException when the log exists but cannot be read: that is not
+     *                       the same as having nothing to repair
      */
     private function migrationStartVersion(string $currentVersion): string
     {
@@ -2833,8 +2907,11 @@ class Updater
             $rows = $this->db->pdo()->query(
                 "SELECT DISTINCT from_version FROM update_logs WHERE status <> 'completed' AND to_version <> 'backup'"
             )->fetchAll(PDO::FETCH_COLUMN);
-        } catch (\PDOException) {
-            return $start; // no update was ever logged
+        } catch (\PDOException $e) {
+            if ($e->getCode() === '42S02' || str_contains($e->getMessage(), 'no such table')) {
+                return $start; // no update was ever logged
+            }
+            throw $e;
         }
         foreach ($rows as $version) {
             if (preg_match('/^[1-9]\d*\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/D', (string) $version) === 1
@@ -2847,7 +2924,8 @@ class Updater
 
     /**
      * Run the migrations an interrupted update left behind, on installs that
-     * already declare the new version. Called by public/index.php, at most once
+     * already declare the new version, and take plugin code left by earlier
+     * releases out of the web root. Called by public/index.php, at most once
      * per content of version.json; never throws.
      */
     public static function repairMissedMigrations(Database $db, string $rootPath, string $marker, string $fingerprint): void
@@ -2870,6 +2948,11 @@ class Updater
                 return; // an update is running
             }
             $updater = new self($db);
+            // The update to this version ran on the code of the previous one.
+            $exposed = $updater->removePublicPluginCode();
+            if ($exposed !== []) {
+                error_log('[Updater] Cannot remove old plugin code from the web root: ' . implode(', ', $exposed));
+            }
             $current = $updater->getCurrentVersion();
             $start = $updater->migrationStartVersion($current);
             $result = ['success' => true, 'executed' => [], 'error' => null];
@@ -2879,7 +2962,7 @@ class Updater
                     $updater->clearRenderCaches();
                 }
             }
-            if ($result['success']) {
+            if ($result['success'] && $exposed === []) {
                 @file_put_contents($marker, $fingerprint, LOCK_EX);
                 if (is_file($failed)) {
                     $updater->safeUnlink($failed);

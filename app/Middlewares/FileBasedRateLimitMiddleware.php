@@ -94,7 +94,7 @@ class FileBasedRateLimitMiddleware implements MiddlewareInterface
                 $success = false;
             }
         } finally {
-            $this->ledger->settle($filePath, $slot, $success, $now);
+            $this->ledger->settle($filePath, $slot, $success, time());
         }
 
         // Never leak the internal auth-outcome signal to the client.
@@ -185,7 +185,7 @@ class FileBasedRateLimitMiddleware implements MiddlewareInterface
     public function cleanup(): int
     {
         $cleaned = 0;
-        $cutoffTime = time() - ($this->windowSec * 2); // Clean files older than 2x window
+        $cutoffTime = time() - max($this->windowSec * 2, AttemptLedger::PENDING_MAX_SEC); // Nothing in the file counts any more
 
         try {
             $files = glob($this->storageDir . '/' . $this->keyPrefix . '_*.json');

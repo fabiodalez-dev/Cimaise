@@ -43,9 +43,13 @@ class ApiController extends BaseController
         if (!$isAdmin) {
             // Locked albums are left out here and not after paging: dropping
             // them later gave short pages and totals that revealed them.
-            $unlocked = $this->unlockedAlbumIds();
-            $wheres[] = "(a.password_hash IS NULL OR a.password_hash = ''"
-                . ($unlocked === [] ? '' : ' OR a.id IN (' . implode(',', $unlocked) . ')') . ')';
+            $visible = ['a.password_hash IS NULL', "a.password_hash = ''"];
+            foreach ($this->unlockedAlbums() as $id => $hash) {
+                // With the hash: the password may change before the list is read.
+                $visible[] = "(a.id = {$id} AND a.password_hash = :unlocked{$id})";
+                $params[":unlocked{$id}"] = $hash;
+            }
+            $wheres[] = '(' . implode(' OR ', $visible) . ')';
         }
         if ($category) {
             $wheres[] = 'c.slug = :category';
@@ -148,9 +152,9 @@ class ApiController extends BaseController
      * Password-protected albums this visitor has unlocked, grants re-checked
      * against the current passwords.
      *
-     * @return list<int>
+     * @return array<int, string> Album ID => password hash the grant was checked against
      */
-    private function unlockedAlbumIds(): array
+    private function unlockedAlbums(): array
     {
         $granted = $_SESSION['album_access'] ?? null;
         $ids = is_array($granted) ? array_values(array_filter(array_map(intval(...), array_keys($granted)))) : [];
@@ -160,7 +164,7 @@ class ApiController extends BaseController
         $rows = $this->db->pdo()->query('SELECT id, password_hash FROM albums WHERE id IN (' . implode(',', $ids) . ')')->fetchAll();
         $rows = array_filter($rows, fn (array $row): bool => $this->hasAlbumPasswordAccess((int) $row['id'], (string) $row['password_hash']));
 
-        return array_values(array_map(static fn (array $row): int => (int) $row['id'], $rows));
+        return array_map(strval(...), array_column($rows, 'password_hash', 'id'));
     }
 
     public function albumImages(Request $request, Response $response, array $args): Response

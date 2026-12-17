@@ -164,10 +164,16 @@ class TemplateIntegrationService
             : $templateId;
 
         $stmt = $this->pdo->prepare(
-            'SELECT css_paths FROM custom_templates WHERE id = :id AND is_active = 1'
+            'SELECT css_paths, twig_path FROM custom_templates WHERE id = :id AND is_active = 1'
         );
         $stmt->execute([':id' => $customId]);
-        $cssPaths = $stmt->fetchColumn();
+        $template = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$template) {
+            return '';
+        }
+        // Also without CSS and JS: the template may use images of its own.
+        $this->publishTemplate((string) $template['twig_path']);
+        $cssPaths = $template['css_paths'];
 
         if (!$cssPaths) {
             return '';
@@ -201,10 +207,16 @@ class TemplateIntegrationService
             : $templateId;
 
         $stmt = $this->pdo->prepare(
-            'SELECT js_paths FROM custom_templates WHERE id = :id AND is_active = 1'
+            'SELECT js_paths, twig_path FROM custom_templates WHERE id = :id AND is_active = 1'
         );
         $stmt->execute([':id' => $customId]);
-        $jsPaths = $stmt->fetchColumn();
+        $template = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$template) {
+            return '';
+        }
+        // Also without CSS and JS: the template may use images of its own.
+        $this->publishTemplate((string) $template['twig_path']);
+        $jsPaths = $template['js_paths'];
 
         if (!$jsPaths) {
             return '';
@@ -264,6 +276,7 @@ class TemplateIntegrationService
         if (!$template) {
             return null;
         }
+        $this->publishTemplate((string) $template['twig_path']);
 
         $template['metadata'] = $this->decodeJson($template['metadata'] ?? null, []);
         $template['css_paths'] = $this->sanitizeAssetPaths($this->decodeJson($template['css_paths'] ?? '[]', []));
@@ -343,9 +356,13 @@ class TemplateIntegrationService
             return null;
         }
 
-        $this->assets->publish($cleanPath);
+        // An incomplete copy would mix missing, old and new files.
+        return $this->assets->publish($cleanPath) ? $cleanPath : null;
+    }
 
-        return $cleanPath;
+    private function publishTemplate(string $twigPath): void
+    {
+        $this->assets->publish((string) preg_replace('#^/?plugins/custom-templates-pro/#', '', $twigPath));
     }
 
     private function sanitizeAssetPaths(array $paths): array

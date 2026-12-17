@@ -181,4 +181,35 @@ final class ImageEngineTest extends TestCase
         $this->tmp[] = $p;
         return $p;
     }
+
+    public function testVipsWithoutColourManagementStillMakesAThumbnail(): void
+    {
+        if (class_exists(\Jcupitt\Vips\Image::class)) {
+            self::markTestSkipped('needs a stand-in for the libvips binding');
+        }
+        $code = <<<'PHP'
+            namespace Jcupitt\Vips {
+                class Image {
+                    /** @param array<string, mixed> $options */
+                    public static function thumbnail(string $source, int $width, array $options = []): self {
+                        if (isset($options['export_profile'])) { throw new \RuntimeException('class "icc_export" not found'); }
+                        return new self();
+                    }
+                }
+            }
+            namespace {
+                require $argv[1];
+                $thumbnail = new ReflectionMethod(App\Services\Imaging\ImageEngine::class, 'vipsThumbnail');
+                echo get_class($thumbnail->invoke(null, 'a.jpg', 10, true));
+                try { $thumbnail->invoke(null, 'a.jpg', 10, false); } catch (RuntimeException) { echo ' refused'; }
+            }
+            PHP;
+        $script = $this->tmpPath('.php');
+        file_put_contents($script, "<?php\n" . $code);
+        $process = proc_open([PHP_BINARY, $script, dirname(__DIR__, 2) . '/vendor/autoload.php'], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+        self::assertIsResource($process);
+        $output = (string) stream_get_contents($pipes[1]);
+        proc_close($process);
+        self::assertSame('Jcupitt\Vips\Image refused', $output);
+    }
 }

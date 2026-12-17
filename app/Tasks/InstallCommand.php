@@ -82,7 +82,7 @@ class InstallCommand extends Command
         $io->section('Installing Cimaise');
 
         try {
-            $installer->install($data);
+            $installer->install($data, (bool) $input->getOption('force'));
             $io->success('Cimaise installed successfully!');
 
             $io->note('Next steps:');

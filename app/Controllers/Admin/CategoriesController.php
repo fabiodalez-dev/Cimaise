@@ -24,30 +24,35 @@ class CategoriesController extends BaseController
     /**
      * Invalidate caches related to categories.
      * Uses tag-based invalidation for efficient bulk cache clearing.
+     * Never throws: the change is already saved when this runs.
      *
      * @param int|null $categoryId Category ID for tag-based invalidation
      */
     private function invalidateCategoryCache(?int $categoryId = null): void
     {
-        // Invalidate navigation cache
-        NavigationService::invalidateCache();
+        try {
+            // Invalidate navigation cache
+            NavigationService::invalidateCache();
 
-        // Invalidate page caches using tags
-        $settings = new SettingsService($this->db);
-        $pageCache = new PageCacheService($settings, $this->db);
+            // Invalidate page caches using tags
+            $settings = new SettingsService($this->db);
+            $pageCache = new PageCacheService($settings, $this->db);
 
-        if ($categoryId !== null) {
-            // Use tag-based invalidation for efficient bulk clearing
-            $pageCache->invalidateByTags(CacheTags::categoryRelated($categoryId));
-        } else {
-            // Fallback to direct invalidation
-            $pageCache->invalidateHome();
-            $pageCache->invalidateGalleries();
+            if ($categoryId !== null) {
+                // Use tag-based invalidation for efficient bulk clearing
+                $pageCache->invalidateByTags(CacheTags::categoryRelated($categoryId));
+            } else {
+                // Fallback to direct invalidation
+                $pageCache->invalidateHome();
+                $pageCache->invalidateGalleries();
+            }
+
+            // Re-warm in background: soft invalidation would otherwise serve the
+            // stale page once to the next visitor (usually the admin verifying).
+            \App\Services\CacheWarmService::scheduleWarm($this->db, ['home', 'galleries']);
+        } catch (\Throwable $e) {
+            \App\Support\Logger::warning('Category saved, page caches not invalidated', ['error' => $e->getMessage()], 'admin');
         }
-
-        // Re-warm in background: soft invalidation would otherwise serve the
-        // stale page once to the next visitor (usually the admin verifying).
-        \App\Services\CacheWarmService::scheduleWarm($this->db, ['home', 'galleries']);
     }
 
     public function index(Request $request, Response $response): Response
