@@ -33,12 +33,21 @@ jobs:
         run: |
           mkdir -p /tmp/cimaise-test-vendor
           docker run --rm -v "$PWD:/app:ro" -v /tmp/cimaise-test-vendor:/app/vendor composer:2 install --ignore-platform-reqs --no-interaction --no-progress --no-scripts
-          docker run --rm --entrypoint php -v /tmp/cimaise-test-vendor:/var/www/html/vendor:ro -v "$PWD/tests:/var/www/html/tests:ro" -v "$PWD/phpunit.xml:/var/www/html/phpunit.xml:ro" cimaise:test vendor/bin/phpunit -c phpunit.xml
+          docker run --rm --entrypoint php -v /tmp/cimaise-test-vendor:/var/www/html/vendor:ro -v "$PWD/tests:/var/www/html/tests:ro" -v "$PWD/.github:/var/www/html/.github:ro" -v "$PWD/phpunit.xml:/var/www/html/phpunit.xml:ro" cimaise:test vendor/bin/phpunit -c phpunit.xml
       - name: Verify complete prerelease package
         run: |
           docker create --name package-source cimaise:test
           mkdir -p /tmp/cimaise-package-source
           docker cp package-source:/var/www/html/. /tmp/cimaise-package-source/
+          # Migrations merged ahead of their release carry the next version: build
+          # that as a prerelease here. The real release still needs version.json bumped.
+          cd /tmp/cimaise-package-source
+          current=$(jq -r .version version.json)
+          newest=$(ls database/migrations | sed -nE 's/^migrate_([0-9.]+)_(sqlite|mysql)\.sql$/\1/p' | sort -V | tail -1)
+          if [ "$(printf '%s\n%s\n' "${current%%-*}" "$newest" | sort -V | tail -1)" != "${current%%-*}" ]; then
+            jq --arg v "$newest-ci.1" '.version = $v' version.json > /tmp/version.json
+            cat /tmp/version.json > version.json
+          fi
           docker run --rm --entrypoint bash -v /tmp/cimaise-package-source:/var/www/html cimaise:test -c 'apt-get update -qq && apt-get install -y --no-install-recommends jq rsync zip unzip >/dev/null && bash bin/build-release.sh --skip-build'
       - name: Verify upgrade from the published upstream baseline
         run: |
