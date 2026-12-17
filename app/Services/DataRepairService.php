@@ -36,7 +36,7 @@ final class DataRepairService
             if ($settings->get(self::DONE_KEY) === 'done') {
                 return;
             }
-            $count = $this->repairRichText($settings) + $this->repairCustomFields() + $this->repairEmptySlugs();
+            $count = $this->repairCustomFields() + $this->repairEmptySlugs() + $this->repairRichText($settings);
             // Always: an earlier attempt may have changed rows and failed later.
             (new PageCacheService($settings, $this->db))->clearAll();
             $settings->set(self::DONE_KEY, 'done');
@@ -81,27 +81,54 @@ final class DataRepairService
 
     /**
      * Versions before 1.5.2 read rich text as Latin-1 on every save and turned
-     * "é" into "Ã©".
+     * "é" into "Ã©". The texts as they were are kept in
+     * storage/backups/rich-text-before-1.5.2.json: the repair is a guess.
      *
      * @return int Number of texts changed
      */
-    public function repairRichText(SettingsService $settings): int
+    public function repairRichText(SettingsService $settings, ?string $backupFile = null): int
     {
-        $count = 0;
+        $changes = [];
         foreach (self::RICH_TEXT_SETTINGS as $key) {
             $value = $settings->get($key);
             if (is_string($value) && ($fixed = Sanitizer::repairEncoding($value)) !== $value) {
-                $settings->set($key, $fixed);
-                $count++;
+                $changes[] = ['setting' => $key, 'before' => $value, 'after' => $fixed];
             }
         }
-
-        $update = $this->db->pdo()->prepare('UPDATE albums SET body = ? WHERE id = ? AND body = ?');
         $rows = $this->db->pdo()->query("SELECT id, body FROM albums WHERE body IS NOT NULL AND body <> ''");
         foreach ($rows === false ? [] : $rows->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $fixed = Sanitizer::repairEncoding((string)$row['body']);
             if ($fixed !== $row['body']) {
-                $update->execute([$fixed, $row['id'], $row['body']]);
+                $changes[] = ['album' => (int)$row['id'], 'before' => (string)$row['body'], 'after' => $fixed];
+            }
+        }
+        if ($changes === []) {
+            return 0;
+        }
+
+        // Nothing is rewritten unless the old texts are safe on disk.
+        $backupFile ??= dirname(__DIR__, 2) . '/storage/backups/rich-text-before-1.5.2.json';
+        if (!is_dir(dirname($backupFile))) {
+            @mkdir(dirname($backupFile), 0775, true);
+        }
+        $kept = is_file($backupFile) ? json_decode((string)file_get_contents($backupFile), true) : [];
+        $kept = array_merge(is_array($kept) ? $kept : [], array_map(
+            static fn (array $change): array => array_diff_key($change, ['after' => true]) + ['saved_at' => gmdate('c')],
+            $changes
+        ));
+        $json = json_encode($kept, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($json === false || file_put_contents($backupFile, $json, LOCK_EX) !== strlen($json)) {
+            throw new \RuntimeException('Could not save the texts before repairing them');
+        }
+
+        $count = 0;
+        $update = $this->db->pdo()->prepare('UPDATE albums SET body = ? WHERE id = ? AND body = ?');
+        foreach ($changes as $change) {
+            if (isset($change['setting'])) {
+                $settings->set($change['setting'], $change['after']);
+                $count++;
+            } else {
+                $update->execute([$change['after'], $change['album'], $change['before']]);
                 $count += $update->rowCount();
             }
         }
