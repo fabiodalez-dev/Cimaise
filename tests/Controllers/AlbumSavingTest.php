@@ -9,6 +9,7 @@ use App\Services\CustomFieldService;
 use App\Services\ImageAttachmentService;
 use App\Services\SettingsService;
 use App\Support\Database;
+use App\Support\Hooks;
 use App\Support\Str;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -131,6 +132,13 @@ final class AlbumSavingTest extends TestCase
         self::assertStringStartsWith('album-', $slug);
         $repair->invoke($this->controller());
         self::assertSame($slug, $this->album($id)['slug']);
+
+        foreach (['trip', "trip-{$id}", 'trip-2'] as $taken) {
+            $this->create(['title' => 'Other', 'slug' => $taken]);
+        }
+        $this->db->pdo()->exec("UPDATE albums SET slug = '', title = 'Trip' WHERE id = {$id}");
+        $repair->invoke($this->controller());
+        self::assertSame('trip-3', $this->album($id)['slug']);
     }
 
     public function testThePublicationDateSurvivesAPeriodOffline(): void
@@ -157,8 +165,87 @@ final class AlbumSavingTest extends TestCase
 
         $fields->setAlbumMetadata($album, $iso, ['400']);
         self::assertSame([[$option, null]], $read(), 'text equal to an option selects it');
-        $this->update($album, ['title' => 'Fields', 'custom_fields_marked' => '1', 'custom_fields' => [$iso => ["option:{$option}", (string) $option]]]);
-        self::assertSame([[$option, null], [null, (string) $option]], $read());
+        $this->update($album, ['title' => 'Fields', 'custom_fields_marked' => 'option-77', 'custom_fields' => [$iso => ["option-77:{$option}", 'option-77:99999', (string) $option]]]);
+        self::assertSame([[$option, null], [null, (string) $option]], $read(), 'an option deleted meanwhile is left out');
+    }
+
+    public function testTextThatLooksLikeAnOptionMarkStaysText(): void
+    {
+        $album = (int) $this->create(['title' => 'Marks'])['id'];
+        $fields = new CustomFieldService($this->db->pdo());
+        $type = $fields->createFieldType(['name' => 'mark_x', 'label' => 'Mark']);
+        $option = $fields->createFieldValue($type, 'Chosen');
+        $read = fn (): array => $this->db->pdo()->query("SELECT field_value_id, custom_value FROM album_custom_fields WHERE album_id = {$album} ORDER BY id")->fetchAll(PDO::FETCH_NUM);
+        $texts = ['option:99999', "option:{$option}"];
+        $saved = [[null, $texts[0]], [null, $texts[1]], [$option, null]];
+
+        $this->update($album, ['title' => 'Marks', 'custom_fields' => [$type => [...$texts, (string) $option]]]);
+        self::assertSame($saved, $read(), 'form without marks');
+
+        // The real form, sent back as it is, then with another text typed in.
+        $twig = Twig::create(dirname(__DIR__, 2) . '/app/Views');
+        $source = (string) file_get_contents(dirname(__DIR__, 2) . '/app/Views/admin/albums/edit.twig');
+        self::assertSame(1, preg_match('/\{% set optionMark.*?<\/select>/s', $source, $match));
+        $html = $twig->getEnvironment()->createTemplate($match[0] . '{% endfor %}')->render([
+            'customFieldTypes' => [['id' => $type, 'label' => 'Mark']],
+            'customFieldValues' => [$type => $fields->getFieldValues($type)],
+            'albumCustomFields' => $fields->getAlbumMetadata($album),
+        ]);
+        preg_match('/name="custom_fields_marked" value="([^"]+)"/', $html, $mark);
+        preg_match_all('/<option value="([^"]+)" selected>/', $html, $values);
+        self::assertCount(3, $values[1]);
+        $this->update($album, ['title' => 'Marks', 'custom_fields_marked' => $mark[1], 'custom_fields' => [$type => $values[1]]]);
+        self::assertEqualsCanonicalizing($saved, $read(), 'marked form');
+    }
+
+    public function testALockedDatabaseIsReportedByTheForm(): void
+    {
+        $file = sys_get_temp_dir() . '/cimaise_album_lock_' . bin2hex(random_bytes(4)) . '.sqlite';
+        try {
+            $this->db = new Database(database: $file, isSqlite: true);
+            $this->db->pdo()->exec((string) file_get_contents(dirname(__DIR__, 2) . '/database/schema.sqlite.sql'));
+            $id = (int) $this->create(['title' => 'Before', 'category_id' => '1'])['id'];
+            $this->db->pdo()->exec('PRAGMA busy_timeout = 0');
+            $writer = new Database(database: $file, isSqlite: true);
+            $writer->pdo()->beginTransaction();
+
+            foreach (['1', ''] as $category) {
+                $request = $this->request(['title' => 'Locked', 'category_id' => $category])->withHeader('Accept', 'application/json');
+                $response = $this->controller()->store($request, new Response());
+                self::assertSame(400, $response->getStatusCode());
+                self::assertFalse(json_decode((string) $response->getBody(), true)['ok']);
+
+                $_SESSION['flash'] = [];
+                self::assertSame('Before', $this->update($id, ['title' => 'Locked', 'category_id' => $category])['title']);
+                self::assertSame(['danger'], array_column($_SESSION['flash'], 'type'));
+            }
+            $writer->pdo()->rollBack();
+            self::assertSame('After', $this->update($id, ['title' => 'After', 'category_id' => '1'])['title']);
+        } finally {
+            unset($writer);
+            array_map(unlink(...), glob($file . '*') ?: []);
+        }
+    }
+
+    public function testTheUpdateEventHoldsOnlyTheChangesOfItsRequest(): void
+    {
+        $id = (int) $this->create(['title' => 'Mine'])['id'];
+        // Another administrator saves as soon as this request expires the caches.
+        $this->db->pdo()->exec("INSERT INTO page_cache(cache_key, cache_type, data, data_hash, size_bytes, created_at, expires_at) VALUES('home', 'home', '{}', 'x', 2, '2020-01-01 00:00:00', '2999-01-01 00:00:00');
+            CREATE TRIGGER other_admin AFTER UPDATE ON page_cache BEGIN UPDATE albums SET title = 'Theirs' WHERE id = {$id}; END;
+            CREATE TRIGGER other_admin_delete AFTER DELETE ON page_cache BEGIN UPDATE albums SET title = 'Theirs' WHERE id = {$id}; END");
+        $seen = [];
+        $listener = static function (int $album, array $old, array $new) use (&$seen): void {
+            $seen = [$old['title'], $new['title']];
+        };
+        Hooks::addAction('album_updated', $listener, 10, 'album-saving-test');
+        try {
+            $saved = $this->update($id, ['title' => 'Mine, edited']);
+        } finally {
+            Hooks::removeHook('album_updated', $listener);
+        }
+        self::assertSame('Theirs', $saved['title'], 'the other save came after the commit');
+        self::assertSame(['Mine', 'Mine, edited'], $seen);
     }
 
     public function testAPhotoNeverMovesBehindAWeakerGate(): void

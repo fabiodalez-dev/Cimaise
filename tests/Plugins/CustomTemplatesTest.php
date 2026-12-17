@@ -46,13 +46,18 @@ final class CustomTemplatesTest extends TestCase
             'f-js' => $good('f-js', [], ['extra.js' => 'eval("1")']),
             'g-twig' => $good('g-twig', [], ['partial.twig' => "{{ ['id']|find('system') }}"]),
             'h-slug' => $good('../../h-slug'),
-            'i-good' => $good('i-good'),
+            'i-good' => $good('i-good', ['assets' => ['js' => ['script.js']]], [
+                'script.js' => "import('./helper.js');",
+                'helper.js' => "export const result = /x/.exec('x'); console.assert(result);",
+            ]),
+            'k-php' => $good('k-php', [], ['extra.js' => '<?= 1 ?>']),
+            'l-function' => $good('l-function', [], ['extra.js' => 'new Function("a")()']),
             'j-dup' => $good('a-good'),
         ]);
 
         $rows = $this->sandbox->database()->query('SELECT slug FROM custom_templates WHERE plugin_slug IS NULL ORDER BY slug')->fetchAll(PDO::FETCH_COLUMN);
         self::assertSame(['a-good', 'i-good'], $rows);
-        foreach (['b-type', 'c-version', 'd-name', 'e-escape', 'f-js', 'g-twig', 'h-slug'] as $slug) {
+        foreach (['b-type', 'c-version', 'd-name', 'e-escape', 'f-js', 'g-twig', 'h-slug', 'k-php', 'l-function'] as $slug) {
             self::assertDirectoryDoesNotExist($this->sandbox->root . self::ASSETS . 'galleries/' . $slug);
         }
         $page = $this->sandbox->request('/admin/custom-templates')['body'];
@@ -120,6 +125,49 @@ final class CustomTemplatesTest extends TestCase
         $home = $this->sandbox->request('/');
         self::assertSame(200, $home['status']);
         self::assertStringNotContainsString('id="my-home"', $home['body']);
+    }
+
+    public function testHomepageWithOnlyImagesIsPublishedAndDeletionCanBeRetried(): void
+    {
+        $this->upload('homepage', ['photo-home' => [
+            'metadata.json' => (string) json_encode(['type' => 'homepage', 'name' => 'Photo', 'slug' => 'photo-home', 'version' => '1.0.0', 'assets' => ['css' => [], 'js' => []]]),
+            'home.twig' => '<main id="photo-home"></main>',
+            'cover.jpg' => 'jpeg',
+        ]]);
+        $public = $this->sandbox->root . '/public' . self::ASSETS . 'homepages/photo-home';
+        self::assertFileExists($public . '/cover.jpg');
+        // A site whose template was uploaded before it was published at once.
+        unlink($public . '/cover.jpg');
+        $this->selectHome('custom_photo-home');
+        self::assertStringContainsString('id="photo-home"', $this->sandbox->request('/')['body']);
+        self::assertFileExists($public . '/cover.jpg');
+
+        $id = $this->sandbox->database()->query("SELECT id FROM custom_templates WHERE slug = 'photo-home'")->fetchColumn();
+        $delete = function () use ($id): int {
+            $this->sandbox->request('/admin/custom-templates/' . $id . '/delete', ['csrf' => $this->csrf('/admin/pages/home')]);
+
+            return (int) $this->sandbox->database()->query('SELECT COUNT(*) FROM custom_templates WHERE id = ' . (int) $id)->fetchColumn();
+        };
+        chmod($public, 0555);
+        clearstatcache();
+        if (!is_writable($public)) {
+            self::assertSame(1, $delete(), 'the record stays while the public copy does');
+            $this->plugin('uninstall');
+            $installed = $this->sandbox->database()->query("SELECT is_installed FROM plugin_status WHERE slug = 'custom-templates-pro'")->fetchColumn();
+            self::assertSame(1, (int) $installed);
+            self::assertFileExists($public . '/cover.jpg');
+        }
+        chmod($public, 0755);
+        self::assertSame(0, $delete());
+        self::assertDirectoryDoesNotExist($public);
+        self::assertDirectoryDoesNotExist($this->sandbox->root . self::ASSETS . 'homepages/photo-home');
+    }
+
+    public function testUploadPageScriptIsPublished(): void
+    {
+        $script = '/plugins/custom-templates-pro/assets/js/upload.js';
+        self::assertStringContainsString($script, $this->sandbox->request('/admin/custom-templates/upload')['body']);
+        self::assertFileEquals($this->sandbox->root . $script, $this->sandbox->root . '/public' . $script);
     }
 
     public function testContactEmailCanBeCleared(): void

@@ -108,6 +108,31 @@ final class AdminFormsTest extends TestCase
         self::assertArrayNotHasKey('GPS', json_decode($this->image()['exif'], true));
     }
 
+    public function testAPositionIsSavedAsAPair(): void
+    {
+        $position = function (): array {
+            $image = $this->image();
+            $raw = json_decode($image['exif'], true)['GPS'] ?? null;
+            return [$image['gps_lat'], $image['gps_lng'], $raw['lat'] ?? null, $raw['lng'] ?? null];
+        };
+        // One coordinate only: the other is the stored one.
+        $this->exif(['gps_lat' => '45.5']);
+        self::assertEquals([45.5, 2, 45.5, 2], $position());
+        $this->exif(['gps_lat' => '0', 'gps_lng' => '9']);
+        self::assertEquals([0, 9, 0, 9], $position());
+        // Emptying one removes the position, whatever came with it.
+        $this->exif(['gps_lat' => '', 'gps_lng' => '9']);
+        self::assertSame([null, null, null, null], $position());
+        // Half of a new position is refused.
+        $response = $this->exif(['gps_lat' => '', 'gps_lng' => '9', 'artist' => 'Nobody']);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame([null, null, null, null], $position());
+        self::assertSame('Ann', $this->image()['artist']);
+        // Nothing stored and nothing given is an ordinary save.
+        self::assertSame(200, $this->exif(['gps_lat' => '', 'gps_lng' => '', 'artist' => 'Bob'])->getStatusCode());
+        self::assertSame('Bob', $this->image()['artist']);
+    }
+
     public function testAFailedFileWriteIsNotReportedAsSuccess(): void
     {
         // An original that is not really a JPEG cannot be written.
@@ -199,7 +224,9 @@ final class AdminFormsTest extends TestCase
             'range query' => ['@media (400px <= width < 900px) { a > b { color: red } }', '@media (400px <= width < 900px) { a > b { color: red } }'],
             'pasted tags' => ['<style type="text/css">a{b:c}</style>', 'a{b:c}'],
             'multibyte' => ['a::before{content:"é"}', 'a::before{content:"é"}'],
-            'end tag in a string' => ['a{content:"</p>"}', 'a{content:"<\/p>"}'],
+            'end tag in a string' => ['a{content:"</p>"}', 'a{content:"</p>"}'],
+            'already escaped' => ['a{content:"<\/p>"}', 'a{content:"<\/p>"}'],
+            'line breaks of a form' => ["a{b:c}\r\nd{e:f}", "a{b:c}\nd{e:f}"],
         ];
     }
 
@@ -211,10 +238,66 @@ final class AdminFormsTest extends TestCase
 
     public function testCustomCssNeverClosesItsElement(): void
     {
-        foreach (['</style><script>x</script>', '<</style>/style>', '</sty<!-- -->le >', '<<!-- -->/style>', "</STYLE\n", '</style', '<@import x;/style>'] as $attack) {
-            self::assertStringNotContainsString('</', SettingsController::sanitizeCustomCss($attack), $attack);
+        $twig = new \Twig\Environment(new \Twig\Loader\ArrayLoader());
+        $twig->addExtension(new \App\Extensions\SecurityTwigExtension());
+        $blocks = [];
+        $views = dirname(__DIR__, 2) . '/app/Views';
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($views, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $source = (string) file_get_contents((string) $file);
+            $printed = preg_match_all('/\{\{-?\s*custom_css\b/', $source);
+            $found = preg_match_all('/<style[^>]*>(?:(?!<\/style).)*\{\{ custom_css\|style_text \}\}\s*<\/style>/s', $source, $match);
+            self::assertSame($printed, $found, $file . ' prints the custom CSS without its filter');
+            array_push($blocks, ...$match[0]);
         }
+        self::assertCount(3, $blocks);
+
+        foreach (['</style><script>x</script>', '<</style>/style>', '</sty<!-- -->le >', '<<!-- -->/style>', "</STYLE\n", '</style', '<@import x;/style>'] as $attack) {
+            foreach ([$attack, SettingsController::sanitizeCustomCss($attack)] as $stored) {
+                foreach ($blocks as $block) {
+                    $html = $twig->createTemplate($block)->render(['custom_css' => $stored]);
+                    self::assertSame(1, substr_count($html, '</'), $attack);
+                    self::assertStringEndsWith('</style>', $html);
+                }
+            }
+        }
+        $escaped = 'a{content:"<\/style>"}';
+        self::assertStringContainsString($escaped, $twig->createTemplate($blocks[0])->render(['custom_css' => $escaped]), 'saved by an older version');
         self::assertSame(50000, mb_strlen(SettingsController::sanitizeCustomCss(str_repeat('é', 60000))));
+    }
+
+    public function testSavingTheCustomCssAgainChangesNothing(): void
+    {
+        $full = 'a{content:"</span>"}' . str_repeat("\nb{c:d}", 7000);
+        $full = substr($full, 0, 49999) . '}';
+        self::assertSame($full, SettingsController::sanitizeCustomCss(str_replace("\n", "\r\n", $full)), 'nothing is cut');
+
+        $sheets = [
+            '@import url(x.css); a{b:c} d{e:f}',
+            '<sty<style>le>a{b:c}', '<!<!-- -->-- x -->a{b:c}',
+            'a{behavior: url(x.htc)} b{width: expression(1)} c{background:url(data:x)}',
+            str_repeat('a{background:url(data:x)}', 2000),
+        ];
+        foreach ($sheets as $sheet) {
+            $saved = SettingsController::sanitizeCustomCss($sheet);
+            self::assertSame($saved, SettingsController::sanitizeCustomCss($saved), substr($sheet, 0, 60));
+        }
+    }
+
+    public function testASavedCategoryOrderIsConfirmedWhenTheCacheFails(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->exec("INSERT INTO categories(id, name, slug, sort_order) VALUES(876562, 'Second', 'second-forms', 9);
+            INSERT INTO page_cache(cache_key, cache_type, data, data_hash, size_bytes, created_at, expires_at) VALUES('home', 'home', '{}', 'x', 2, '2020-01-01 00:00:00', '2999-01-01 00:00:00');
+            CREATE TRIGGER no_cache BEFORE UPDATE ON page_cache BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        $controller = new CategoriesController($this->db, Twig::create(dirname(__DIR__, 2) . '/app/Views'));
+        foreach (['reorder' => 'tree', 'reorderWordPress' => 'hierarchy'] as $method => $key) {
+            $pdo->exec('UPDATE categories SET sort_order = 9');
+            $request = (new ServerRequestFactory())->createServerRequest('POST', '/admin');
+            $request->getBody()->write((string) json_encode(['csrf' => 'admin-forms', $key => [['id' => 876562], ['id' => 876561]]]));
+            $response = $controller->$method($request, new Response());
+            self::assertSame([200, ['ok' => true]], [$response->getStatusCode(), json_decode((string) $response->getBody(), true)], $method);
+            self::assertSame([1, 0], array_map(intval(...), $pdo->query('SELECT sort_order FROM categories WHERE id IN (876561, 876562) ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)));
+        }
     }
 
     private function category(array $body, ?string $image = null): void

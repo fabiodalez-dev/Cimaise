@@ -29,6 +29,33 @@ final class ColorProfileTest extends TestCase
         }
     }
 
+    public function testACmykProfileIsNotPutOnRgbPixels(): void
+    {
+        $source = tempnam(sys_get_temp_dir(), 'cimaise_icc_');
+        $target = tempnam(sys_get_temp_dir(), 'cimaise_icc_');
+        try {
+            $image = imagecreatetruecolor(8, 8);
+            imagejpeg($image, $source);
+            $plain = (string) file_get_contents($source);
+            // Two chunks, the second one first: only chunk 1 has the header.
+            foreach (['CMYK' => false, 'GRAY' => true, 'RGB ' => true] as $space => $kept) {
+                $profile = substr_replace(ColorProfile::srgb(), $space, 16, 4);
+                $segments = '';
+                foreach ([2 => substr($profile, 200), 1 => substr($profile, 0, 200)] as $number => $chunk) {
+                    $icc = "ICC_PROFILE\0" . chr($number) . "\x02" . $chunk;
+                    $segments .= "\xFF\xE2" . pack('n', strlen($icc) + 2) . $icc;
+                }
+                file_put_contents($source, substr($plain, 0, 2) . $segments . substr($plain, 2));
+                file_put_contents($target, $plain);
+                ColorProfile::copyJpegProfile($source, $target);
+                self::assertSame($kept, str_contains((string) file_get_contents($target), $segments), $space);
+            }
+        } finally {
+            @unlink($source);
+            @unlink($target);
+        }
+    }
+
     public function testWideGamutPixelsAreConverted(): void
     {
         $p3 = '/System/Library/ColorSync/Profiles/Display P3.icc';

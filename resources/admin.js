@@ -1141,8 +1141,10 @@ function initMediaModalOnEdit() {
     try {
       const res = await fetch(`${window.basePath || ''}/admin/albums/${albumId}/images/attach`, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'}, body: fd.toString() });
       if (res.ok) {
+        const data = await res.json().catch(() => ({}));
         hide();
         if (window.showToast) window.showToast(t('admin.albums.image_added'), 'success');
+        if (window.showToast && data.warning) window.showToast(data.warning, 'warning');
         refreshGalleryArea();
       } else if (res.status === 409) {
         // Duplicate image

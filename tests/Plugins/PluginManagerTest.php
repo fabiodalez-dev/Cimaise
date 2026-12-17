@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Services\PageCacheService;
+use App\Services\SettingsService;
 use App\Support\Database;
 use App\Support\PluginManager;
+use App\Support\PluginPackage;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../Support/TempQueryCache.php';
@@ -114,17 +117,83 @@ final class PluginManagerTest extends TestCase
         self::assertSame('not_newer', $this->manager->updatePlugin('probe', $same, $plugins)['reason']);
         self::assertFileExists($plugins . '/probe/old.php');
 
-        $package = $this->plugin('package', '1.1.0', ['new.php' => '<?php', 'uploads/bundled.css' => 'v2']);
+        $package = $this->plugin('package', '1.1.0', ['new.php' => '<?php', 'uploads/bundled.css' => 'v2', 'uploads/added.css' => 'v2', 'uploads/mine/a.css/x' => 'v2']);
         $result = $this->manager->updatePlugin('probe', $package, $plugins);
         self::assertSame([true, '1.0.0', '1.1.0'], [$result['success'], $result['from'], $result['to']]);
 
         self::assertFileDoesNotExist($plugins . '/probe/old.php');
         self::assertFileExists($plugins . '/probe/new.php');
         self::assertSame('mine', file_get_contents($plugins . '/probe/uploads/mine/a.css'));
-        self::assertSame('v2', file_get_contents($plugins . '/probe/uploads/bundled.css'));
+        self::assertSame('v1', file_get_contents($plugins . '/probe/uploads/bundled.css'), 'the file of the site wins');
+        self::assertSame('v2', file_get_contents($plugins . '/probe/uploads/added.css'));
         $status = $this->manager->getPluginStatus('probe');
         self::assertSame(['1.1.0', false, true], [$status['version'], $status['is_active'], $status['is_installed']]);
         self::assertSame(['.', '..', 'probe'], scandir($plugins), 'no staging directory left');
+    }
+
+    public function testUpdateThatCannotBeRecordedRestoresThePreviousVersion(): void
+    {
+        $plugins = $this->dir . '/plugins';
+        $this->plugin('plugins/probe', '1.0.0', ['old.php' => '<?php', 'uploads/a.css' => 'mine']);
+        $this->manager->installPlugin('probe', $plugins);
+        $package = $this->plugin('package', '1.1.0', ['new.php' => '<?php']);
+
+        $this->db->pdo()->exec("CREATE TRIGGER refuse BEFORE UPDATE ON plugin_status BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        self::assertFalse($this->manager->updatePlugin('probe', $package, $plugins)['success']);
+        self::assertFileExists($plugins . '/probe/old.php');
+        self::assertFileDoesNotExist($plugins . '/probe/new.php');
+        self::assertSame('mine', file_get_contents($plugins . '/probe/uploads/a.css'));
+        self::assertSame(['.', '..', 'probe'], scandir($plugins));
+
+        // The same package can be uploaded again.
+        $this->db->pdo()->exec('DROP TRIGGER refuse');
+        self::assertTrue($this->manager->updatePlugin('probe', $package, $plugins)['success']);
+        self::assertFileExists($plugins . '/probe/new.php');
+        self::assertSame('1.1.0', $this->manager->getPluginStatus('probe')['version']);
+    }
+
+    public function testFilesAreNotTouchedWhileAnotherRequestHoldsThePlugin(): void
+    {
+        $plugins = $this->dir . '/plugins';
+        $this->plugin('plugins/probe', '1.0.0');
+        $this->manager->installPlugin('probe', $plugins);
+        $package = $this->plugin('package', '1.1.0');
+        $wait = PluginPackage::$lockWaitSeconds;
+        PluginPackage::$lockWaitSeconds = 0.0;
+        $lock = PluginPackage::lock($plugins, 'probe');
+        try {
+            foreach (['updatePlugin', 'deployPackage'] as $method) {
+                self::assertFalse($this->manager->{$method}('probe', $package, $plugins)['success'], $method);
+            }
+            self::assertFalse($this->manager->uninstallPlugin('probe', $plugins)['success']);
+            self::assertStringContainsString('1.0.0', (string) file_get_contents($plugins . '/probe/plugin.php'));
+            self::assertTrue($this->manager->deployPackage('other', $package, $plugins)['success'], 'one lock per plugin');
+        } finally {
+            fclose($lock);
+            PluginPackage::$lockWaitSeconds = $wait;
+        }
+        // Released by every outcome above, and the version is read under it.
+        self::assertTrue($this->manager->deployPackage('probe', $package, $plugins)['success']);
+        self::assertSame('not_newer', $this->manager->deployPackage('probe', $package, $plugins)['reason']);
+    }
+
+    public function testUpdateClearsTheCachedPages(): void
+    {
+        $plugins = $this->dir . '/plugins';
+        $this->plugin('plugins/probe', '1.0.0');
+        $this->manager->installPlugin('probe', $plugins);
+        preg_match('/CREATE TABLE IF NOT EXISTS [`"]?page_cache\b.*?;/s', (string) file_get_contents(dirname(__DIR__, 2) . '/database/schema.sqlite.sql'), $table);
+        $this->db->pdo()->exec($table[0]);
+        $cache = new PageCacheService(new SettingsService($this->db), $this->db);
+        $cache->set('home', ['footer' => 'old']);
+        self::assertNotNull($cache->get('home'));
+        $compiled = $this->dir . '/storage/cache/twig/release/ab';
+        mkdir($compiled, 0777, true);
+        file_put_contents($compiled . '/compiled.php', '<?php // old template');
+
+        $this->manager->updatePlugin('probe', $this->plugin('package', '1.1.0'), $plugins);
+        self::assertNull((new PageCacheService(new SettingsService($this->db), $this->db))->get('home'));
+        self::assertFileDoesNotExist($compiled . '/compiled.php');
     }
 
     private function rows(): int

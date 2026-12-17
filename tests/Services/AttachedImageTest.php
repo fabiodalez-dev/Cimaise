@@ -70,7 +70,7 @@ final class AttachedImageTest extends TestCase
             $source = photo($db, 900, 1);
             $pdo->exec("INSERT INTO image_location(image_id, location_id) VALUES(900, 5)");
             photo($db, 901, 2);
-            $new = (new ImageAttachmentService($db))->attach($source, 2);
+            $new = (new ImageAttachmentService($db))->attach($source, 2)['id'];
             $row = $pdo->query("SELECT * FROM images WHERE id = {$new}")->fetch(PDO::FETCH_ASSOC);
             foreach (['caption', 'location_id', 'gps_lat', 'focal_length', 'copyright', 'original_path', 'file_hash'] as $column) {
                 check($row[$column] == $source[$column], $column);
@@ -93,12 +93,12 @@ final class AttachedImageTest extends TestCase
     public function testACopyFollowsTheProtectionOfItsOwnAlbum(): void
     {
         $this->runInSandbox(<<<'PHP'
-            $new = (new ImageAttachmentService($db))->attach(photo($db, 910, 1), 3);
+            $new = (new ImageAttachmentService($db))->attach(photo($db, 910, 1), 3)['id'];
             check(is_file($private . $new . '_md.jpg') && !is_file($public . $new . '_md.jpg'), 'private copy');
             check(is_file($public . $new . '_blur.jpg'), 'blurred preview');
             check(is_file($public . '910_md.jpg'), 'source stays public');
             check((new ProtectedMediaStorage($db))->resolveVariantPath("/media/{$new}_md.jpg", true) === realpath($private . $new . '_md.jpg'), 'served from private');
-            $again = (new ImageAttachmentService($db))->attach(photo($db, 915, 3), 4);
+            $again = (new ImageAttachmentService($db))->attach(photo($db, 915, 3), 4)['id'];
             check(is_file($private . $again . '_md.jpg') && glob($public . $again . '_[sm]*') === [], 'protected to protected');
             PHP);
     }
@@ -140,6 +140,63 @@ final class AttachedImageTest extends TestCase
             $pdo->exec("DELETE FROM image_variants WHERE image_id = 930 AND variant = 'md'");
             check($missing->invoke($service, $settings) === true, 'incomplete');
             check($generate->invoke($service, $settings)['variants_generated'] === 1, 'generated');
+            PHP);
+    }
+
+    public function testAnUnwritableQueueDoesNotStopThePreviews(): void
+    {
+        $this->runInSandbox(<<<'PHP'
+            $source = photo($db, 940, 1);
+            $lost = static function (string $variant) use ($pdo, $public): void {
+                $pdo->exec("DELETE FROM image_variants WHERE image_id = 940 AND variant = '{$variant}'");
+                unlink($public . "940_{$variant}.jpg");
+            };
+            $lost('sm');
+            rename(__DIR__ . '/storage/image-jobs', __DIR__ . '/storage/jobs-away');
+            mkdir(__DIR__ . '/storage/image-jobs/locks', 0775, true);
+            chmod(__DIR__ . '/storage/image-jobs', 0555);
+            $service = new ImageAttachmentService($db);
+
+            $first = $service->attach($source, 3);
+            check($first['complete'] === true, 'everything was generated');
+            check(is_file($private . $first['id'] . '_sm.jpg'), 'preview');
+            check(is_file($public . $first['id'] . '_blur.jpg'), 'blur');
+
+            $lost('md');
+            $second = $service->attach($source, 2);
+            check($second['complete'] === false, 'a missing size is reported');
+            check(paths($db, $second['id']) === ["/media/{$second['id']}_sm.jpg"], 'preview only');
+
+            chmod(__DIR__ . '/storage/image-jobs', 0775);
+            check($service->attach($source, 4)['complete'] === true, 'queued');
+            PHP);
+    }
+
+    public function testARepairKeepsANewerFileAndARowItCannotQueue(): void
+    {
+        $this->runInSandbox(<<<'PHP'
+            photo($db, 950, 1);
+            $pdo->exec("INSERT INTO images(id, album_id, original_path, file_hash, width, height, mime) VALUES(951, 2, '/storage/originals/950.jpg', 'h951', 120, 90, 'image/jpeg')");
+            $pdo->exec("INSERT INTO image_variants(image_id, variant, format, path, width, height, size_bytes) SELECT 951, variant, format, path, width, height, size_bytes FROM image_variants WHERE image_id = 950");
+            $service = new VariantMaintenanceService($db);
+
+            // While the first row is repaired, another process regenerates the second.
+            file_put_contents($public . '951_sm.jpg', 'newer');
+            $pdo->exec("CREATE TRIGGER regenerated AFTER UPDATE ON image_variants WHEN NEW.path = '/media/951_md.jpg' BEGIN
+                UPDATE image_variants SET path = '/media/951_sm.jpg' WHERE image_id = 951 AND variant = 'sm'; END");
+            $pdo->exec("UPDATE image_variants SET id = id + 1000 WHERE image_id = 951 AND variant = 'sm'");
+            $stats = $service->repairAttachedVariants();
+            check($stats['repaired'] === 1 && $stats['failed'] === 0, 'one row left to repair');
+            check(file_get_contents($public . '951_sm.jpg') === 'newer', 'newer file kept');
+
+            // The file is lost and the queue refuses the job: the row stays for the next run.
+            $pdo->exec("DROP TRIGGER regenerated; UPDATE image_variants SET path = '/media/952_md.jpg' WHERE image_id = 951 AND variant = 'md'");
+            chmod(__DIR__ . '/storage/image-jobs', 0555);
+            check($service->repairAttachedVariants()['failed'] === 1, 'failure reported');
+            check(in_array('/media/952_md.jpg', paths($db, 951), true), 'row kept');
+            chmod(__DIR__ . '/storage/image-jobs', 0775);
+            check($service->repairAttachedVariants()['queued'] === 1, 'queued by the retry');
+            check(is_file(__DIR__ . '/storage/image-jobs/951.job'), 'job');
             PHP);
     }
 }

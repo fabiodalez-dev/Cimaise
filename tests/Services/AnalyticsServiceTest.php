@@ -65,7 +65,8 @@ final class AnalyticsServiceTest extends TestCase
     public function testRetentionZeroNeverDeletes(): void
     {
         $this->visit('old', '-3000 days');
-        foreach (['0', '-5'] as $value) {
+        // Older versions could save a fraction, which used to count as one day.
+        foreach (['0', '-5', '1.5', 'abc', '99999999'] as $value) {
             $this->setting('data_retention_days', $value);
             self::assertSame(0, $this->service()->cleanupOldData());
             self::assertSame(1, $this->rows('analytics_sessions'));
@@ -95,6 +96,35 @@ final class AnalyticsServiceTest extends TestCase
         self::assertSame(2, $this->rows('analytics_sessions'), 'already done today');
         file_put_contents($this->marker, (string) (time() - 1));
         $this->service()->cleanupIfDue($this->marker);
+        self::assertSame(1, $this->rows('analytics_sessions'));
+    }
+
+    public function testAnInterruptedCleanupIsNotReportedAsDone(): void
+    {
+        $this->setting('data_retention_days', '30');
+        for ($i = 0; $i < 620; $i++) {
+            $this->visit('old' . $i, '-31 days');
+        }
+        // The first batch goes through, the second does not.
+        $this->db->pdo()->exec("CREATE TRIGGER stop BEFORE DELETE ON analytics_sessions WHEN OLD.session_id = 'old619' BEGIN SELECT RAISE(ABORT, 'no'); END");
+        $complete = true;
+        self::assertSame(500, $this->service()->cleanupOldData(complete: $complete));
+        self::assertFalse($complete);
+        $this->service()->cleanupIfDue($this->marker);
+        self::assertEqualsWithDelta(time() + 600, (int) file_get_contents($this->marker), 5);
+
+        $this->db->pdo()->exec('DROP TRIGGER stop');
+        self::assertSame(120, $this->service()->cleanupOldData(complete: $complete));
+        self::assertTrue($complete);
+    }
+
+    public function testSavingNeverDeleteStopsACleanupAlreadyPlanned(): void
+    {
+        $this->setting('data_retention_days', '30');
+        $this->visit('old', '-31 days');
+        $service = $this->service();
+        $this->setting('data_retention_days', '0');
+        self::assertSame(0, $service->cleanupOldData());
         self::assertSame(1, $this->rows('analytics_sessions'));
     }
 
@@ -174,6 +204,33 @@ final class AnalyticsServiceTest extends TestCase
         $this->visit('sleeping', '-5 hours');
         $this->service()->recordActivity('sleeping', 3);
         self::assertSame(0, (int) $this->db->pdo()->query("SELECT duration FROM analytics_sessions WHERE session_id = 'sleeping'")->fetchColumn());
+        self::assertSame(0, (int) $this->db->pdo()->query("SELECT time_on_page FROM analytics_pageviews WHERE session_id = 'sleeping'")->fetchColumn());
+    }
+
+    public function testTimeGoesToThePageThatSentIt(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->exec("INSERT INTO analytics_sessions(session_id, ip_hash) VALUES('s', 'x')");
+        // Page A, its reload, then page B.
+        foreach ([1 => ['/a?x=1', 300], 2 => ['/a?x=1', 100], 3 => ['/b', 1]] as $id => [$url, $age]) {
+            $pdo->prepare("INSERT INTO analytics_pageviews(id, session_id, page_url, viewed_at) VALUES(?, 's', ?, datetime('now', ?))")->execute([$id, $url, "-{$age} seconds"]);
+        }
+        $controller = new AnalyticsController($this->db, Twig::create(dirname(__DIR__, 2) . '/app/Views'));
+        $beacon = function (array $data) use ($controller): void {
+            $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/analytics/track');
+            $request->getBody()->write((string) json_encode(['type' => 'page_end', 'session_id' => 's'] + $data));
+            $request->getBody()->rewind();
+            $controller->track($request, new Response());
+        };
+        $times = fn (): array => array_map(intval(...), $pdo->query('SELECT id, time_on_page FROM analytics_pageviews ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR));
+
+        $beacon(['page_url' => '/a?x=1', 'time_on_page' => 99]);
+        self::assertSame([1 => 0, 2 => 99, 3 => 0], $times());
+        $beacon(['page_url' => '/a?x=1', 'time_on_page' => 200]);
+        $beacon(['page_url' => '/never-recorded', 'time_on_page' => 7]);
+        self::assertSame([1 => 200, 2 => 99, 3 => 0], $times());
+        $beacon(['time_on_page' => 1]);
+        self::assertSame([1 => 200, 2 => 99, 3 => 1], $times());
     }
 
     public function testEngagementListsDownloadedPhotos(): void

@@ -376,7 +376,9 @@
               <p class="text-gray-600 text-sm mt-1">{{ trans('admin.custom_fields.album_fields_desc') }}</p>
             </div>
             <div class="p-6 space-y-4">
-              <input type="hidden" name="custom_fields_marked" value="1">
+              {# Tells a chosen option from typed text, which may be a number or look like a mark too #}
+              {% set optionMark = 'option-' ~ random(1000000000) %}
+              <input type="hidden" name="custom_fields_marked" value="{{ optionMark }}">
               {% for fieldType in customFieldTypes %}
                 {% set fieldValues = customFieldValues[fieldType.id]|default([]) %}
                 <div>
@@ -389,7 +391,7 @@
                           id="custom-field-{{ fieldType.id }}"
                           multiple>
                     {% for value in fieldValues %}
-                      <option value="option:{{ value.id }}">{{ value.value }}</option>
+                      <option value="{{ optionMark }}:{{ value.id }}">{{ value.value }}</option>
                     {% endfor %}
                   </select>
                 </div>

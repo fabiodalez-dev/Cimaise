@@ -47,10 +47,15 @@ final class HookEventsTest extends TestCase
         $third = $this->uploadImage($id, 3);
 
         // Visitor events, as the tracker of the public pages sends them.
-        $this->json('/api/analytics/track', ['type' => 'pageview', 'session_id' => 's1', 'page_url' => '/album/x', 'page_type' => 'album', 'album_id' => $id, 'page_title' => 'Hook Album']);
+        $this->json('/api/analytics/track', ['type' => 'pageview', 'session_id' => 's1', 'page_url' => '/album/x', 'page_type' => 'album', 'album_id' => $id, 'page_title' => 'Hook Album', 'referrer' => 'https://www.google.com/search?q=private']);
         $this->json('/api/analytics/track', ['type' => 'event', 'session_id' => 's1', 'event_type' => 'lightbox_open', 'event_category' => 'image', 'event_action' => 'open', 'image_id' => $image]);
         $db->exec('UPDATE albums SET password_hash = NULL, is_published = 1, allow_downloads = 1 WHERE id = ' . $id);
         self::assertSame(200, $this->sandbox->request('/download/image/' . $image)['status']);
+
+        // Statistics switched off: visitors leave no trace, the server still serves them.
+        $db->exec("UPDATE analytics_settings SET setting_value = 'false' WHERE setting_key = 'analytics_enabled'");
+        self::assertSame(200, $this->sandbox->request('/download/image/' . $image)['status']);
+        $this->json('/api/analytics/track', ['type' => 'pageview', 'session_id' => 's1', 'page_url' => '/']);
 
         $this->post('/admin/albums/' . $id . '/images/' . $image . '/delete', []);
         $this->json('/admin/albums/' . $id . '/images/bulk-delete', ['ids' => [$second]]);
@@ -58,7 +63,7 @@ final class HookEventsTest extends TestCase
         self::assertSame(0, (int) $db->query('SELECT COUNT(*) FROM images WHERE album_id = ' . $id)->fetchColumn());
         $this->post('/admin/albums/' . $id . '/delete', []);
 
-        $events = $db->query('SELECT event_name, value, metadata FROM analytics_pro_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+        $events = $db->query('SELECT event_name, value, metadata, referrer FROM analytics_pro_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
         $counts = array_count_values(array_column($events, 'event_name'));
         ksort($counts);
         self::assertSame([
@@ -66,6 +71,7 @@ final class HookEventsTest extends TestCase
             'category_created' => 1, 'image_deleted' => 3, 'image_download' => 1, 'image_uploaded' => 3,
             'lightbox_open' => 1, 'page_view' => 1, 'tag_created' => 1, 'user_login' => 1,
         ], $counts);
+        self::assertSame('https://www.google.com', $events[array_search('page_view', array_column($events, 'event_name'), true)]['referrer']);
         $update = $events[array_search('album_updated', array_column($events, 'event_name'), true)];
         self::assertContains('title', json_decode($update['metadata'], true)['changed_fields']);
         self::assertStringNotContainsString('$', implode('', array_column($events, 'metadata')), 'no password hash');

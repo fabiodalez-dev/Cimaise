@@ -36,14 +36,14 @@ final class CliInstallerTest extends TestCase
      * @param array<string, string> $data
      * @return array{ok: bool, error: string}
      */
-    private function install(array $data, bool $checkInstalledFirst = false): array
+    private function install(array $data, bool $checkInstalledFirst = false, bool $reinstall = true): array
     {
         $data += ['admin_name' => 'Cli Tester', 'admin_email' => 'cli@install.test', 'admin_password' => 'Cli-Test-123!',
             'site_title' => 'Cli Site', 'site_description' => '', 'site_copyright' => '', 'site_email' => '', 'app_url' => 'http://localhost'];
         [$exit, $output] = $this->site->php(
             '$installer = new App\Installer\Installer(__DIR__);'
             . ($checkInstalledFirst ? '$installer->isInstalled();' : '')
-            . 'try { $installer->install(' . var_export($data, true) . '); $r = ["ok" => true, "error" => ""]; }'
+            . 'try { $installer->install(' . var_export($data, true) . ', ' . var_export($reinstall, true) . '); $r = ["ok" => true, "error" => ""]; }'
             . ' catch (Throwable $e) { $r = ["ok" => false, "error" => $e->getMessage()]; } echo "\nRESULT:" . json_encode($r);'
         );
         self::assertSame(0, $exit, $output);
@@ -99,6 +99,44 @@ final class CliInstallerTest extends TestCase
         self::assertSame([$root . '/database/empty.sqlite'], glob($root . '/database/empty.sqlite*'));
         self::assertSame(0, filesize($root . '/database/empty.sqlite'));
         self::assertSame("KEEP=me\n", file_get_contents($root . '/.env'));
+    }
+
+    public function testTheConfigurationFileIsNotADatabase(): void
+    {
+        $root = $this->site->root;
+        touch($root . '/.env');
+        foreach (['.env', $root . '/database/../.env'] as $path) {
+            $result = $this->install(['db_connection' => 'sqlite', 'db_database' => $path]);
+            self::assertFalse($result['ok'], $path);
+            self::assertStringContainsString('configuration file', $result['error']);
+            self::assertSame('', file_get_contents($root . '/.env'));
+        }
+        // Docker links .env into the storage volume; the target does not exist yet.
+        unlink($root . '/.env');
+        symlink('storage/.env', $root . '/.env');
+        self::assertStringContainsString('configuration file', $this->install(['db_connection' => 'sqlite', 'db_database' => 'storage/.env'])['error']);
+        self::assertFileDoesNotExist($root . '/storage/.env');
+        self::assertTrue($this->install(['db_connection' => 'sqlite', 'db_database' => 'storage/site.sqlite'])['ok']);
+    }
+
+    public function testOneInstallationAtATime(): void
+    {
+        $data = ['db_connection' => 'sqlite', 'db_database' => ''];
+        $lock = App\Installer\InstallGuard::acquireLock($this->site->root);
+        $result = $this->install($data);
+        self::assertFalse($result['ok']);
+        self::assertStringContainsString('Another installation is running', $result['error']);
+        self::assertFileDoesNotExist($this->site->root . '/database/database.sqlite');
+        App\Installer\InstallGuard::releaseLock($lock);
+        self::assertTrue($this->install($data)['ok']);
+
+        // Finished by somebody else while this run was asking its questions.
+        $env = file_get_contents($this->site->root . '/.env');
+        $late = $this->install(['db_database' => 'database/late.sqlite'] + $data, reinstall: false);
+        self::assertFalse($late['ok']);
+        self::assertStringContainsString('in the meantime', $late['error']);
+        self::assertSame($env, file_get_contents($this->site->root . '/.env'));
+        self::assertFileDoesNotExist($this->site->root . '/database/late.sqlite');
     }
 
     /** @return array<string, string> */

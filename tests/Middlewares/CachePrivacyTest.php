@@ -145,6 +145,26 @@ final class CachePrivacyTest extends TestCase
         self::assertSame(200, $middleware->process($request->withCookieParams(['nsfw_consent' => 'signed']), $handler)->getStatusCode());
     }
 
+    public function testOnlyServedAddressesGetTheEarly304(): void
+    {
+        $settings = $this->createMock(SettingsService::class);
+        $settings->method('get')->willReturnCallback(static fn (string $key, mixed $default = null): mixed => $key === 'galleries.slug' ? 'works' : $default);
+        $cache = $this->createMock(App\Services\PageCacheService::class);
+        $cache->method('getHash')->willReturn('hash');
+        $cache->method('albumPageKeyForSlug')->willReturn('album');
+        $middleware = new CacheMiddleware($settings);
+        (new ReflectionProperty(CacheMiddleware::class, 'pageCacheService'))->setValue($middleware, $cache);
+        $notFound = $this->handler(static fn (): Response => new Response(404));
+        $status = static fn (string $path): int => $middleware->process(
+            (new ServerRequestFactory())->createServerRequest('GET', 'http://x.test' . $path)->withHeader('If-None-Match', '*'),
+            $notFound
+        )->getStatusCode();
+
+        foreach (['/galleries' => 304, '/works' => 304, '/album/one' => 304, '/galleries/' => 404, '/galleries//' => 404, '/works/' => 404, '/album/one/' => 404] as $path => $expected) {
+            self::assertSame($expected, $status($path), $path);
+        }
+    }
+
     /** @return iterable<string, array{string, string, int}> */
     public static function trackingAddresses(): iterable
     {

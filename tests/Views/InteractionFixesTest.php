@@ -42,8 +42,8 @@ final class InteractionFixesTest extends TestCase
     {
         foreach (['create', 'edit'] as $form) {
             $twig = self::read("app/Views/admin/albums/$form.twig");
-            self::assertStringContainsString('name="custom_fields_marked" value="1"', $twig, $form);
-            self::assertStringContainsString('<option value="option:{{ value.id }}"', $twig, $form);
+            self::assertStringContainsString('name="custom_fields_marked" value="{{ optionMark }}"', $twig, $form);
+            self::assertStringContainsString('<option value="{{ optionMark }}:{{ value.id }}"', $twig, $form);
         }
         self::assertStringNotContainsString('isCustom and saved.value', self::read('app/Views/admin/albums/edit.twig'), 'hides a typed "0"');
     }

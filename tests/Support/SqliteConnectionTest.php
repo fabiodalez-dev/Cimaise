@@ -53,6 +53,23 @@ final class SqliteConnectionTest extends TestCase
         self::assertSame(2, (int) $a->query('SELECT COUNT(*) FROM t')->fetchColumn());
     }
 
+    public function testOptionalWorkGivesUpOnALockSoonerThanTheRest(): void
+    {
+        $writer = $this->open()->pdo();
+        $pdo = $this->open()->pdo();
+        $writer->beginTransaction();
+        $start = microtime(true);
+        try {
+            Database::withLockTimeout($pdo, 100, fn () => $pdo->beginTransaction());
+            self::fail('the lock is taken');
+        } catch (PDOException $e) {
+            self::assertSame(5, $e->errorInfo[1]);
+        }
+        self::assertLessThan(5, microtime(true) - $start);
+        self::assertSame(30000, (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn());
+        $writer->rollBack();
+    }
+
     public function testRollBackUndoesTheWritesAndNestingIsRefused(): void
     {
         $pdo = $this->open()->pdo();

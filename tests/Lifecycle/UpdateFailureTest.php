@@ -12,6 +12,8 @@ require_once __DIR__ . '/../Support/AppSandbox.php';
  */
 final class UpdateFailureTest extends TestCase
 {
+    private const STATIC_FILES = ['assets/js/upload.js', 'uploads/galleries/mine/photo.jpg', 'uploads/galleries/mine/styles.css'];
+
     private AppSandbox $site;
     private string $package;
 
@@ -184,6 +186,96 @@ PHP);
         self::assertSame('1.5.0', $this->version());
     }
 
+    public function testTheSavedFilesSurviveTheCleanupEvenWhereTheyWereMade(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root writes everywhere');
+        }
+        $backups = $this->site->root . '/storage/backups';
+        @mkdir($backups);
+        chmod($backups, 0555);
+        $result = $this->update('$db->pdo()->sqliteCreateFunction("lock_plugin", function () { chmod(__DIR__ . "/plugins/demo-mode/plugin.php", 0444); throw new RuntimeException("stop"); });'
+            . 'file_put_contents(__DIR__ . "/storage/tmp/package/database/migrations/migrate_1.6.0_sqlite.sql", "UPDATE settings SET value = lock_plugin();");'
+            . '$db->pdo()->exec("INSERT INTO settings (key, value) VALUES (\'probe\', \'1\')");');
+        self::assertFalse($result['success']);
+        $kept = glob($this->site->root . '/storage/tmp/app_files_*');
+        self::assertCount(1, $kept);
+        self::assertStringContainsString($kept[0], (string) $result['error']);
+
+        touch($kept[0], time() - 7200);
+        $this->repair(); // creates another Updater, which empties storage/tmp
+        self::assertFileExists($kept[0] . '/plugins/demo-mode/plugin.php');
+    }
+
+    /** What releases up to 1.5.1 left under the web root, plus a published upload. */
+    private function leaveLegacyPluginCopy(): string
+    {
+        $public = $this->site->root . '/public/plugins';
+        TestFilesystem::remove($public);
+        foreach (['plugin.php', 'Services/Old.php', 'uploads/galleries/mine/template.twig', 'uploads/galleries/mine/metadata.json',
+            'uploads/galleries/mine/styles.css', 'uploads/galleries/mine/photo.jpg', 'assets/js/upload.js'] as $file) {
+            @mkdir(dirname($public . '/custom-templates-pro/' . $file), 0755, true);
+            file_put_contents($public . '/custom-templates-pro/' . $file, 'legacy');
+        }
+        symlink('../../plugins/demo-mode', $public . '/demo-mode');
+        return $public;
+    }
+
+    /** @return list<string> */
+    private function publicPluginFiles(): array
+    {
+        $copy = $this->site->root . '/public/plugins/custom-templates-pro';
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($copy, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $files[] = substr($file->getPathname(), strlen($copy) + 1);
+        }
+        sort($files);
+        return $files;
+    }
+
+    public function testOldPluginCodeLeavesTheWebRoot(): void
+    {
+        $public = $this->leaveLegacyPluginCopy();
+        $result = $this->update();
+        self::assertTrue($result['success'], (string) $result['error']);
+        self::assertSame(self::STATIC_FILES, $this->publicPluginFiles());
+        self::assertTrue(is_link($public . '/demo-mode'));
+        self::assertFileExists($this->site->root . '/plugins/demo-mode/plugin.php');
+    }
+
+    /**
+     * The release that brings the cleanup is installed by the code of the
+     * previous one, so the first request afterwards has to do it.
+     */
+    public function testOldPluginCodeIsAlsoRemovedAfterAnUpdateByAnEarlierRelease(): void
+    {
+        if (\App\Support\DockerEnvironment::detected()) {
+            self::markTestSkipped('containers migrate at start');
+        }
+        $public = $this->leaveLegacyPluginCopy();
+        self::assertSame('fingerprint', $this->repair());
+        self::assertSame(self::STATIC_FILES, $this->publicPluginFiles());
+        self::assertTrue(is_link($public . '/demo-mode'));
+        self::assertFileExists($this->site->root . '/plugins/demo-mode/plugin.php');
+    }
+
+    public function testAnUpdateThatCannotRemoveOldPluginCodeIsNotDeclaredComplete(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root writes everywhere');
+        }
+        $public = $this->leaveLegacyPluginCopy();
+        $before = $this->snapshot();
+        chmod($public . '/custom-templates-pro/Services', 0555);
+        $result = $this->update();
+        self::assertFalse($result['success']);
+        self::assertStringContainsString('public/plugins/custom-templates-pro/Services/Old.php', (string) $result['error']);
+        self::assertSame($before, $this->snapshot());
+        if (!\App\Support\DockerEnvironment::detected()) {
+            self::assertSame('', $this->repair());
+        }
+    }
+
     /** An interrupted update left the new version.json without its migrations. */
     private function simulateInterruptedUpdate(): void
     {
@@ -208,6 +300,45 @@ PHP);
         self::assertTrue($this->hasTable('probe_160'));
         self::assertFalse($this->hasTable('probe_140'), 'older migrations are not replayed');
         self::assertSame(['1.6.0'], $this->migrations());
+    }
+
+    public function testABusyDatabaseLeavesForeignKeysOn(): void
+    {
+        $this->put('database/migrations/migrate_1.6.0_sqlite.sql', "PRAGMA foreign_keys=OFF;\nCREATE TABLE probe_160 (id INTEGER);\nPRAGMA foreign_keys=ON;\n");
+        copy($this->package . '/database/migrations/migrate_1.6.0_sqlite.sql', $this->site->root . '/database/migrations/migrate_1.6.0_sqlite.sql');
+        [$exit, $output] = $this->site->php(<<<'PHP'
+$db = new App\Support\Database(database: __DIR__ . '/database/database.sqlite', isSqlite: true);
+$db->pdo()->exec('PRAGMA busy_timeout = 50');
+$other = new PDO('sqlite:' . __DIR__ . '/database/database.sqlite');
+$other->exec('BEGIN IMMEDIATE');
+$result = (new App\Support\Updater($db, dockerDeployment: false))->runMigrations('1.5.0', '1.6.0');
+echo "\nRESULT:" . json_encode([$result['success'], (int) $db->pdo()->query('PRAGMA foreign_keys')->fetchColumn()]);
+PHP);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('RESULT:[false,1]', $output);
+    }
+
+    public function testAnUnreadableUpdateLogIsNotAnEmptyOne(): void
+    {
+        if (\App\Support\DockerEnvironment::detected()) {
+            self::markTestSkipped('containers migrate at start');
+        }
+        $this->simulateInterruptedUpdate();
+        $db = $this->site->database();
+        $db->exec('ALTER TABLE update_logs RENAME TO kept_logs');
+        $db->exec('CREATE VIEW update_logs AS SELECT connection_lost() AS from_version, 1 AS to_version, 1 AS status');
+        self::assertSame('', $this->repair());
+        self::assertFileExists($this->site->root . '/storage/tmp/.migrations-checked.failed');
+
+        $db->exec('DROP VIEW update_logs');
+        unlink($this->site->root . '/storage/tmp/.migrations-checked.failed');
+        self::assertSame('fingerprint', $this->repair(), 'without the table nothing was ever logged');
+        self::assertFalse($this->hasTable('probe_160'));
+
+        unlink($this->site->root . '/storage/tmp/.migrations-checked');
+        $db->exec('ALTER TABLE kept_logs RENAME TO update_logs');
+        self::assertSame('fingerprint', $this->repair());
+        self::assertTrue($this->hasTable('probe_160'));
     }
 
     private function repair(): string

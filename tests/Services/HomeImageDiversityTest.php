@@ -89,6 +89,71 @@ final class HomeImageDiversityTest extends TestCase
         }
     }
 
+    public function testTheDatabaseReturnsOnlyWhatThePageNeeds(): void
+    {
+        $statement = new class extends PDOStatement {
+            public static int $queries = 0;
+            public static int $rows = 0;
+
+            public function fetchAll(int $mode = PDO::FETCH_DEFAULT, mixed ...$args): array
+            {
+                $rows = parent::fetchAll($mode, ...$args);
+                self::$queries++;
+                self::$rows += count($rows, $mode & PDO::FETCH_GROUP ? COUNT_RECURSIVE : COUNT_NORMAL);
+                return $rows;
+            }
+        };
+        $shown = range(1001, 1050);
+        $this->images->getMoreImages($shown, [1], 20); // loads the settings
+        $this->db->pdo()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [$statement::class]);
+        $next = $this->images->getMoreImages($shown, [1], 20);
+        self::assertCount(20, $next['images']);
+        self::assertSame([], array_intersect($shown, array_column($next['images'], 'id')));
+        self::assertLessThanOrEqual(4, $statement::$queries, 'not one query per album');
+        self::assertLessThanOrEqual(10 + 51 + 20 + 20, $statement::$rows, 'counts, exclusions, IDs, photos');
+    }
+
+    public function testEveryPhotoOfAnAlbumCanBeChosen(): void
+    {
+        $seen = [];
+        for ($i = 0; $i < 200; $i++) {
+            foreach ($this->images->getMoreImages([], [], 10)['images'] as $image) {
+                $seen[$image['album_id']][$image['id']] = true;
+            }
+        }
+        self::assertGreaterThan(100, count($seen[1]), 'out of 400');
+        for ($album = 2; $album <= 10; $album++) {
+            self::assertCount(3, $seen[$album]);
+        }
+    }
+
+    public function testAnAlbumWithdrawnDuringTheChoiceIsNotShown(): void
+    {
+        $db = new class(database: ':memory:', isSqlite: true) extends Database {
+            public bool $withdraw = false;
+
+            public function pdo(): PDO
+            {
+                if ($this->withdraw && debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2)[1]['function'] === 'loadImages') {
+                    parent::pdo()->exec('UPDATE albums SET is_published = 0 WHERE id = 3');
+                }
+                return parent::pdo();
+            }
+        };
+        $db->pdo()->exec((string) file_get_contents(dirname(__DIR__, 2) . '/database/schema.sqlite.sql'));
+        $this->db = $db;
+        foreach ([1, 2, 3, 4] as $album) {
+            $this->album($album, 2);
+        }
+        $images = new HomeImageService($db);
+        $before = $images->getInitialImages(4);
+        $db->withdraw = true;
+        $after = $images->getInitialImages(4);
+        self::assertContains(3, $before['shownAlbumIds']);
+        self::assertSame(array_values(array_diff($before['shownAlbumIds'], [3])), $after['shownAlbumIds']);
+        self::assertSame(array_values(array_diff($before['shownImageIds'], [3001, 3002])), $after['shownImageIds'], 'same order');
+    }
+
     public function testEmptyLibrary(): void
     {
         $this->db->pdo()->exec('UPDATE albums SET is_published = 0');

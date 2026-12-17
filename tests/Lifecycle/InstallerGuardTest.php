@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Installer\InstallGuard;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../Support/AppSandbox.php';
@@ -155,5 +156,67 @@ final class InstallerGuardTest extends TestCase
         $this->site->forgetCookies();
         $this->site->installThroughWizard(self::EMAIL, self::PASSWORD, 'Second Try');
         self::assertStringContainsString('Second Try', $this->site->request('/')['body']);
+    }
+
+    public function testTheWizardRefusesToRunBesideAnotherInstallation(): void
+    {
+        $lock = InstallGuard::acquireLock($this->site->root);
+        $failed = false;
+        try {
+            $this->site->installThroughWizard(self::EMAIL, self::PASSWORD, 'Too Early');
+        } catch (RuntimeException) {
+            $failed = true;
+        }
+        self::assertTrue($failed);
+        self::assertFileDoesNotExist($this->site->root . '/.env');
+        self::assertFileDoesNotExist($this->site->root . '/database/database.sqlite');
+        InstallGuard::releaseLock($lock);
+
+        $this->site->forgetCookies();
+        $this->site->installThroughWizard(self::EMAIL, self::PASSWORD, 'In Turn');
+        self::assertStringContainsString('In Turn', $this->site->request('/')['body']);
+    }
+
+    public function testAnEmptyDatabaseFileIsPutBackAfterAFailure(): void
+    {
+        $database = $this->site->root . '/database/database.sqlite';
+        touch($database);
+        chmod($database, 0660);
+        $inode = fileinode($database);
+        mkdir($this->site->root . '/.env'); // cannot be written as a file
+        $failed = false;
+        try {
+            $this->site->installThroughWizard(self::EMAIL, self::PASSWORD, 'No Env');
+        } catch (RuntimeException) {
+            $failed = true;
+        }
+        self::assertTrue($failed);
+        clearstatcache();
+        self::assertSame($inode, fileinode($database));
+        self::assertSame(0660, fileperms($database) & 0777);
+        self::assertSame(0, filesize($database));
+        self::assertSame([], glob($this->site->root . '/database/.install-*'));
+
+        rmdir($this->site->root . '/.env');
+        $this->site->forgetCookies();
+        $this->site->installThroughWizard(self::EMAIL, self::PASSWORD, 'Retried');
+        self::assertSame([], glob($this->site->root . '/database/.install-*'));
+        self::assertSame(200, $this->site->request('/')['status']);
+    }
+
+    public function testACorruptDatabaseIsNotRecordedAsInstalled(): void
+    {
+        $this->site->installThroughWizard(self::EMAIL, self::PASSWORD, 'Corrupt');
+        $marker = $this->site->root . '/storage/tmp/.installed';
+        unlink($marker);
+        file_put_contents($this->site->root . '/database/database.sqlite', str_repeat('not a database ', 100));
+        self::assertSame(InstallGuard::UNVERIFIED, InstallGuard::state($this->site->root));
+        self::assertSame(503, $this->site->request('/')['status']);
+        self::assertSame(503, $this->site->request('/installer.php')['status']);
+        self::assertFileDoesNotExist($marker);
+
+        unlink($this->site->root . '/.env');
+        self::assertSame(InstallGuard::ORPHANED, InstallGuard::state($this->site->root));
+        self::assertSame(423, $this->site->request('/installer.php')['status']);
     }
 }

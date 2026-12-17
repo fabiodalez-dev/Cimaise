@@ -68,6 +68,26 @@ final class AnalyticsProTest extends TestCase
         self::assertSame(1, $this->rows('events'));
     }
 
+    public function testARetryInsideACallersTransactionDoesNotDuplicate(): void
+    {
+        $analytics = new AnalyticsPro($this->db);
+        $this->db->pdo()->exec('DROP TABLE analytics_pro_dimensions');
+        $this->db->pdo()->beginTransaction();
+        self::assertTrue($analytics->trackEvent('page_view', ['dimensions' => ['variant' => 'B']]));
+        $this->db->pdo()->commit();
+        self::assertSame([1, 1, 1], [$this->rows('events'), $this->rows('sessions'), $this->rows('dimensions')]);
+        self::assertSame(1, (int) $this->db->query('SELECT pageviews FROM analytics_pro_sessions')->fetchColumn());
+
+        // A failed attempt leaves the work of the caller alone.
+        $this->db->pdo()->exec("CREATE TRIGGER reject BEFORE INSERT ON analytics_pro_events BEGIN SELECT RAISE(ABORT, 'no'); END");
+        $this->db->pdo()->beginTransaction();
+        $this->retention('77');
+        self::assertFalse($analytics->trackEvent('search'));
+        $this->db->pdo()->commit();
+        self::assertSame(77, $analytics->retentionDays());
+        self::assertSame(1, (int) $this->db->query('SELECT events_count FROM analytics_pro_sessions')->fetchColumn());
+    }
+
     public function testSessionRowsAndEventsStayTogether(): void
     {
         $analytics = new AnalyticsPro($this->db);
@@ -122,6 +142,69 @@ final class AnalyticsProTest extends TestCase
         self::assertGreaterThan(time() + 80000, (int) file_get_contents($marker));
     }
 
+    public function testCleanupReadsTheSettingAgainAndRetriesSoonAfterAnError(): void
+    {
+        $this->oldVisit('old', 400, 400);
+        $marker = $this->dir . '/cleanup.next';
+        $analytics = new AnalyticsPro($this->db);
+        $this->retention('365');
+        $analytics->trackEvent('probe'); // loads the settings
+        $this->retention('0');
+        $analytics->cleanupIfDue($marker);
+        self::assertSame(2, $this->rows('events'));
+
+        $this->retention('365');
+        $this->db->pdo()->exec("CREATE TRIGGER stop BEFORE DELETE ON analytics_pro_sessions BEGIN SELECT RAISE(ABORT, 'no'); END");
+        unlink($marker);
+        $analytics->cleanupIfDue($marker);
+        self::assertSame(1, $this->rows('events'));
+        self::assertEqualsWithDelta(time() + 600, (int) file_get_contents($marker), 5);
+    }
+
+    public function testCleanupDoesNotWaitForALockBeyondItsBudget(): void
+    {
+        $this->oldVisit('old', 400, 400);
+        $this->retention('365');
+        $analytics = new AnalyticsPro($this->db);
+        $writer = new Database(database: $this->dir . '/db.sqlite', isSqlite: true);
+        $writer->pdo()->beginTransaction();
+        $marker = $this->dir . '/cleanup.next';
+        $start = microtime(true);
+        $analytics->cleanupIfDue($marker, 1);
+        self::assertLessThan(10, microtime(true) - $start);
+        $writer->pdo()->rollBack();
+        self::assertSame(1, $this->rows('events'));
+        self::assertLessThan(time() + 700, (int) file_get_contents($marker));
+        self::assertSame(30000, (int) $this->db->query('PRAGMA busy_timeout')->fetchColumn());
+    }
+
+    public function testEventsAreGroupedWithTheOffsetOfTheirOwnDay(): void
+    {
+        date_default_timezone_set('Europe/Rome');
+        $zone = new DateTimeZone('Europe/Rome');
+        // Summer and winter offsets of the last year, whatever today is.
+        $moments = [];
+        foreach ($zone->getTransitions(time() - 300 * 86400, time()) as $period) {
+            $moments[$period['offset']] = $period['ts'] + 86400;
+        }
+        self::assertCount(2, $moments);
+        $expected = [];
+        foreach ($moments as $offset => $moment) {
+            // 23:30 UTC is always the next day there; 22:30 only in summer.
+            foreach (['22:30:00', '23:30:00'] as $time) {
+                $at = gmdate('Y-m-d ', $moment) . $time;
+                $this->db->execute("INSERT INTO analytics_pro_events (event_name, created_at) VALUES ('page_view', ?)", [$at]);
+                $day = date('Y-m-d', (int) strtotime($at . ' UTC'));
+                $expected[$day] = ($expected[$day] ?? 0) + 1;
+            }
+        }
+        $periods = array_map(intval(...), array_column((new AnalyticsPro($this->db))->getEventStats('day', 365), 'count', 'period'));
+        ksort($periods);
+        ksort($expected);
+        self::assertSame($expected, $periods);
+        self::assertCount(3, $expected);
+    }
+
     public function testDaysFollowTheSiteTimeZone(): void
     {
         // Far from UTC, so that "today" differs from the UTC day for most of it.
@@ -152,6 +235,9 @@ final class AnalyticsProTest extends TestCase
         (new AnalyticsPro($this->db))->trackEvent('search');
         $event = $this->db->query("SELECT * FROM analytics_pro_events WHERE event_name = 'search'")->fetch(PDO::FETCH_ASSOC);
         self::assertSame([$_SERVER['HTTP_USER_AGENT'], $_SERVER['HTTP_REFERER']], [$event['user_agent'], $event['referrer']]);
+
+        (new AnalyticsPro($this->db))->trackEvent('page_view', ['referrer' => '']);
+        self::assertNull($this->db->query("SELECT referrer FROM analytics_pro_events ORDER BY id DESC LIMIT 1")->fetchColumn(), 'a direct visit');
     }
 
     public function testUninstallRemovesEverythingAndReinstallWorks(): void
@@ -163,6 +249,12 @@ final class AnalyticsProTest extends TestCase
         self::assertGreaterThan(0, (int) $this->db->query('SELECT COUNT(*) FROM analytics_settings')->fetchColumn(), 'core analytics untouched');
 
         $install = require dirname(__DIR__, 2) . '/plugins/cimaise-analytics-pro/install.php';
+        // A seed that stops half way leaves nothing behind.
+        $this->db->pdo()->exec('CREATE TABLE analytics_pro_funnels (id INTEGER PRIMARY KEY, name TEXT, description TEXT, steps TEXT, is_active INTEGER)');
+        $this->db->pdo()->exec("CREATE TRIGGER stop BEFORE INSERT ON analytics_pro_funnels WHEN NEW.name LIKE 'User%' BEGIN SELECT RAISE(ABORT, 'no'); END");
+        self::assertFalse($install($this->db)['success']);
+        self::assertSame(0, $this->rows('funnels'));
+        $this->db->pdo()->exec('DROP TABLE analytics_pro_funnels');
         self::assertTrue($install($this->db)['success']);
         self::assertTrue($install($this->db)['success']);
         self::assertSame(3, $this->rows('funnels'), 'default funnels are not duplicated');

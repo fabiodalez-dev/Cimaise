@@ -115,6 +115,78 @@ final class ParallelAttemptsTest extends TestCase
         self::assertIsString($ledger->reserve($this->dir . '/broken.json', $now));
     }
 
+    public function testARejectedRequestLeavesTheCounterAlone(): void
+    {
+        $now = time();
+        $file = $this->dir . '/full.json';
+        $content = json_encode(['attempts' => [$now - 10, $now - 5]]);
+        file_put_contents($file, $content);
+        touch($file, $now - 60);
+        $ledger = new AttemptLedger(2, 600);
+
+        self::assertSame(590, $ledger->hit($file, $now));
+        self::assertSame(590, $ledger->reserve($file, $now));
+        clearstatcache();
+        self::assertSame($now - 60, filemtime($file));
+        self::assertSame($content, file_get_contents($file));
+    }
+
+    public function testAReadOnlyCounterStillRejects(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root writes everywhere');
+        }
+        $now = time();
+        $file = $this->dir . '/readonly.json';
+        file_put_contents($file, json_encode(['attempts' => [$now - 10, $now - 5]]));
+        chmod($file, 0444);
+
+        self::assertSame(590, (new AttemptLedger(2, 600))->hit($file, $now));
+        self::assertSame(590, (new AttemptLedger(2, 600))->reserve($file, $now));
+        self::assertNull((new AttemptLedger(3, 600))->hit($file, $now), 'there is still room');
+        chmod($file, 0000);
+        self::assertNull((new AttemptLedger(2, 600))->hit($file, $now), 'nothing readable: the site stays up');
+    }
+
+    public function testAPartialWriteKeepsTheCount(): void
+    {
+        $now = time();
+        $ledger = new AttemptLedger(3, 600);
+        ShortWriteStream::$data = (string) json_encode(['attempts' => [$now - 10, $now - 5]]);
+        $before = ShortWriteStream::$data;
+        stream_wrapper_register('shortwrite', ShortWriteStream::class);
+        try {
+            ShortWriteStream::$limit = strlen($before) + 5;
+            $ledger->hit('shortwrite://counter', $now);
+            self::assertSame($before, ShortWriteStream::$data);
+
+            ShortWriteStream::$limit = PHP_INT_MAX;
+            self::assertNull($ledger->hit('shortwrite://counter', $now));
+            self::assertCount(3, json_decode(ShortWriteStream::$data, true)['attempts']);
+            self::assertSame(590, $ledger->hit('shortwrite://counter', $now));
+        } finally {
+            stream_wrapper_unregister('shortwrite');
+        }
+    }
+
+    public function testARunningAttemptOutlivesTheWindowButNotForEver(): void
+    {
+        $now = time();
+        $file = $this->dir . '/slow.json';
+        $ledger = new AttemptLedger(1, 60);
+        $slot = $ledger->reserve($file, $now);
+        self::assertIsString($slot);
+
+        self::assertSame(AttemptLedger::PENDING_MAX_SEC - 61, $ledger->reserve($file, $now + 61));
+        self::assertIsString($ledger->reserve($file, $now + AttemptLedger::PENDING_MAX_SEC), 'its process died');
+
+        // The failure counts from when it is known.
+        $late = $this->dir . '/late.json';
+        $slot = $ledger->reserve($late, $now);
+        $ledger->settle($late, $slot, false, $now + 61);
+        self::assertSame(59, $ledger->reserve($late, $now + 62));
+    }
+
     public function testParallelDownloadsAreNotMistakenForFailures(): void
     {
         $limiter = new RateLimitMiddleware(2, 600, false, $this->dir);
@@ -185,5 +257,79 @@ final class ParallelAttemptsTest extends TestCase
                 return $this->result === null ? $response : $response->withHeader('X-Auth-Result', $this->result);
             }
         };
+    }
+}
+
+/** A one-file disk that takes at most $limit bytes. */
+final class ShortWriteStream
+{
+    public static string $data = '';
+    public static int $limit = PHP_INT_MAX;
+    /** @var resource|null */
+    public $context;
+    private int $position = 0;
+
+    public function stream_open(string $path, string $mode, int $options, ?string &$opened): bool
+    {
+        return true;
+    }
+
+    public function stream_read(int $count): string
+    {
+        $chunk = substr(self::$data, $this->position, $count);
+        $this->position += strlen($chunk);
+        return $chunk;
+    }
+
+    public function stream_write(string $bytes): int
+    {
+        $bytes = substr($bytes, 0, max(0, self::$limit - $this->position));
+        self::$data = substr_replace(self::$data, $bytes, $this->position, strlen($bytes));
+        $this->position += strlen($bytes);
+        return strlen($bytes);
+    }
+
+    public function stream_eof(): bool
+    {
+        return $this->position >= strlen(self::$data);
+    }
+
+    public function stream_seek(int $offset, int $whence): bool
+    {
+        $this->position = $offset;
+        return $whence === SEEK_SET;
+    }
+
+    public function stream_tell(): int
+    {
+        return $this->position;
+    }
+
+    public function stream_truncate(int $size): bool
+    {
+        self::$data = substr(self::$data, 0, $size);
+        return true;
+    }
+
+    public function stream_lock(int $operation): bool
+    {
+        return true;
+    }
+
+    public function stream_flush(): bool
+    {
+        return true;
+    }
+
+    /** @return array<string, int> */
+    public function stream_stat(): array
+    {
+        return ['ino' => 1, 'mode' => 0100644, 'size' => strlen(self::$data)];
+    }
+
+    /** @return array<string, int> */
+    public function url_stat(string $path, int $flags): array
+    {
+        return $this->stream_stat();
     }
 }
