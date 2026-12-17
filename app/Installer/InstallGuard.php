@@ -98,10 +98,13 @@ final class InstallGuard
      * the final state check and held until .env is written or rolled back: the
      * lock ends with releaseLock() or with the process.
      *
-     * Where the file system has no locks (some shared hosts) a directory takes
-     * their place: creating one either succeeds or finds it there, everywhere.
+     * A directory is what keeps two installations apart: creating one either
+     * succeeds or finds it there, on every file system. The file lock, where it
+     * works, refuses a second run sooner and tells whether a directory left
+     * behind belongs to a process that is gone.
      *
      * @return resource|string the locked file, or the path of the directory
+     *                         where the file cannot be locked
      */
     public static function acquireLock(string $root)
     {
@@ -111,25 +114,37 @@ final class InstallGuard
         if ($lock === false) {
             throw new \RuntimeException('Directory database/ is not writable.');
         }
-        if (flock($lock, LOCK_EX | LOCK_NB, $busy)) {
-            return $lock;
-        }
-        fclose($lock);
-        if ($busy === 1) {
-            throw new \RuntimeException('Another installation is running. Wait for it to finish, then reload the page or try again.');
+        $locked = flock($lock, LOCK_EX | LOCK_NB, $busy);
+        if (!$locked) {
+            fclose($lock);
+            if ($busy === 1) {
+                throw new \RuntimeException('Another installation is running. Wait for it to finish, then reload the page or try again.');
+            }
         }
 
         $directory = $file . '.d';
-        if (!@mkdir($directory, 0700)) {
+        $marker = $directory . '/locked';
+        if (!@mkdir($directory, 0755)) {
             clearstatcache();
-            throw new \RuntimeException(is_dir($directory)
-                ? 'Another installation is running. If it was interrupted, delete the directory database/.install.lock.d on the server, then try again.'
-                : 'Directory database/ is not writable.');
+            // The marker says that its owner held the file lock, which is now
+            // ours: that process was killed.
+            if (!$locked || !is_file($marker)) {
+                if ($locked) {
+                    fclose($lock);
+                }
+                throw new \RuntimeException(is_dir($directory)
+                    ? 'Another installation is running. If it was interrupted, delete the directory database/.install.lock.d on the server, then try again.'
+                    : 'Directory database/ is not writable.');
+            }
         }
-        // Also after a fatal error; only a killed process leaves it behind.
-        register_shutdown_function(self::releaseLock(...), $directory);
+        if ($locked) {
+            @touch($marker);
+        }
         self::$lockDirectory = $directory;
-        return $directory;
+        $held = $locked ? $lock : $directory;
+        // Also after a fatal error.
+        register_shutdown_function(self::releaseLock(...), $held);
+        return $held;
     }
 
     /**
@@ -140,12 +155,14 @@ final class InstallGuard
      */
     public static function releaseLock($lock): void
     {
+        // Once only: afterwards the directory may belong to another installation.
+        if (self::$lockDirectory !== null && (is_resource($lock) || $lock === self::$lockDirectory)) {
+            @unlink(self::$lockDirectory . '/locked');
+            @rmdir(self::$lockDirectory);
+            self::$lockDirectory = null;
+        }
         if (is_resource($lock)) {
             fclose($lock);
-        } elseif ($lock !== null && $lock === self::$lockDirectory) {
-            // Once only: afterwards it may belong to another installation.
-            self::$lockDirectory = null;
-            @rmdir($lock);
         }
     }
 
