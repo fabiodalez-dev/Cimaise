@@ -91,10 +91,14 @@
   ExpiresByType video/mp4 "access plus 1 day"
   ExpiresByType video/webm "access plus 1 day"
 
-  # JSON and XML - 1 hour
-  ExpiresByType application/json "access plus 1 hour"
-  ExpiresByType application/xml "access plus 1 hour"
-  ExpiresByType text/xml "access plus 1 hour"
+  # JSON and XML files on disk - 1 hour. Not by type alone: answers generated
+  # by PHP (/galleries/filter, /api/*, /feed.xml) depend on the visitor or set
+  # their own policy. FilesMatch sees index.php for those, so they are skipped.
+  <FilesMatch "\.(json|xml)$">
+    ExpiresByType application/json "access plus 1 hour"
+    ExpiresByType application/xml "access plus 1 hour"
+    ExpiresByType text/xml "access plus 1 hour"
+  </FilesMatch>
 </IfModule>
 
 <IfModule mod_headers.c>

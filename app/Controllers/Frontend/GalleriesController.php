@@ -7,6 +7,8 @@ namespace App\Controllers\Frontend;
 use App\Controllers\BaseController;
 use App\Services\BaseUrlService;
 use App\Support\Database;
+use App\Support\PagePermalinks;
+use App\Support\QueryParam;
 use App\Support\Logger;
 use App\Services\SettingsService;
 use App\Services\NavigationService;
@@ -22,6 +24,8 @@ class GalleriesController extends BaseController
      * Admin-selectable listing templates (setting `galleries.template`).
      * Slug => twig file. 'classic' keeps the historical galleries.twig.
      */
+    private const SORTS = ['published_desc', 'published_asc', 'title_asc', 'title_desc', 'shoot_date_desc', 'shoot_date_asc'];
+
     public const PAGE_TEMPLATES = [
         'classic'         => 'frontend/galleries.twig',
         'editorial-index' => 'frontend/galleries_editorial_index.twig',
@@ -174,7 +178,7 @@ class GalleriesController extends BaseController
     {
         $svc = new SettingsService($this->db);
         $canonOverride = (string) ($svc->get('seo.canonical_base_url', '') ?? '');
-        $slug = (string) ($svc->get('galleries.slug', 'galleries') ?? 'galleries');
+        $slug = PagePermalinks::slug($svc, 'galleries');
         $logo = (string) ($svc->get('site.logo', '') ?? '');
         $robotsDefault = (string) ($svc->get('seo.robots_default', 'index,follow') ?? 'index,follow');
 
@@ -214,6 +218,12 @@ class GalleriesController extends BaseController
     public function filter(Request $request, Response $response): Response
     {
         $params = $request->getQueryParams();
+        foreach ($params as $value) {
+            if (QueryParam::isMalformed($value)) {
+                $response->getBody()->write((string) json_encode(['success' => false, 'error' => 'Invalid parameters']));
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
+        }
         $isAdmin = $this->isAdmin();
         $nsfwConsent = $this->hasNsfwConsent();
 
@@ -294,9 +304,13 @@ class GalleriesController extends BaseController
             'albums' => $safeAlbums,
             'total' => count($safeAlbums),
             'filters' => $filters
-        ]));
+        ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
 
-        return $response->withHeader('Content-Type', 'application/json');
+        // Locks and covers depend on this visitor's session and consent.
+        return $response
+            ->withHeader('Content-Type', 'application/json')
+            ->withHeader('Cache-Control', 'private, no-store')
+            ->withHeader('Expires', '0');
     }
 
     private function getFilterSettings(): array
@@ -351,76 +365,59 @@ class GalleriesController extends BaseController
     private function buildFilters(array $params, array $settings): array
     {
         $filters = [];
-        $normalizeList = function ($value): array {
-            if (\is_array($value)) {
-                return array_values(array_filter($value, static fn ($item): bool => $item !== null && $item !== ''));
-            }
-            if (\is_string($value)) {
-                $value = trim($value);
-                if ($value === '') {
-                    return [];
-                }
-                if (str_contains($value, ',')) {
-                    $parts = array_map(trim(...), explode(',', $value));
-                    return array_values(array_filter($parts, static fn ($item): bool => $item !== ''));
-                }
-                return [$value];
-            }
-            return [];
-        };
-
         // Category filter
         if (!empty($params['category']) && $settings['show_categories']) {
-            $filters['category'] = $normalizeList($params['category']);
+            $filters['category'] = QueryParam::list($params['category']);
         }
 
         // Tag filter
         if (!empty($params['tags']) && $settings['show_tags']) {
-            $filters['tags'] = $normalizeList($params['tags']);
+            $filters['tags'] = QueryParam::list($params['tags']);
         }
 
         // Camera filter
         if (!empty($params['cameras']) && $settings['show_cameras']) {
-            $filters['cameras'] = $normalizeList($params['cameras']);
+            $filters['cameras'] = QueryParam::list($params['cameras']);
         }
 
         // Lens filter
         if (!empty($params['lenses']) && $settings['show_lenses']) {
-            $filters['lenses'] = $normalizeList($params['lenses']);
+            $filters['lenses'] = QueryParam::list($params['lenses']);
         }
 
         // Film filter
         if (!empty($params['films']) && $settings['show_films']) {
-            $filters['films'] = $normalizeList($params['films']);
+            $filters['films'] = QueryParam::list($params['films']);
         }
 
         // Developer filter
         if (!empty($params['developers']) && $settings['show_developers']) {
-            $filters['developers'] = $normalizeList($params['developers']);
+            $filters['developers'] = QueryParam::list($params['developers']);
         }
 
         // Lab filter
         if (!empty($params['labs']) && $settings['show_labs']) {
-            $filters['labs'] = $normalizeList($params['labs']);
+            $filters['labs'] = QueryParam::list($params['labs']);
         }
 
         // Location filter
         if (!empty($params['locations']) && $settings['show_locations']) {
-            $filters['locations'] = $normalizeList($params['locations']);
+            $filters['locations'] = QueryParam::list($params['locations']);
         }
 
         // Year filter
         if (!empty($params['year']) && $settings['show_year']) {
-            $filters['year'] = (int)$params['year'];
+            $filters['year'] = QueryParam::int($params['year']);
         }
 
         // Search filter
         if (!empty($params['search'])) {
-            $filters['search'] = trim((string) $params['search']);
+            $filters['search'] = QueryParam::text($params['search']);
         }
 
         // Sort filter
-        $filters['sort'] = $params['sort'] ?? 'published_desc';
+        $sort = QueryParam::text($params['sort'] ?? '');
+        $filters['sort'] = in_array($sort, self::SORTS, true) ? $sort : 'published_desc';
 
         return $filters;
     }

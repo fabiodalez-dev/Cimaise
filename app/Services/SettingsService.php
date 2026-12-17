@@ -24,6 +24,7 @@ class SettingsService
 
     /** @var array|null In-memory cache for current request */
     private static ?array $cache = null;
+    private static bool $usingDefaults = false;
 
     public function __construct(private readonly Database $db)
     {
@@ -48,17 +49,35 @@ class SettingsService
         }
 
         // Try APCu/file cache first (cross-request)
-        self::$cache = QueryCache::getInstance()->remember(
-            self::CACHE_KEY,
-            fn () => $this->loadFromDatabase(),
-            self::CACHE_TTL
-        );
+        $cache = QueryCache::getInstance();
+        $cached = $cache->get(self::CACHE_KEY);
+        if (\is_array($cached)) {
+            self::$cache = $cached;
+            self::$usingDefaults = false;
+            return;
+        }
+        $loaded = $this->loadFromDatabase();
+        self::$usingDefaults = $loaded === null;
+        if ($loaded !== null) {
+            $cache->set(self::CACHE_KEY, $loaded, self::CACHE_TTL);
+        }
+        // After a failed read the defaults serve this request only: cached,
+        // a moment's lock would reset the whole site for five minutes.
+        self::$cache = $loaded ?? $this->defaults();
+    }
+
+    /** True when the settings could not be read, so values derived from them must not be cached. */
+    public static function usingDefaults(): bool
+    {
+        return self::$usingDefaults;
     }
 
     /**
      * Load settings directly from database.
+     *
+     * @return array<string, mixed>|null Null when they could not be read.
      */
-    private function loadFromDatabase(): array
+    private function loadFromDatabase(): ?array
     {
         try {
             $stmt = $this->db->query('SELECT `key`, `value` FROM settings');
@@ -69,7 +88,7 @@ class SettingsService
             return array_merge($this->defaults(), $dbSettings);
         } catch (\Throwable $e) {
             Logger::warning('SettingsService: Failed to load settings from database', ['error' => $e->getMessage()], 'settings');
-            return $this->defaults();
+            return null;
         }
     }
 

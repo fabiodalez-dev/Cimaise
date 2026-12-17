@@ -11,6 +11,8 @@ use App\Services\PageCacheService;
 use App\Services\SettingsService;
 use App\Services\TwigGlobalsCache;
 use App\Support\Database;
+use App\Support\PagePermalinks;
+use App\Support\HomeTemplates;
 use App\Support\Hooks;
 use finfo;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -126,6 +128,7 @@ class PagesController extends BaseController
         ];
         return $this->view->render($response, 'admin/pages/home.twig', [
             'settings' => $settings,
+            'custom_home_templates' => HomeTemplates::custom(),
             'csrf' => $_SESSION['csrf'] ?? ''
         ]);
     }
@@ -142,9 +145,9 @@ class PagesController extends BaseController
 
         $svc = new SettingsService($this->db);
 
-        // Home template selection. Keep in sync with PageController::home() $validTemplates / $templateMap.
+        // Home template selection: built-in or provided by a plugin.
         $homeTemplate = (string)($data['home_template'] ?? 'classic');
-        if (!in_array($homeTemplate, ['classic', 'modern', 'parallax', 'masonry', 'snap', 'gallery', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip'], true)) {
+        if (!in_array($homeTemplate, HomeTemplates::BUILT_IN, true) && HomeTemplates::find($homeTemplate) === null) {
             $homeTemplate = 'classic';
         }
         $svc->set('home.template', $homeTemplate);
@@ -268,16 +271,14 @@ class PagesController extends BaseController
         }
         $svc->set('about.subtitle', trim((string)($data['about_subtitle'] ?? '')));
         // Slug/permalink
-        $rawSlug = strtolower(trim((string)($data['about_slug'] ?? 'about')));
-        $cleanSlug = preg_replace('/[^a-z0-9\-]+/', '-', $rawSlug);
-        $cleanSlug = trim((string) $cleanSlug, '-') ?: 'about';
-        $svc->set('about.slug', $cleanSlug);
+        $this->savePermalink($svc, 'about', $data['about_slug'] ?? '');
 
         // Footer text and contact email/subject
         $footerRaw = (string)($data['about_footer_text'] ?? '');
         $svc->set('about.footer_text', \App\Support\Sanitizer::html($footerRaw));
         $contactEmail = trim((string)($data['contact_email'] ?? ''));
-        if ($contactEmail !== '' && filter_var($contactEmail, FILTER_VALIDATE_EMAIL)) {
+        // Empty removes the address; a mistyped one keeps the previous value.
+        if ($contactEmail === '' || filter_var($contactEmail, FILTER_VALIDATE_EMAIL)) {
             $svc->set('about.contact_email', $contactEmail);
         }
         $contactSubject = trim((string)($data['contact_subject'] ?? 'Portfolio'));
@@ -414,7 +415,7 @@ class PagesController extends BaseController
         // Save galleries page settings
         $svc->set('galleries.title', trim((string)($data['galleries_title'] ?? 'All Galleries')));
         $svc->set('galleries.subtitle', trim((string)($data['galleries_subtitle'] ?? 'Explore our complete collection of photography galleries')));
-        $svc->set('galleries.slug', trim((string)($data['galleries_slug'] ?? 'galleries')));
+        $this->savePermalink($svc, 'galleries', $data['galleries_slug'] ?? '');
         $svc->set('galleries.description', trim((string)($data['galleries_description'] ?? '')));
         $svc->set('galleries.filter_button_text', trim((string)($data['filter_button_text'] ?? 'Filters')));
         $svc->set('galleries.clear_filters_text', trim((string)($data['clear_filters_text'] ?? 'Clear filters')));
@@ -498,10 +499,7 @@ class PagesController extends BaseController
         $svc->set('license.title', trim((string)($data['license_title'] ?? 'License')) ?: 'License');
 
         // Slug/permalink
-        $rawSlug = strtolower(trim((string)($data['license_slug'] ?? 'license')));
-        $cleanSlug = preg_replace('/[^a-z0-9\-]+/', '-', $rawSlug);
-        $cleanSlug = trim((string) $cleanSlug, '-') ?: 'license';
-        $svc->set('license.slug', $cleanSlug);
+        $this->savePermalink($svc, 'license', $data['license_slug'] ?? '');
 
         // Content (sanitize HTML to prevent XSS)
         $contentRaw = (string)($data['license_content'] ?? '');
@@ -549,10 +547,7 @@ class PagesController extends BaseController
         $svc->set('privacy.title', trim((string)($data['privacy_title'] ?? 'Privacy Policy')) ?: 'Privacy Policy');
 
         // Slug/permalink
-        $rawSlug = strtolower(trim((string)($data['privacy_slug'] ?? 'privacy-policy')));
-        $cleanSlug = preg_replace('/[^a-z0-9\-]+/', '-', $rawSlug);
-        $cleanSlug = trim((string) $cleanSlug, '-') ?: 'privacy-policy';
-        $svc->set('privacy.slug', $cleanSlug);
+        $this->savePermalink($svc, 'privacy', $data['privacy_slug'] ?? '');
 
         // Content (sanitize HTML to prevent XSS)
         $contentRaw = (string)($data['privacy_content'] ?? '');
@@ -600,10 +595,7 @@ class PagesController extends BaseController
         $svc->set('cookie.title', trim((string)($data['cookie_title'] ?? 'Cookie Policy')) ?: 'Cookie Policy');
 
         // Slug/permalink
-        $rawSlug = strtolower(trim((string)($data['cookie_slug'] ?? 'cookie-policy')));
-        $cleanSlug = preg_replace('/[^a-z0-9\-]+/', '-', $rawSlug);
-        $cleanSlug = trim((string) $cleanSlug, '-') ?: 'cookie-policy';
-        $svc->set('cookie.slug', $cleanSlug);
+        $this->savePermalink($svc, 'cookie', $data['cookie_slug'] ?? '');
 
         // Content (sanitize HTML to prevent XSS)
         $contentRaw = (string)($data['cookie_content'] ?? '');
@@ -731,5 +723,18 @@ class PagesController extends BaseController
         // Validate image dimensions (prevent processing of malicious files)
         [$width, $height] = $imageInfo;
         return !($width <= 0 || $height <= 0 || $width > 5000 || $height > 5000);
+    }
+
+    /** Save a page address, or keep the current one and say why it was refused. */
+    private function savePermalink(SettingsService $svc, string $page, mixed $value): void
+    {
+        [$key, $default] = PagePermalinks::PAGES[$page];
+        $slug = PagePermalinks::normalize(is_scalar($value) ? (string)$value : '') ?: $default;
+        $others = array_diff_key(PagePermalinks::all($svc), [$page => true]);
+        if (!PagePermalinks::isAvailable($page, $slug) || in_array($slug, $others, true)) {
+            $_SESSION['flash'][] = ['type' => 'warning', 'message' => trans('admin.flash.permalink_unavailable', ['slug' => $slug])];
+            return;
+        }
+        $svc->set($key, $slug);
     }
 }

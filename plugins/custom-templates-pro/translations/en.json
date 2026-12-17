@@ -102,6 +102,7 @@
     "ctp.upload.error_extract_metadata_failed": "Unable to extract metadata from ZIP",
     "ctp.upload.error_extract_zip_failed": "Error while extracting ZIP",
     "ctp.upload.error_main_template_missing": "Main template file not found: {file}",
+    "ctp.upload.error_asset_path": "Asset path not allowed in metadata.json: {file}",
     "ctp.upload.error_metadata_encode": "Error encoding template metadata",
     "ctp.upload.error_file_too_large": "File exceeds maximum size of 10 MB",
     "ctp.upload.error_partial_upload": "The file was only partially uploaded",

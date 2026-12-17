@@ -1,0 +1,21 @@
+{# Uploaded homepage: either a full template that extends a layout, or a
+   fragment that goes inside the standard one. #}
+{% extends custom_home.standalone ? [custom_home.twig, 'frontend/_layout.twig'] : 'frontend/_layout.twig' %}
+
+{% block styles %}
+{{ custom_template_css(custom_home.id, base_path) }}
+{{ parent() }}
+{% endblock %}
+
+{% block content %}
+{% if custom_home.standalone %}
+{{ parent() }}
+{% else %}
+{% include custom_home.twig ignore missing %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{{ parent() }}
+{{ custom_template_js(custom_home.id, base_path, csp_nonce()) }}
+{% endblock %}

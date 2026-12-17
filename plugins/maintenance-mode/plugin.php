@@ -23,7 +23,7 @@ if (!defined('CIMAISE_VERSION')) {
  * - Block all frontend access when enabled
  * - Allow admin login page access
  * - Show beautiful maintenance page
- * - Add noindex meta to all pages during maintenance
+ * - Send a noindex header on every page during maintenance
  * - Use site logo and name for branding
  */
 class MaintenanceModePlugin
@@ -66,81 +66,8 @@ class MaintenanceModePlugin
      */
     public function init(): void
     {
-        // Add settings tab
-        Hooks::addFilter('settings_tabs', [$this, 'addSettingsTab'], 10, self::PLUGIN_NAME);
-
-        // Filter robots meta tag when maintenance mode is on
-        Hooks::addFilter('robots_meta', [$this, 'filterRobotsMeta'], 10, self::PLUGIN_NAME);
-
         // Add noindex header when maintenance mode is on
         Hooks::addAction('cimaise_init', [$this, 'addNoindexHeader'], 5, self::PLUGIN_NAME);
-    }
-
-    /**
-     * Hook: settings_tabs (filter)
-     * Add maintenance mode settings tab
-     */
-    public function addSettingsTab(array $tabs): array
-    {
-        $tabs['maintenance'] = [
-            'title' => 'Maintenance Mode',
-            'icon' => 'tools',
-            'description' => 'Control site access during maintenance',
-            'fields' => [
-                'maintenance_enabled' => [
-                    'type' => 'checkbox',
-                    'label' => 'Enable Maintenance Mode',
-                    'description' => 'When enabled, only logged-in admins can access the site. Visitors see a maintenance page.',
-                    'default' => false
-                ],
-                'maintenance_title' => [
-                    'type' => 'text',
-                    'label' => 'Maintenance Page Title',
-                    'description' => 'Title shown on the maintenance page (uses site name if empty)',
-                    'default' => '',
-                    'placeholder' => 'Site Under Construction'
-                ],
-                'maintenance_message' => [
-                    'type' => 'textarea',
-                    'label' => 'Maintenance Message',
-                    'description' => 'Message shown to visitors on the maintenance page',
-                    'default' => 'We are currently working on some improvements. Please check back soon!',
-                    'placeholder' => 'We will be back shortly...'
-                ],
-                'maintenance_show_logo' => [
-                    'type' => 'checkbox',
-                    'label' => 'Show Site Logo',
-                    'description' => 'Display your site logo on the maintenance page',
-                    'default' => true
-                ],
-                'maintenance_show_admin_login' => [
-                    'type' => 'checkbox',
-                    'label' => 'Show Admin Login Link',
-                    'description' => 'Display the admin login link on the maintenance page',
-                    'default' => true
-                ],
-                'maintenance_show_countdown' => [
-                    'type' => 'checkbox',
-                    'label' => 'Show Progress Animation',
-                    'description' => 'Show a subtle loading animation to indicate work in progress',
-                    'default' => true
-                ]
-            ]
-        ];
-
-        return $tabs;
-    }
-
-    /**
-     * Hook: robots_meta (filter)
-     * Force noindex,nofollow when maintenance mode is enabled
-     */
-    public function filterRobotsMeta(string $robots): string
-    {
-        if ($this->isMaintenanceEnabled()) {
-            return 'noindex,nofollow';
-        }
-        return $robots;
     }
 
     /**
@@ -167,7 +94,7 @@ class MaintenanceModePlugin
 
         try {
             $settingsService = new \App\Services\SettingsService($container['db']);
-            return (bool)$settingsService->get('maintenance.enabled', false);
+            return \App\Services\SettingsService::boolean($settingsService->get('maintenance.enabled', false));
         } catch (\Throwable $e) {
             return false;
         }
@@ -181,12 +108,15 @@ class MaintenanceModePlugin
     {
         try {
             $settingsService = new \App\Services\SettingsService($db);
-            $enabled = (bool)$settingsService->get('maintenance.enabled', false);
-
-            if (!$enabled) {
+            if (!\App\Services\SettingsService::boolean($settingsService->get('maintenance.enabled', false))) {
                 return false;
             }
+        } catch (\Throwable $e) {
+            return false;
+        }
 
+        // Maintenance is on: from here any doubt keeps the site closed.
+        try {
             // Check if user is logged in as admin
             if (session_status() === PHP_SESSION_NONE) {
                 session_start();
@@ -197,49 +127,21 @@ class MaintenanceModePlugin
                 return false; // Admins can access the site
             }
 
-            // Check current path - allow login and admin login
-            $path = $_SERVER['REQUEST_URI'] ?? '/';
-            $path = parse_url($path, PHP_URL_PATH) ?? '/';
-
-            // Calculate base path to normalize the request path
-            // (handles subdirectory installations like /photos/admin/login)
-            $scriptName = $_SERVER['SCRIPT_NAME'] ?? '';
-            $scriptDir = dirname($scriptName);
-            $isBuiltInServer = php_sapi_name() === 'cli-server';
-            $basePath = $isBuiltInServer ? '' : ($scriptDir === '/' ? '' : $scriptDir);
-            if (str_ends_with($basePath, '/public')) {
-                $basePath = substr($basePath, 0, -7);
-            }
-
-            // Normalize path by removing base path prefix
-            $normalizedPath = $path;
-            if ($basePath !== '' && str_starts_with($path, $basePath)) {
-                $normalizedPath = substr($path, strlen($basePath)) ?: '/';
-            }
-
-            // Allow these paths even in maintenance mode
-            $allowedPaths = [
-                '/login',
-                '/admin/login',
-                '/admin-login',
-                '/admin/logout',
-            ];
-
-            foreach ($allowedPaths as $allowed) {
-                if ($normalizedPath === $allowed) {
-                    return false;
-                }
-            }
-
-            // Allow static assets
-            if (preg_match('/\.(css|js|png|jpg|jpeg|gif|webp|avif|ico|svg|woff|woff2|ttf|otf|eot)$/i', $path)) {
-                return false;
-            }
-
-            return true;
+            return !self::isPathAllowed(\App\Support\RouterPath::fromServer($_SERVER));
         } catch (\Throwable $e) {
-            return false;
+            error_log('Maintenance mode: request kept closed - ' . $e->getMessage());
+            return true;
         }
+    }
+
+    /**
+     * Paths anonymous visitors may reach during maintenance: the login pages
+     * and the static assets the maintenance page itself uses.
+     */
+    private static function isPathAllowed(string $path): bool
+    {
+        return in_array($path, ['/login', '/admin/login', '/admin-login', '/admin/logout'], true)
+            || preg_match('/\.(css|js|png|jpg|jpeg|gif|webp|avif|ico|svg|woff|woff2|ttf|otf|eot)$/iD', $path) === 1;
     }
 
     /**
@@ -258,9 +160,9 @@ class MaintenanceModePlugin
                 'title' => $customTitle ?: $siteTitle,
                 'has_custom_title' => $customTitle !== '',
                 'message' => $settingsService->get('maintenance.message', self::SETTINGS_DEFAULTS['maintenance.message']),
-                'show_logo' => (bool)$settingsService->get('maintenance.show_logo', self::SETTINGS_DEFAULTS['maintenance.show_logo']),
+                'show_logo' => \App\Services\SettingsService::boolean($settingsService->get('maintenance.show_logo', true), true),
                 'show_admin_login' => \App\Services\SettingsService::boolean($settingsService->get('maintenance.show_admin_login', true), true),
-                'show_countdown' => (bool)$settingsService->get('maintenance.show_countdown', self::SETTINGS_DEFAULTS['maintenance.show_countdown']),
+                'show_countdown' => \App\Services\SettingsService::boolean($settingsService->get('maintenance.show_countdown', true), true),
                 'site_title' => $siteTitle,
                 'site_language' => $siteLanguage,
                 'site_logo' => $settingsService->get('site.logo', null),

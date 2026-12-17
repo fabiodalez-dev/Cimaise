@@ -15,7 +15,12 @@ final class RequestRoute
 {
     public static function relativePath(string $requestUri, string $scriptName): string
     {
-        $path = rawurldecode((string) (parse_url($requestUri, PHP_URL_PATH) ?: '/'));
+        // Not parse_url(): it takes "//admin/users" for a host, while the router
+        // ignores the extra slashes.
+        $path = preg_match('~^https?://~i', $requestUri)
+            ? (string) parse_url($requestUri, PHP_URL_PATH)
+            : (string) strtok($requestUri, '?#');
+        $path = '/' . ltrim(rawurldecode($path), '/');
         $base = rtrim(str_replace('\\', '/', dirname($scriptName !== '' ? $scriptName : '/index.php')), '/');
         $candidates = [$base];
         if (str_ends_with($base, '/public')) {

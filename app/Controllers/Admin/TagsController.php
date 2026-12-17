@@ -94,12 +94,13 @@ class TagsController extends BaseController
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.name_required')];
             return $response->withHeader('Location', $this->redirect('/admin/tags/create'))->withStatus(302);
         }
-        $slug = $slug === '' ? \App\Support\Str::slug($name) : \App\Support\Str::slug($slug);
+        $slug = \App\Support\Str::slugOr($slug === '' ? $name : $slug, 'tag');
         $stmt = $this->db->pdo()->prepare('INSERT INTO tags(name, slug) VALUES(:n, :s)');
         try {
             $stmt->execute([':n' => $name, ':s' => $slug]);
             $newId = (int) $this->db->pdo()->lastInsertId();
             $this->invalidateTagCache($newId);
+            \App\Support\Hooks::doAction('tag_created', $newId, ['name' => $name, 'slug' => $slug]);
             $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.tag_created')];
             return $response->withHeader('Location', $this->redirect('/admin/tags'))->withStatus(302);
         } catch (\Throwable $e) {
@@ -142,7 +143,7 @@ class TagsController extends BaseController
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.name_required')];
             return $response->withHeader('Location', $this->redirect('/admin/tags/'.$id.'/edit'))->withStatus(302);
         }
-        $slug = $slug === '' ? \App\Support\Str::slug($name) : \App\Support\Str::slug($slug);
+        $slug = \App\Support\Str::slugOr($slug === '' ? $name : $slug, 'tag');
         $stmt = $this->db->pdo()->prepare('UPDATE tags SET name=:n, slug=:s WHERE id=:id');
         try {
             $stmt->execute([':n' => $name, ':s' => $slug, ':id' => $id]);

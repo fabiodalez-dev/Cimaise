@@ -17,11 +17,63 @@ use lsolesen\pel\PelEntryRational;
 use lsolesen\pel\PelEntrySRational;
 use lsolesen\pel\PelEntryByte;
 use lsolesen\pel\PelEntryCopyright;
+use lsolesen\pel\PelEntryTime;
 
 class ExifService
 {
     /** @var array Warnings from the last EXIF write operation */
     private array $lastWriteWarnings = [];
+
+    /** Editor field => key in the raw EXIF JSON */
+    private const RAW_KEYS = [
+        'exif_make' => 'Make',
+        'exif_model' => 'Model',
+        'exif_lens_model' => 'LensModel',
+        'software' => 'Software',
+        'focal_length' => 'FocalLength',
+        'exposure_bias' => 'ExposureBiasValue',
+        'flash' => 'Flash',
+        'white_balance' => 'WhiteBalance',
+        'exposure_program' => 'ExposureProgram',
+        'metering_mode' => 'MeteringMode',
+        'exposure_mode' => 'ExposureMode',
+        'date_original' => 'DateTimeOriginal',
+        'color_space' => 'ColorSpace',
+        'contrast' => 'Contrast',
+        'saturation' => 'Saturation',
+        'sharpness' => 'Sharpness',
+        'scene_capture_type' => 'SceneCaptureType',
+        'light_source' => 'LightSource',
+        'artist' => 'Artist',
+        'copyright' => 'Copyright',
+    ];
+
+    private const IFD0_TAGS = [
+        'exif_make' => PelTag::MAKE,
+        'exif_model' => PelTag::MODEL,
+        'software' => PelTag::SOFTWARE,
+        'artist' => PelTag::ARTIST,
+        'copyright' => PelTag::COPYRIGHT,
+    ];
+
+    private const EXIF_TAGS = [
+        'exif_lens_maker' => 0xA433,
+        'exif_lens_model' => 0xA434,
+        'focal_length' => PelTag::FOCAL_LENGTH,
+        'exposure_bias' => PelTag::EXPOSURE_BIAS_VALUE,
+        'flash' => PelTag::FLASH,
+        'white_balance' => PelTag::WHITE_BALANCE,
+        'exposure_program' => PelTag::EXPOSURE_PROGRAM,
+        'metering_mode' => PelTag::METERING_MODE,
+        'exposure_mode' => PelTag::EXPOSURE_MODE,
+        'color_space' => PelTag::COLOR_SPACE,
+        'contrast' => PelTag::CONTRAST,
+        'saturation' => PelTag::SATURATION,
+        'sharpness' => PelTag::SHARPNESS,
+        'scene_capture_type' => PelTag::SCENE_CAPTURE_TYPE,
+        'light_source' => PelTag::LIGHT_SOURCE,
+        'date_original' => PelTag::DATE_TIME_ORIGINAL,
+    ];
 
     public function __construct(private readonly Database $db)
     {
@@ -103,7 +155,11 @@ class ExifService
                 $meta['ExposureTime'] = $this->getPelRationalString($exifIfd, PelTag::EXPOSURE_TIME);
                 $meta['FNumber'] = $this->getPelRationalFloat($exifIfd, PelTag::FNUMBER);
                 $meta['ISOSpeedRatings'] = $this->getPelEntryValue($exifIfd, PelTag::ISO_SPEED_RATINGS);
-                $meta['DateTimeOriginal'] = $this->getPelEntryValue($exifIfd, PelTag::DATE_TIME_ORIGINAL);
+                $dateEntry = $exifIfd->getEntry(PelTag::DATE_TIME_ORIGINAL);
+                // PelEntryTime::getValue() defaults to a Unix timestamp
+                $meta['DateTimeOriginal'] = self::normalizeDate(
+                    $dateEntry instanceof PelEntryTime ? $dateEntry->getValue(PelEntryTime::EXIF_STRING) : $dateEntry?->getValue()
+                );
                 $meta['FocalLength'] = $this->getPelRationalFloat($exifIfd, PelTag::FOCAL_LENGTH);
                 $meta['Flash'] = $this->getPelEntryValue($exifIfd, PelTag::FLASH);
                 $meta['WhiteBalance'] = $this->getPelEntryValue($exifIfd, PelTag::WHITE_BALANCE);
@@ -318,7 +374,7 @@ class ExifService
             $meta['DigitalZoomRatio'] = isset($ex['EXIF']['DigitalZoomRatio']) ? $this->rationalToFloat($ex['EXIF']['DigitalZoomRatio']) : null;
 
             // Date/time
-            $meta['DateTimeOriginal'] = $ex['EXIF']['DateTimeOriginal'] ?? $ex['EXIF']['DateTime'] ?? null;
+            $meta['DateTimeOriginal'] = self::normalizeDate($ex['EXIF']['DateTimeOriginal'] ?? $ex['EXIF']['DateTime'] ?? null);
 
             // Image properties
             $meta['Orientation'] = $ex['IFD0']['Orientation'] ?? 1;
@@ -372,6 +428,12 @@ class ExifService
 
         $str = (string)$value;
 
+        // Cameras and older editors write Latin-1/Windows-1252; MySQL and
+        // json_encode() both reject it.
+        if (!mb_check_encoding($str, 'UTF-8')) {
+            $str = (string)mb_convert_encoding($str, 'UTF-8', 'Windows-1252');
+        }
+
         // SECURITY: EXIF strings are fully attacker-controlled (e.g. Artist,
         // Copyright, Software) and are later surfaced in the UI / JSON API.
         // Strip control characters and any HTML tags at the source so a crafted
@@ -389,6 +451,31 @@ class ExifService
         }
 
         return $str === '' ? null : $str;
+    }
+
+    /**
+     * Return a capture date in the EXIF form "YYYY:MM:DD HH:MM:SS", or null when
+     * it is missing or not a real date. Digits only are read as a Unix timestamp:
+     * older versions stored the date that way.
+     */
+    public static function normalizeDate(mixed $value): ?string
+    {
+        if (!is_scalar($value) || is_bool($value)) {
+            return null;
+        }
+        $value = trim((string)$value, " \t\r\n\0");
+        if (preg_match('/^-?\d{5,11}$/D', $value)) {
+            return gmdate('Y:m:d H:i:s', (int)$value);
+        }
+        if (!preg_match('/^(\d{4})[:\/.-](\d{1,2})[:\/.-](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/D', $value, $m)) {
+            return null;
+        }
+        [$year, $month, $day] = [(int)$m[1], (int)$m[2], (int)$m[3]];
+        [$hour, $minute, $second] = [(int)($m[4] ?? 0), (int)($m[5] ?? 0), (int)($m[6] ?? 0)];
+        if ($year < 1 || !checkdate($month, $day, $year) || $hour > 23 || $minute > 59 || $second > 59) {
+            return null;
+        }
+        return sprintf('%04d:%02d:%02d %02d:%02d:%02d', $year, $month, $day, $hour, $minute, $second);
     }
 
     private function rationalToFloat($val): ?float
@@ -537,7 +624,7 @@ class ExifService
         }
 
         $success = match ($info['mime']) {
-            'image/jpeg' => imagejpeg($rotated, $path, 92),
+            'image/jpeg' => $this->saveRotatedJpeg($rotated, $path),
             'image/png' => imagepng($rotated, $path, 6),
             default => false
         };
@@ -548,6 +635,22 @@ class ExifService
         }
 
         return $success;
+    }
+
+    private function saveRotatedJpeg(\GdImage $image, string $path): bool
+    {
+        $temporary = $path . '.tmp-' . bin2hex(random_bytes(6));
+        try {
+            if (!imagejpeg($image, $temporary, 92)) {
+                return false;
+            }
+            Imaging\ColorProfile::copyJpegProfile($path, $temporary);
+            return rename($temporary, $path);
+        } finally {
+            if (is_file($temporary)) {
+                UploadService::safeUnlink($temporary);
+            }
+        }
     }
 
     /**
@@ -1040,9 +1143,6 @@ class ExifService
      */
     public function writeToJpeg(string $path, array $exifData): bool
     {
-        // Clear previous warnings at start of each write
-        $this->clearWriteWarnings();
-
         if (!@is_file($path)) {
             Logger::warning('ExifService: File not found for EXIF writing', ['path' => $path], 'upload');
             return false;
@@ -1078,6 +1178,8 @@ class ExifService
                 $tiff->setIfd($ifd0);
             }
 
+            $this->removeClearedEntries($ifd0, self::IFD0_TAGS, $exifData);
+
             // Write IFD0 entries (Make, Model, Software, Artist, Copyright)
             $this->writeIfd0Entries($ifd0, $exifData);
 
@@ -1088,18 +1190,28 @@ class ExifService
                 $ifd0->addSubIfd($exifIfd);
             }
 
+            $this->removeClearedEntries($exifIfd, self::EXIF_TAGS, $exifData);
+
             // Write EXIF sub-IFD entries
             $this->writeExifSubIfdEntries($exifIfd, $exifData);
 
-            // Write GPS data if coordinates provided.
-            // isset() already treats null as absent, so the explicit !== null
-            // checks were redundant.
+            $hasGpsFields = array_key_exists('gps_lat', $exifData) && array_key_exists('gps_lng', $exifData);
             if (isset($exifData['gps_lat'], $exifData['gps_lng'])) {
                 $this->writeGpsData($ifd0, (float)$exifData['gps_lat'], (float)$exifData['gps_lng']);
+            } elseif ($hasGpsFields && ($gpsIfd = $ifd0->getSubIfd(PelIfd::GPS)) instanceof PelIfd) {
+                // Coordinates cleared in the editor: drop the whole block (altitude
+                // and place names included), not just the two coordinates.
+                foreach (array_keys($gpsIfd->getEntries()) as $tag) {
+                    unset($gpsIfd[$tag]);
+                }
             }
 
-            // Save the file
-            $jpeg->saveFile($path);
+            $bytes = $jpeg->getBytes();
+            if ($hasGpsFields) {
+                // XMP keeps its own copy, stale after any change of position
+                $bytes = self::blankXmpGps($bytes);
+            }
+            $this->replaceFile($path, $bytes);
 
             Logger::info('ExifService: EXIF data written successfully', ['path' => $path], 'upload');
             return true;
@@ -1110,6 +1222,73 @@ class ExifService
                 'path' => $path
             ], 'upload');
             return false;
+        }
+    }
+
+    /**
+     * Remove the tags whose field was submitted empty. Fields missing from
+     * $data are left alone.
+     *
+     * @param array<string, int> $tags Field name => EXIF tag
+     * @param array<string, mixed> $data
+     */
+    private function removeClearedEntries(PelIfd $ifd, array $tags, array &$data): void
+    {
+        foreach ($tags as $field => $tag) {
+            if (array_key_exists($field, $data) && ($data[$field] === null || $data[$field] === '')) {
+                unset($ifd[$tag], $data[$field]);
+            }
+        }
+    }
+
+    /**
+     * Blank the GPS properties of XMP packets. Same length, so no segment
+     * size or offset changes.
+     */
+    private static function blankXmpGps(string $bytes): string
+    {
+        $offset = 0;
+        while (($start = strpos($bytes, '<x:xmpmeta', $offset)) !== false) {
+            $end = strpos($bytes, '</x:xmpmeta>', $start);
+            if ($end === false) {
+                break;
+            }
+            $packet = substr($bytes, $start, $end - $start);
+            $clean = preg_replace_callback(
+                '~\sexif:GPS\w+\s*=\s*(?:"[^"]*"|\'[^\']*\')|<(exif:GPS\w+)\b[^>]*(?:/>|>.*?</\1\s*>)~s',
+                static fn (array $m): string => str_repeat(' ', strlen($m[0])),
+                $packet
+            );
+            if (is_string($clean) && strlen($clean) === strlen($packet)) {
+                $bytes = substr_replace($bytes, $clean, $start, strlen($packet));
+            }
+            $offset = $end;
+        }
+        return $bytes;
+    }
+
+    /**
+     * Originals exist once: write beside the file and rename, so a full disk or
+     * a crash cannot leave a truncated photo.
+     */
+    private function replaceFile(string $path, string $bytes): void
+    {
+        $temporary = $path . '.tmp-' . bin2hex(random_bytes(6));
+        try {
+            if (@file_put_contents($temporary, $bytes) !== strlen($bytes) || @getimagesize($temporary) === false) {
+                throw new \RuntimeException('Could not write the updated image');
+            }
+            $mode = @fileperms($path);
+            if ($mode !== false) {
+                @chmod($temporary, $mode & 0777);
+            }
+            if (!@rename($temporary, $path)) {
+                throw new \RuntimeException('Could not replace the image');
+            }
+        } finally {
+            if (is_file($temporary)) {
+                UploadService::safeUnlink($temporary);
+            }
         }
     }
 
@@ -1318,14 +1497,18 @@ class ExifService
             );
         }
 
-        // DateTimeOriginal (ASCII string in EXIF format)
         if (isset($data['date_original'])) {
-            $this->trySetEntry(
-                $exifIfd,
-                PelTag::DATE_TIME_ORIGINAL,
-                new PelEntryAscii(PelTag::DATE_TIME_ORIGINAL, (string)$data['date_original']),
-                'DateTimeOriginal'
-            );
+            $date = self::normalizeDate($data['date_original']);
+            if ($date === null) {
+                $this->lastWriteWarnings[] = 'DateTimeOriginal';
+            } else {
+                $this->trySetEntry(
+                    $exifIfd,
+                    PelTag::DATE_TIME_ORIGINAL,
+                    new PelEntryTime(PelTag::DATE_TIME_ORIGINAL, $date, PelEntryTime::EXIF_STRING),
+                    'DateTimeOriginal'
+                );
+            }
         }
     }
 
@@ -1464,6 +1647,8 @@ class ExifService
             'errors' => []
         ];
 
+        $this->clearWriteWarnings();
+
         // Get image data from database
         $stmt = $this->db->pdo()->prepare('SELECT file_hash, original_path FROM images WHERE id = ?');
         $stmt->execute([$imageId]);
@@ -1496,9 +1681,14 @@ class ExifService
 
         // 2. Write to all JPEG variants in media directory
         $sizes = ['sm', 'md', 'lg', 'xl', 'xxl'];
+        // Albums with a password or marked NSFW keep their variants elsewhere
+        $directories = array_unique([rtrim($mediaDir, '/'), (new ProtectedMediaStorage($this->db))->directoryForProtection(true)]);
         foreach ($sizes as $size) {
-            $variantPath = rtrim($mediaDir, '/') . '/' . $imageId . '_' . $size . '.jpg';
-            if (is_file($variantPath)) {
+            foreach ($directories as $directory) {
+                $variantPath = $directory . '/' . $imageId . '_' . $size . '.jpg';
+                if (!is_file($variantPath)) {
+                    continue;
+                }
                 if ($this->writeToJpeg($variantPath, $exifData)) {
                     $results['updated'][] = $size . '.jpg';
                 } else {
@@ -1520,6 +1710,46 @@ class ExifService
         }
 
         return $results;
+    }
+
+    /**
+     * Keep the raw EXIF JSON in step with the edited fields, so that a value
+     * removed in the editor does not come back from it.
+     *
+     * @param array<string, mixed> $exifData
+     */
+    public function syncRawExif(int $imageId, array $exifData): void
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT exif FROM images WHERE id = ?');
+        $stmt->execute([$imageId]);
+        $raw = json_decode((string)$stmt->fetchColumn(), true);
+        $stmt->closeCursor();
+        if (!is_array($raw)) {
+            return;
+        }
+
+        foreach (self::RAW_KEYS as $field => $key) {
+            if (!array_key_exists($field, $exifData)) {
+                continue;
+            }
+            if ($exifData[$field] === null || $exifData[$field] === '') {
+                unset($raw[$key]);
+            } else {
+                $raw[$key] = $exifData[$field];
+            }
+        }
+        if (array_key_exists('gps_lat', $exifData) && array_key_exists('gps_lng', $exifData)) {
+            if ($exifData['gps_lat'] === null || $exifData['gps_lng'] === null) {
+                unset($raw['GPS']);
+            } else {
+                $raw['GPS'] = ['lat' => (float)$exifData['gps_lat'], 'lng' => (float)$exifData['gps_lng']];
+            }
+        }
+
+        $this->db->execute('UPDATE images SET exif = ? WHERE id = ?', [
+            json_encode($raw === [] ? new \stdClass() : $raw, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
+            $imageId,
+        ]);
     }
 
     /**
@@ -1564,29 +1794,7 @@ class ExifService
             }
             if (is_array($rawExif)) {
                 // Map raw EXIF keys to editor field names (only if not already set)
-                $fallbackMap = [
-                    'exif_make' => 'Make',
-                    'exif_model' => 'Model',
-                    'exif_lens_model' => 'LensModel',
-                    'software' => 'Software',
-                    'focal_length' => 'FocalLength',
-                    'exposure_bias' => 'ExposureBiasValue',
-                    'flash' => 'Flash',
-                    'white_balance' => 'WhiteBalance',
-                    'exposure_program' => 'ExposureProgram',
-                    'metering_mode' => 'MeteringMode',
-                    'exposure_mode' => 'ExposureMode',
-                    'date_original' => 'DateTimeOriginal',
-                    'color_space' => 'ColorSpace',
-                    'contrast' => 'Contrast',
-                    'saturation' => 'Saturation',
-                    'sharpness' => 'Sharpness',
-                    'scene_capture_type' => 'SceneCaptureType',
-                    'light_source' => 'LightSource',
-                    'artist' => 'Artist',
-                    'copyright' => 'Copyright',
-                ];
-                foreach ($fallbackMap as $dbField => $exifKey) {
+                foreach (self::RAW_KEYS as $dbField => $exifKey) {
                     if (empty($data[$dbField]) && isset($rawExif[$exifKey])) {
                         $data[$dbField] = $rawExif[$exifKey];
                     }
@@ -1600,6 +1808,7 @@ class ExifService
                 }
             }
         }
+        $data['date_original'] = self::normalizeDate($data['date_original'] ?? null);
         unset($data['exif']); // Don't expose raw JSON to editor
 
         // Decode extended EXIF JSON if present

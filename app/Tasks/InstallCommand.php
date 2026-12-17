@@ -27,7 +27,7 @@ class InstallCommand extends Command
 
     protected function configure(): void
     {
-        $this->addOption('force', 'f', InputOption::VALUE_NONE, 'Force installation even if already installed');
+        $this->addOption('force', 'f', InputOption::VALUE_NONE, 'Install again even if already installed. Needs an empty database: existing data is never overwritten');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int

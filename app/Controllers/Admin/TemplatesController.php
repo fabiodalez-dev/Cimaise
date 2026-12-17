@@ -132,7 +132,7 @@ class TemplatesController extends BaseController
             return $response->withHeader('Location', $this->redirect('/admin/templates/'.$id.'/edit'))->withStatus(302);
         }
 
-        $slug = $slug === '' ? \App\Support\Str::slug($name) : \App\Support\Str::slug($slug);
+        $slug = \App\Support\Str::slugOr($slug === '' ? $name : $slug, 'template');
 
         // Get current template slug to check for magazine-split
         $slugStmt = $this->db->pdo()->prepare('SELECT slug FROM templates WHERE id = :id');

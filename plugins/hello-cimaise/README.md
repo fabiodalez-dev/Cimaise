@@ -4,11 +4,9 @@ Simple example plugin demonstrating the Cimaise hooks system.
 
 ## Features
 
-- ✅ Logs application initialization
-- ✅ Adds custom admin menu item
-- ✅ Adds custom settings tab
-- ✅ Logs album creation events
-- ✅ Adds custom footer message
+- Logs application initialization (debug level only)
+- Logs album creation
+- Prints a message in the site footer (off by default)
 
 ## Installation
 
@@ -18,38 +16,22 @@ Plugin is auto-loaded from `plugins/` directory. No manual installation needed.
 
 After activation:
 
-1. **Admin Menu**: See "Hello Plugin" in admin sidebar
-2. **Settings**: Go to Settings → Hello Plugin tab
-3. **Frontend**: Custom message appears in footer
-4. **Logs**: Check error logs for plugin events
+1. **Frontend**: the message appears in the footer once `hello_enabled` is on
+2. **Logs**: album creation is logged when `hello_log_level` is not `none`
 
 ## Hooks Used
 
-- `cimaise_init` - Application initialization
-- `admin_menu_items` - Add admin menu
-- `settings_tabs` - Add settings tab
-- `album_after_create` - Log album creation
-- `footer_content` - Modify footer HTML
+- `cimaise_init` (action) - Application initialization
+- `album_created` (action) - Album creation
+- `frontend_footer` (action) - Print HTML in the site footer
 
 ## Configuration
 
-### Settings Options
+The plugin reads three keys of the `settings` table. It has no settings page: to add one, print a form on the `admin_settings_after_form` action.
 
-**Enable Hello Plugin**
-- Type: Checkbox
-- Default: `true`
-- Description: Master toggle for plugin features
-
-**Welcome Message**
-- Type: Text
-- Default: `"Powered by Hello Cimaise Plugin!"`
-- Description: Custom footer message
-
-**Log Level**
-- Type: Select
-- Options: `none`, `error`, `info`, `debug`
-- Default: `info`
-- Description: Logging verbosity
+- `hello_enabled` (default `false`): show the footer message
+- `hello_message` (default `"Powered by Hello Cimaise Plugin!"`): text of the message
+- `hello_log_level` (default `none`): `none`, or `debug` to log events
 
 ## For Developers
 

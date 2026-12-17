@@ -276,8 +276,9 @@ final class CollectionsController extends BaseController
             $params[':album'] = $albumId;
         }
         if ($search !== '') {
-            $wheres[] = '(i.caption LIKE :q OR i.alt_text LIKE :q OR a.title LIKE :q)';
-            $params[':q'] = '%' . $search . '%';
+            // One placeholder per use: native MySQL prepares reject repeated names.
+            $wheres[] = '(i.caption LIKE :q1 OR i.alt_text LIKE :q2 OR a.title LIKE :q3)';
+            $params[':q1'] = $params[':q2'] = $params[':q3'] = '%' . $search . '%';
         }
         $whereSql = $wheres ? ('WHERE ' . implode(' AND ', $wheres)) : '';
 

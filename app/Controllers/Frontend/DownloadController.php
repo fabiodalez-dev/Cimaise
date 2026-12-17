@@ -6,6 +6,7 @@ namespace App\Controllers\Frontend;
 
 use App\Controllers\BaseController;
 use App\Support\Database;
+use App\Support\Hooks;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -128,6 +129,12 @@ class DownloadController extends BaseController
             $body->write($chunk);
         }
         fclose($stream);
+
+        Hooks::doAction('image_download', $id, [
+            'filename' => $filename,
+            'album_id' => (int) $row['album_id'],
+            'file_size' => $filesize,
+        ]);
 
         $result = $response
             ->withHeader('Content-Type', $mime)

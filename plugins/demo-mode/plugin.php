@@ -135,8 +135,14 @@ class DemoModePlugin
             return;
         }
 
-        // Get normalized request path (URL-decoded, lowercase, base path removed)
-        $path = $this->normalizeRequestPath();
+        try {
+            $path = $this->normalizeRequestPath();
+        } catch (\Throwable $e) {
+            // doAction() swallows exceptions, so failing here would open the
+            // gate: a request that cannot be read is refused instead.
+            $this->renderBlockedPage('This request is not allowed in demo mode.');
+            exit;
+        }
 
         // Check if path matches any always-blocked endpoint
         // Must be exact match or blocked path followed by '/' to avoid blocking legitimate routes
@@ -156,7 +162,7 @@ class DemoModePlugin
         // deletes and settings changes without having to enumerate each route.
         $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
         if (in_array($method, self::WRITE_METHODS, true)
-            && str_starts_with($path, '/admin/')
+            && str_starts_with($path, '/admin')
             && !in_array($path, self::WRITE_ALLOWLIST, true)) {
             $this->renderBlockedPage('Changes are disabled in demo mode (read-only).');
             exit;
@@ -221,36 +227,14 @@ HTML;
     }
 
     /**
-     * Normalize request path by removing base path, decoding URL, and converting to lowercase
+     * The path the router will match, lowercased and with repeated slashes
+     * collapsed so that the blocklist covers a superset of the real routes.
      *
      * @return string The normalized path (e.g., "/admin/commands")
      */
     private function normalizeRequestPath(): string
     {
-        $requestUri = $_SERVER['REQUEST_URI'] ?? '';
-        $path = parse_url($requestUri, PHP_URL_PATH) ?? '';
-
-        // Decode URL-encoded characters and normalize to lowercase
-        // This prevents bypass via %2F, %2e%2e, or case variations (e.g., /ADMIN/Commands)
-        $path = strtolower(rawurldecode($path));
-
-        // Calculate base path the same way as index.php for subdirectory installations
-        $scriptName = $_SERVER['SCRIPT_NAME'] ?? '';
-        $scriptDir = dirname($scriptName);
-        $isBuiltInServer = php_sapi_name() === 'cli-server';
-        $basePath = $isBuiltInServer ? '' : ($scriptDir === '/' ? '' : $scriptDir);
-        if (str_ends_with($basePath, '/public')) {
-            $basePath = substr($basePath, 0, -7);
-        }
-        // Normalize base path to lowercase as well for consistent comparison
-        $basePath = strtolower($basePath);
-
-        // Remove base path from request path to get the route
-        if ($basePath !== '' && str_starts_with($path, $basePath)) {
-            $path = substr($path, strlen($basePath));
-        }
-
-        return $path;
+        return (string) preg_replace('#/{2,}#', '/', strtolower(\App\Support\RouterPath::fromServer($_SERVER)));
     }
 
     /**

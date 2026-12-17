@@ -11,11 +11,13 @@ class TemplateIntegrationService
     private const CUSTOM_ID_OFFSET = 1000;
     private string $pluginDir;
     private PDO $pdo;
+    private TemplateAssetPublisher $assets;
 
     public function __construct(Database|PDO $db)
     {
         $this->pluginDir = dirname(__DIR__);
         $this->pdo = $db instanceof Database ? $db->pdo() : $db;
+        $this->assets = new TemplateAssetPublisher($this->pluginDir);
     }
 
     /**
@@ -74,7 +76,10 @@ class TemplateIntegrationService
     }
 
     /**
-     * Ottiene template homepage custom
+     * Ottiene template homepage custom.
+     *
+     * template_file is the Twig file that renders the page, view_data what it
+     * needs on top of the standard homepage variables.
      */
     public function getHomepageTemplatesForCore(): array
     {
@@ -82,12 +87,23 @@ class TemplateIntegrationService
         $coreFormatted = [];
 
         foreach ($customTemplates as $template) {
+            $twig = $this->resolveTwigTemplatePath((string)$template['twig_path'], 'homepages');
+            if ($twig === null) {
+                continue;
+            }
+            $source = (string)file_get_contents($this->pluginDir . '/uploads/homepages/' . $twig);
             $coreFormatted[] = [
                 'value' => 'custom_' . $template['slug'],
                 'label' => $template['name'] . ' (Custom)',
                 'description' => $template['description'],
                 'custom_id' => $template['id'],
-                'twig_path' => $template['twig_path']
+                'twig_path' => $template['twig_path'],
+                'template_file' => '@custom-templates-pro/frontend/home.twig',
+                'view_data' => ['custom_home' => [
+                    'id' => self::CUSTOM_ID_OFFSET + (int)$template['id'],
+                    'twig' => $twig,
+                    'standalone' => preg_match('/\{%[-~]?\s*extends\b/', (string)preg_replace('/\{#.*?#\}/s', '', $source)) === 1,
+                ]],
             ];
         }
 
@@ -218,11 +234,12 @@ class TemplateIntegrationService
      */
     public function getTwigPaths(): array
     {
-        return [
+        // Twig refuses a path that does not exist.
+        return array_values(array_filter([
             $this->pluginDir . '/uploads/galleries',
             $this->pluginDir . '/uploads/albums',
             $this->pluginDir . '/uploads/homepages',
-        ];
+        ], is_dir(...)));
     }
 
     /**
@@ -325,6 +342,8 @@ class TemplateIntegrationService
         if (!str_starts_with($realPath, $uploadsDir)) {
             return null;
         }
+
+        $this->assets->publish($cleanPath);
 
         return $cleanPath;
     }

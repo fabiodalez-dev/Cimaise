@@ -118,8 +118,11 @@ class CategoriesController extends BaseController
             };
             $apply($tree, 0);
             $pdo->commit();
+            $this->invalidateCategoryCache();
         } catch (\Throwable $e) {
-            $pdo->rollBack();
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             $response->getBody()->write(json_encode(['ok' => false,'error' => $e->getMessage()]));
             return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
         }
@@ -156,7 +159,7 @@ class CategoriesController extends BaseController
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.name_required')];
             return $response->withHeader('Location', $this->redirect('/admin/categories/create'))->withStatus(302);
         }
-        $slug = $slug === '' ? \App\Support\Str::slug($name) : \App\Support\Str::slug($slug);
+        $slug = \App\Support\Str::slugOr($slug === '' ? $name : $slug, 'category');
         // Handle parent_id
         $parentId = empty($data['parent_id']) ? null : (int)$data['parent_id'];
 
@@ -173,7 +176,7 @@ class CategoriesController extends BaseController
             } else {
                 $extension = $this->getSecureFileExtension($tmpPath);
                 if ($extension) {
-                    $filename = $slug . '_' . time() . $extension;
+                    $filename = substr($slug, 0, 150) . '_' . time() . '_' . bin2hex(random_bytes(3)) . $extension;
                     $uploadPath = '/media/categories/' . $filename;
 
                     // Create directory if it doesn't exist (absolute to project public dir)
@@ -208,6 +211,7 @@ class CategoriesController extends BaseController
             $stmt->execute([':n' => $name, ':s' => $slug, ':o' => $sort, ':p' => $parentId, ':i' => $imagePath]);
             $newId = (int) $this->db->pdo()->lastInsertId();
             $this->invalidateCategoryCache($newId);
+            \App\Support\Hooks::doAction('category_created', $newId, ['name' => $name, 'slug' => $slug]);
             $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.category_created')];
             return $response->withHeader('Location', $this->redirect('/admin/categories'))->withStatus(302);
         } catch (\Throwable $e) {
@@ -264,13 +268,15 @@ class CategoriesController extends BaseController
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.name_required')];
             return $response->withHeader('Location', $this->redirect('/admin/categories/'.$id.'/edit'))->withStatus(302);
         }
-        $slug = $slug === '' ? \App\Support\Str::slug($name) : \App\Support\Str::slug($slug);
+        $slug = \App\Support\Str::slugOr($slug === '' ? $name : $slug, 'category');
 
         // Get current category data for image handling
         $stmt = $this->db->pdo()->prepare('SELECT image_path FROM categories WHERE id = :id');
         $stmt->execute([':id' => $id]);
         $currentCategory = $stmt->fetch();
-        $imagePath = $currentCategory['image_path'] ?? null;
+        $oldImagePath = $currentCategory['image_path'] ?? null;
+        $imagePath = $oldImagePath;
+        $newImagePath = null;
 
         // Handle image upload
         $uploadedFiles = $request->getUploadedFiles();
@@ -284,7 +290,7 @@ class CategoriesController extends BaseController
             } else {
                 $extension = $this->getSecureFileExtension($tmpPath);
                 if ($extension) {
-                    $filename = $slug . '_' . time() . $extension;
+                    $filename = substr($slug, 0, 150) . '_' . time() . '_' . bin2hex(random_bytes(3)) . $extension;
                     $uploadPath = '/media/categories/' . $filename;
 
                     // Create directory if it doesn't exist (absolute to project public dir)
@@ -300,12 +306,7 @@ class CategoriesController extends BaseController
 
                         // Re-validate after move, then strip EXIF/GPS (served as-is)
                         if ($this->validateImageUpload($fullPath) && \App\Support\ImageMetadataStripper::stripInPlace($fullPath)) {
-                            // Delete old image if exists
-                            $publicDir = dirname(__DIR__, 3) . '/public';
-                            if ($imagePath && file_exists($publicDir . $imagePath)) {
-                                unlink($publicDir . $imagePath);
-                            }
-                            $imagePath = $uploadPath;
+                            $imagePath = $newImagePath = $uploadPath;
                         } else {
                             @unlink($fullPath);
                             $_SESSION['flash'][] = ['type' => 'warning', 'message' => trans('admin.flash.invalid_image_after_upload')];
@@ -321,19 +322,22 @@ class CategoriesController extends BaseController
 
         // Handle image removal if requested
         if (isset($data['remove_image']) && $data['remove_image'] === '1') {
-            $publicDir = dirname(__DIR__, 3) . '/public';
-            if ($imagePath && file_exists($publicDir . $imagePath)) {
-                unlink($publicDir . $imagePath);
-            }
             $imagePath = null;
         }
 
         $stmt = $this->db->pdo()->prepare('UPDATE categories SET name=:n, slug=:s, sort_order=:o, parent_id=:p, image_path=:i WHERE id=:id');
         try {
             $stmt->execute([':n' => $name, ':s' => $slug, ':o' => $sort, ':p' => $parentId, ':i' => $imagePath, ':id' => $id]);
+            // Files go only once the row no longer needs them.
+            foreach (array_diff(array_filter([$oldImagePath, $newImagePath]), [$imagePath]) as $unused) {
+                $this->deleteCategoryImage($unused);
+            }
             $this->invalidateCategoryCache($id);
             $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.category_updated')];
         } catch (\Throwable $e) {
+            if ($newImagePath !== null) {
+                $this->deleteCategoryImage($newImagePath);
+            }
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
         }
         return $response->withHeader('Location', $this->redirect('/admin/categories'))->withStatus(302);
@@ -413,14 +417,24 @@ class CategoriesController extends BaseController
             }
 
             $pdo->commit();
+            $this->invalidateCategoryCache();
 
             $response->getBody()->write(json_encode(['ok' => true]));
             return $response->withHeader('Content-Type', 'application/json');
 
         } catch (\Throwable $e) {
-            $pdo->rollBack();
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             $response->getBody()->write(json_encode(['ok' => false, 'error' => $e->getMessage()]));
             return $response->withStatus(500)->withHeader('Content-Type', 'application/json');
+        }
+    }
+
+    private function deleteCategoryImage(string $path): void
+    {
+        if (preg_match('~^/media/categories/[^/\\\\]+$~D', $path)) {
+            @unlink(dirname(__DIR__, 3) . '/public' . $path);
         }
     }
 

@@ -136,6 +136,8 @@ final class ImageEngine
             $img = \Jcupitt\Vips\Image::thumbnail($src, $targetW, [
                 'height' => 10_000_000, // unbounded → width drives the resize
                 'size'   => 'down',     // never upscale beyond the source
+                // pixels must be sRGB before the profile is stripped
+                'export_profile' => 'srgb',
             ]);
 
             if ($format === 'jpeg' && $img->hasAlpha()) {
@@ -189,8 +191,12 @@ final class ImageEngine
             if ($im->getImageWidth() > $targetW) {
                 $im->thumbnailImage($targetW, 0);
             }
+            $profile = ColorProfile::convertToSrgb($im);
             if ($strip) {
                 $im->stripImage();
+            }
+            if ($profile !== null) {
+                $im->setImageProfile('icc', $profile);
             }
             $im->setImageFormat('png');
 
