@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 8.7.0 (2026-07-01)
+ * TinyMCE version 8.12.0 (2026-12-16)
  */
 
 (function () {
@@ -311,7 +311,6 @@
         }
     }
 
-    const nativeSlice = Array.prototype.slice;
     const nativePush = Array.prototype.push;
     const map = (xs, f) => {
         // pre-allocating array size when it's guaranteed to be known
@@ -364,7 +363,6 @@
         return r;
     };
     const bind = (xs, f) => flatten(map(xs, f));
-    isFunction(Array.from) ? Array.from : (x) => nativeSlice.call(x);
 
     const Cell = (initial) => {
         let value = initial;
@@ -976,14 +974,18 @@
         });
     };
 
+    const PLUGIN_CODE = 'charmap';
     var Plugin = () => {
-        global$1.add('charmap', (editor) => {
+        global$1.add(PLUGIN_CODE, (editor) => {
             register$2(editor);
             const charMap = getCharMap(editor);
             register$1(editor, charMap);
             register(editor);
             init(editor, charMap[0]);
-            return get(editor);
+            return {
+                ...get(editor),
+                getMetadata: () => ({ name: 'Character Map', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 

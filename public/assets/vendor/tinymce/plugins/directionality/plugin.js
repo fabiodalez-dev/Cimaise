@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 8.7.0 (2026-07-01)
+ * TinyMCE version 8.12.0 (2026-12-16)
  */
 
 (function () {
@@ -306,7 +306,6 @@
         }
     }
 
-    const nativeSlice = Array.prototype.slice;
     const map = (xs, f) => {
         // pre-allocating array size when it's guaranteed to be known
         // http://jsperf.com/push-allocated-vs-dynamic/22
@@ -337,7 +336,6 @@
         }
         return r;
     };
-    isFunction(Array.from) ? Array.from : (x) => nativeSlice.call(x);
 
     /**
      * **Is** the value stored inside this Optional object equal to `rhs`?
@@ -653,10 +651,14 @@
         });
     };
 
+    const PLUGIN_CODE = 'directionality';
     var Plugin = () => {
-        global.add('directionality', (editor) => {
+        global.add(PLUGIN_CODE, (editor) => {
             register$1(editor);
             register(editor);
+            return {
+                getMetadata: () => ({ name: 'Directionality', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 
