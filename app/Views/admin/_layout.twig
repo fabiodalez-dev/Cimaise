@@ -60,11 +60,13 @@
     // the page; DOMContentLoaded handlers run after each load, not only the first.
     window.AdminPageScope = (function () {
       const nativeAdd = EventTarget.prototype.addEventListener;
+      const nativeRemove = EventTarget.prototype.removeEventListener;
       const nativeSetInterval = window.setInterval;
       let depth = 0;
       let listeners = [];
       let intervals = [];
       let ready = [];
+      let wrapped = [];
 
       function active() {
         if (depth > 0) return true;
@@ -86,12 +88,24 @@
             const call = function (event) {
               run(() => typeof listener === 'function' ? listener.call(target, event) : listener.handleEvent(event));
             };
-            if (document.readyState !== 'complete') return nativeAdd.call(target, type, call, options);
+            if (document.readyState !== 'complete') {
+              if (wrapped.some(item => item.target === target && item.type === type && item.listener === listener)) return;
+              wrapped.push({ target, type, listener, call });
+              return nativeAdd.call(target, type, call, options);
+            }
             if (!ready.some(item => item.listener === listener)) ready.push({ listener, type, call });
             return;
           }
           listeners.push([target, type, listener, options]);
           return nativeAdd.call(target, type, listener, options);
+        };
+        // Libraries such as TinyMCE remove their load handlers: find the wrapper.
+        target.removeEventListener = function (type, listener, options) {
+          const same = item => item.type === type && item.listener === listener;
+          wrapped.filter(item => item.target === target && same(item)).forEach(item => nativeRemove.call(target, type, item.call, options));
+          wrapped = wrapped.filter(item => item.target !== target || !same(item));
+          ready = ready.filter(item => !same(item));
+          return nativeRemove.call(target, type, listener, options);
         };
       });
 

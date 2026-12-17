@@ -40,6 +40,13 @@ test('pages sharing top-level names can be visited one after the other, twice', 
     }
 });
 
+test('a full load of a page with the text editor raises no error', async ({ page }) => {
+    // TinyMCE removes its own load handlers: they must not run a second time.
+    await page.goto(`${BASE}/admin/pages/home`, { waitUntil: 'load' });
+    await page.evaluate(() => { window.__sameDocument = true; });
+    await expect(page.locator('.tox-tinymce').first()).toBeVisible();
+});
+
 test('what a page starts on document or on a timer ends with the page', async ({ page }) => {
     await go(page, '/admin/analytics/realtime');
     await go(page, '/admin/tags');
