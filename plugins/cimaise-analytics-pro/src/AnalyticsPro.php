@@ -300,6 +300,16 @@ class AnalyticsPro
         return false;
     }
 
+    private function tableExists(string $table): bool
+    {
+        try {
+            $this->db->pdo()->query("SELECT 1 FROM {$table} LIMIT 1")->closeCursor();
+            return true;
+        } catch (\PDOException $e) {
+            return !$this->isMissingTable($e);
+        }
+    }
+
     private function isMissingTable(\PDOException $e): bool
     {
         return $e->getCode() === '42S02' || str_contains($e->getMessage(), 'no such table');
@@ -1041,7 +1051,9 @@ class AnalyticsPro
             }
             return true;
         } catch (\Throwable $e) {
-            if ($e instanceof \PDOException && $this->isMissingTable($e)) {
+            // Nothing to delete only when both tables are absent.
+            if ($e instanceof \PDOException && $this->isMissingTable($e)
+                && !$this->tableExists('analytics_pro_events') && !$this->tableExists('analytics_pro_sessions')) {
                 return true;
             }
             error_log("Analytics Pro: Error cleaning up data: " . $e->getMessage());

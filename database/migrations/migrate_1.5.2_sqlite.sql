@@ -11,3 +11,7 @@ WHERE (date_original GLOB '[0-9]*'
   OR (date_original GLOB '-[0-9]*'
     AND substr(date_original, 2) NOT GLOB '*[^0-9]*'
     AND length(date_original) BETWEEN 6 AND 12);
+
+-- Made up by the tracker for each page view, so that the time spent on a page is
+-- never saved on a reload of the same page.
+ALTER TABLE analytics_pageviews ADD COLUMN view_id TEXT;

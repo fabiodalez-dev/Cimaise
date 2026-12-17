@@ -671,8 +671,10 @@ class AnalyticsService
      *
      * @param string|null $pageUrl Page the beacon comes from; null for trackers
      *                             cached before they sent it.
+     * @param string|null $viewId Made up by the tracker for each page view;
+     *                            null for trackers cached before they sent it.
      */
-    public function recordActivity(string $sessionId, int $timeOnPage, ?string $pageUrl = null): void
+    public function recordActivity(string $sessionId, int $timeOnPage, ?string $pageUrl = null, ?string $viewId = null): void
     {
         if (!$this->isEnabled()) {
             return;
@@ -695,10 +697,16 @@ class AnalyticsService
             $this->db->prepare("UPDATE analytics_sessions SET duration = {$elapsed}, last_activity = CURRENT_TIMESTAMP WHERE session_id = ?")
                 ->execute([$sessionId]);
 
+            $timeOnPage = min(max(0, $timeOnPage), 86400);
+            if ($viewId !== null) {
+                $this->db->prepare('UPDATE analytics_pageviews SET time_on_page = ? WHERE session_id = ? AND view_id = ?')
+                    ->execute([$timeOnPage, $sessionId, $viewId]);
+                return;
+            }
+
             // The beacon of a page can arrive after the next page view. Among
             // the views of its page, prefer the newest one that is old enough
             // for the time reported (a reload), allowing for network delays.
-            $timeOnPage = min(max(0, $timeOnPage), 86400);
             $age = max(0, $timeOnPage - 5);
             $viewedBefore = $this->isSqlite()
                 ? "datetime('now', '-{$age} seconds')"
@@ -751,13 +759,14 @@ class AnalyticsService
 
             $stmt = $this->db->prepare('
                 INSERT INTO analytics_pageviews (
-                    session_id, page_url, page_title, page_type, album_id, 
+                    session_id, view_id, page_url, page_title, page_type, album_id, 
                     category_id, tag_id, viewport_width, viewport_height
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ');
 
             $stmt->execute([
                 $sessionId,
+                $data['view_id'] ?? null,
                 $data['page_url'] ?? '',
                 $data['page_title'] ?? '',
                 $data['page_type'] ?? 'page',
@@ -1140,11 +1149,23 @@ class AnalyticsService
             } while ($deadline === null || microtime(true) < $deadline);
             return false;
         } catch (\PDOException $e) {
-            if ($this->isMissingTableError($e)) {
+            // Without visits there is nothing to delete. Any other missing
+            // table leaves the expired ones where they are.
+            if ($this->isMissingTableError($e) && !$this->hasSessionsTable()) {
                 return true;
             }
             Logger::warning('Analytics cleanup failed', ['error' => $e->getMessage()], 'analytics');
             return false;
+        }
+    }
+
+    private function hasSessionsTable(): bool
+    {
+        try {
+            $this->db->query('SELECT 1 FROM analytics_sessions LIMIT 1')->closeCursor();
+            return true;
+        } catch (\PDOException $e) {
+            return !$this->isMissingTableError($e);
         }
     }
 

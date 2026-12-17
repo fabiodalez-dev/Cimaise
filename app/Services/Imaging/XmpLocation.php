@@ -38,7 +38,8 @@ final class XmpLocation
             } elseif (str_starts_with($data, self::EXTENSION)) {
                 $start = strlen(self::EXTENSION);
                 $position = unpack('N', substr($data, $start + self::GUID + 4, 4));
-                $extensions[substr($data, $start, self::GUID)][(int) ($position[1] ?? 0)] = [
+                $extensions[substr($data, $start, self::GUID)][] = [
+                    (int) ($position[1] ?? 0),
                     $offset + $start + self::EXTENSION_HEADER,
                     max(0, $length - $start - self::EXTENSION_HEADER),
                 ];
@@ -65,14 +66,19 @@ final class XmpLocation
     /**
      * A packet too long for one segment is split over several, at any byte.
      *
-     * @param array<int, array{0: int, 1: int}> $chunks Position in the packet => offset and length in the file
+     * @param list<array{0: int, 1: int, 2: int}> $chunks Position in the packet, offset and length in the file
      * @param list<array{0: int, 1: int}> $packets Main packets, which name the extension by its GUID
      */
     private static function cleanExtension(string $bytes, string $guid, array $chunks, array $packets): string
     {
-        ksort($chunks);
+        sort($chunks);
         $packet = '';
-        foreach ($chunks as [$offset, $length]) {
+        foreach ($chunks as [$position, $offset, $length]) {
+            // With repeated, overlapping or missing parts, each reader may put
+            // together a different packet: none can be declared clean.
+            if ($position !== strlen($packet)) {
+                throw new \RuntimeException('The extended XMP metadata is damaged');
+            }
             $packet .= substr($bytes, $offset, $length);
         }
         $clean = self::clean($packet);
@@ -82,7 +88,7 @@ final class XmpLocation
         // The GUID is the MD5 of the content
         $newGuid = strtoupper(md5($clean));
         $at = 0;
-        foreach ($chunks as [$offset, $length]) {
+        foreach ($chunks as [, $offset, $length]) {
             $bytes = substr_replace($bytes, substr($clean, $at, $length), $offset, $length);
             $bytes = substr_replace($bytes, $newGuid, $offset - self::EXTENSION_HEADER, self::GUID);
             $at += $length;

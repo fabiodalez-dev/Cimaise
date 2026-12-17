@@ -90,13 +90,18 @@ final class InstallGuard
         return self::isUntouchedTemplate($root, $env, $installedMarker) ? self::OPEN : self::UNVERIFIED;
     }
 
+    /** Directory lock held by this process. */
+    private static ?string $lockDirectory = null;
+
     /**
      * One installation at a time, web wizard and console alike. Taken before
      * the final state check and held until .env is written or rolled back: the
      * lock ends with releaseLock() or with the process.
      *
-     * @return resource|null null where the file system has no locks (some
-     *                       shared hosts): installing must stay possible there
+     * Where the file system has no locks (some shared hosts) a directory takes
+     * their place: creating one either succeeds or finds it there, everywhere.
+     *
+     * @return resource|string the locked file, or the path of the directory
      */
     public static function acquireLock(string $root)
     {
@@ -113,20 +118,34 @@ final class InstallGuard
         if ($busy === 1) {
             throw new \RuntimeException('Another installation is running. Wait for it to finish, then reload the page or try again.');
         }
-        error_log('Installer: this file system does not support locks');
-        return null;
+
+        $directory = $file . '.d';
+        if (!@mkdir($directory, 0700)) {
+            clearstatcache();
+            throw new \RuntimeException(is_dir($directory)
+                ? 'Another installation is running. If it was interrupted, delete the directory database/.install.lock.d on the server, then try again.'
+                : 'Directory database/ is not writable.');
+        }
+        // Also after a fatal error; only a killed process leaves it behind.
+        register_shutdown_function(self::releaseLock(...), $directory);
+        self::$lockDirectory = $directory;
+        return $directory;
     }
 
     /**
      * The file itself stays: deleting it would let a waiting process and a new
      * one lock two different files.
      *
-     * @param resource|null $lock
+     * @param resource|string|null $lock
      */
     public static function releaseLock($lock): void
     {
         if (is_resource($lock)) {
             fclose($lock);
+        } elseif ($lock !== null && $lock === self::$lockDirectory) {
+            // Once only: afterwards it may belong to another installation.
+            self::$lockDirectory = null;
+            @rmdir($lock);
         }
     }
 

@@ -449,7 +449,7 @@ class AnalyticsController extends BaseController
                 case 'heartbeat':
                 case 'page_end':
                     if (isset($data['session_id'], $data['time_on_page'])) {
-                        $this->analytics->recordActivity($data['session_id'], $data['time_on_page'], $data['page_url'] ?? null);
+                        $this->analytics->recordActivity($data['session_id'], $data['time_on_page'], $data['page_url'] ?? null, $data['view_id'] ?? null);
                     }
                     break;
             }
@@ -589,6 +589,7 @@ class AnalyticsController extends BaseController
             'page_title' => 200,     // Reasonable title length
             'page_type' => 50,
             'session_id' => 64,      // Width of the MySQL column
+            'view_id' => 64,
             'event_type' => 50,
             'event_category' => 100,
             'event_action' => 100,

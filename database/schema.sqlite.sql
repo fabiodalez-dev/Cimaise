@@ -652,6 +652,7 @@ CREATE TABLE IF NOT EXISTS analytics_pageviews (
   scroll_depth INTEGER DEFAULT 0,
   time_on_page INTEGER DEFAULT 0,
   viewed_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  view_id TEXT,
   FOREIGN KEY (session_id) REFERENCES analytics_sessions(session_id) ON DELETE CASCADE
 );
 

@@ -308,5 +308,5 @@ m8-after/
 !/tests/Views/InteractionFixesTest.php
 !/tests/e2e/admin-ajax-navigation.spec.js
 !/tests/e2e/galleries-interaction.spec.js
-database/.install.lock
+database/.install.lock*
 !tests/Services/XmpLocationTest.php
