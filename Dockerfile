@@ -142,5 +142,7 @@ EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -fsS -o /dev/null http://localhost/ || exit 1
 
+STOPSIGNAL SIGTERM
+
 ENTRYPOINT ["cimaise-entrypoint"]
 CMD ["apache2-foreground"]
