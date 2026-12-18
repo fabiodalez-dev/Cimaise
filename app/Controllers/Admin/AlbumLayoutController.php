@@ -12,12 +12,36 @@ use JsonException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use RuntimeException;
+use Slim\Views\Twig;
 
 final class AlbumLayoutController extends BaseController
 {
     public function __construct(private readonly Database $db)
     {
         parent::__construct();
+    }
+
+    public function edit(Response $response, Twig $view, int $albumId): Response
+    {
+        $response = $response->withHeader('Cache-Control', 'private, no-store');
+        $album = $this->db->query('SELECT id, title, slug, is_published FROM albums WHERE id = ?', [$albumId])->fetch();
+        if ($album === false) {
+            return $response->withStatus(404);
+        }
+
+        $images = $this->db->query('SELECT id, width, height, alt_text, caption
+            FROM images WHERE album_id = ? ORDER BY sort_order, id', [$albumId])->fetchAll();
+        foreach ($images as &$image) {
+            $image['preview'] = '/admin/media/images/' . (int) $image['id'] . '/variants/sm.jpg';
+        }
+        unset($image);
+
+        $layouts = new AlbumLayoutService($this->db);
+        return $view->render($response, 'admin/album_layout.twig', [
+            'album' => $album,
+            'layout_state' => $layouts->state($albumId, array_map('intval', array_column($images, 'id'))),
+            'layout_images' => $images,
+        ]);
     }
 
     /**

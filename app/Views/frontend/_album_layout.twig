@@ -21,3 +21,12 @@
     </section>
   {% endif %}
 </div>
+{% if (layout_preview ?? false) %}
+  <div id="layout-preview-templates" hidden>
+    {% for image in images %}
+      <template data-layout-photo="{{ image.id }}">
+        {% include 'frontend/_gallery_item.twig' with {layout: 'masonry', style: {rounded: false, shadow: false, hover_scale: false}} %}
+      </template>
+    {% endfor %}
+  </div>
+{% endif %}

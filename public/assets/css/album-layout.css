@@ -20,3 +20,10 @@
   .album-layout-block { width: 100%; }
   .album-layout-row { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
+
+.album-layout-block[data-selected] { outline: 2px solid #2563eb; outline-offset: 4px; }
+html[data-layout-editing] .album-layout-block { cursor: pointer; min-height: 2rem; }
+html[data-layout-editing] .album-layout-block:hover { outline: 2px dashed #2563eb; outline-offset: 4px; }
+.layout-insert-control { display: flex; justify-content: center; flex-wrap: wrap; gap: .5rem; padding: .75rem 0; }
+.layout-insert-control button { color: #1d4ed8; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 1rem; padding: .25rem .75rem; font-size: .8rem; cursor: pointer; }
+.layout-insert-control button:hover, .layout-insert-control button:focus-visible { background: #dbeafe; outline: 2px solid #2563eb; outline-offset: 2px; }

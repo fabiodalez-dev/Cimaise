@@ -704,5 +704,9 @@
 {% endblock %}
 
 {% block scripts %}
+{% if (layout_preview ?? false) %}
+<script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/album-layout-preview.js?v={{ app_version }}"></script>
+{% else %}
 {% include 'frontend/_gallery_runtime.twig' %}
+{% endif %}
 {% endblock %}

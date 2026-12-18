@@ -402,3 +402,49 @@ test('album layout endpoints validate saves and keep unpublished previews privat
         await deleteAlbum(page, id);
     }
 });
+
+test('the album editor previews, saves and reopens a draft before publication', async ({ page, browser }) => {
+    await requireServer(test, page);
+    await requireAdmin(test, page);
+    const { id, slug } = await createAlbum(page, 'Visual layout editor ' + Date.now());
+    expect(id).toBeTruthy();
+    const visitor = await browser.newContext();
+    try {
+        const albumPath = BASE + '/admin/albums/' + id;
+        await page.goto(albumPath + '/edit');
+        const form = await page.locator('#album-form').evaluate(element => Object.fromEntries(new FormData(element)));
+        delete form.is_published;
+        expect((await page.request.post(albumPath, { form, maxRedirects: 0 })).status()).toBe(302);
+        await page.reload();
+        await page.locator('a[href$="/layout"]').click();
+
+        await expect(page.locator('#album-layout-editor')).toBeVisible();
+        const preview = page.frameLocator('#layout-preview');
+        await expect(preview.locator('#layout-preview-templates')).toBeAttached();
+        await page.locator('[data-add="text"]').click();
+        await page.locator('[data-prop="text"]').fill('Visual editor draft');
+        await expect(preview.locator('.album-layout-text')).toHaveText('Visual editor draft');
+
+        const posting = page.waitForResponse(response =>
+            response.url() === albumPath + '/layout' && response.request().method() === 'POST');
+        await page.locator('[data-action="draft"]').click();
+        expect((await posting).status()).toBe(200);
+        await page.reload();
+        await expect(preview.locator('.album-layout-text')).toHaveText('Visual editor draft');
+        const publicPage = await visitor.request.get(BASE + '/album/' + slug);
+        expect(publicPage.status()).toBe(404);
+
+        expect(await publishAlbum(page, id)).toBe(true);
+        await page.goto(albumPath + '/layout');
+        const publishing = page.waitForResponse(response =>
+            response.url() === albumPath + '/layout' && response.request().method() === 'POST');
+        await page.locator('[data-action="publish"]').click();
+        expect((await publishing).status()).toBe(200);
+        const publishedPage = await visitor.request.get(BASE + '/album/' + slug);
+        expect(publishedPage.status()).toBe(200);
+        expect(await publishedPage.text()).toContain('Visual editor draft');
+    } finally {
+        await visitor.close();
+        await deleteAlbum(page, id);
+    }
+});
