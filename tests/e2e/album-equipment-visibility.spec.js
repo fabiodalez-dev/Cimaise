@@ -13,7 +13,7 @@ import {
 } from './_helpers.js';
 
 const CAMERA = `QA Rangefinder ${Date.now()}`;
-const EQUIPMENT_HEADING_RE = /<h3[^>]*>\s*(Equipment|Attrezzatura|Matériel)[^<]*<\/h3>/i;
+const EQUIPMENT_HEADING_RE = /<(h3|summary)[^>]*>\s*(Equipment|Attrezzatura|Matériel)[^<]*<\/\1>/i;
 
 /** Serialize the album form as the browser would (unchecked boxes omitted). */
 async function readAlbumForm(page, id) {

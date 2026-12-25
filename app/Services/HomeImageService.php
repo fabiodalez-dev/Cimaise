@@ -21,6 +21,20 @@ class HomeImageService
 {
     private const DEFAULT_INITIAL_LIMIT = 30;
     private const DEFAULT_BATCH_LIMIT = 20;
+    private const COVER_SLIDES = 6;
+    // Keep thumbnail-only uploads available, but avoid enlarging them on the opening spread.
+    private const DISPLAY_SIZE = '(i.width >= 640 OR i.height >= 640)';
+
+    public static function albumOrderSql(string $template): string
+    {
+        $recent = 'a.published_at DESC, a.id DESC';
+        if ($template !== 'snap') {
+            return $recent;
+        }
+        return 'CASE WHEN EXISTS (SELECT 1 FROM images i WHERE i.album_id = a.id
+            AND (a.cover_image_id IS NULL OR a.cover_image_id = i.id) AND ' . self::DISPLAY_SIZE . ')
+            THEN 0 ELSE 1 END, ' . $recent;
+    }
 
     /**
      * Maximum images to fetch from database per query.
@@ -134,7 +148,9 @@ class HomeImageService
         $where = $eligible . ($excluded === [] ? '' : ' AND i.id NOT IN (' . implode(',', $excluded) . ')');
 
         $rows = $pdo->query("
-            SELECT i.album_id, COUNT(*) AS photos, MAX(i.id) AS newest
+            SELECT i.album_id, COUNT(*) AS photos, MAX(i.id) AS newest,
+                   MAX(" . self::DISPLAY_SIZE . ") AS display_size,
+                   MAX(CASE WHEN i.width >= 1200 AND i.width > i.height THEN 1 ELSE 0 END) AS wide
             FROM images i
             JOIN albums a ON a.id = i.album_id
             WHERE {$where}
@@ -156,6 +172,24 @@ class HomeImageService
         try {
             $order = array_keys($left);
             shuffle($order);
+            // Reserve only the cover slots. The rest of the daily shuffle must
+            // still give portrait-only albums a chance on the first page.
+            $cover = [];
+            if ($seed !== null) {
+                $wide = [];
+                $fullSize = [];
+                foreach ($rows as $row) {
+                    if ($row['display_size']) {
+                        $fullSize[(int) $row['album_id']] = true;
+                    }
+                    if ($row['wide']) {
+                        $wide[(int) $row['album_id']] = true;
+                    }
+                }
+                $shuffled = array_fill_keys($order, true);
+                $cover = array_slice(array_intersect_key($shuffled, $wide), 0, self::COVER_SLIDES, true);
+                $order = array_keys($cover + array_intersect_key($shuffled, $fullSize) + $shuffled);
+            }
             $new = array_values(array_diff($order, array_map(intval(...), $representedAlbumIds)));
             $result['newAlbumIds'] = array_slice($new, 0, $limit);
 
@@ -175,7 +209,7 @@ class HomeImageService
                 }
             }
 
-            $ids = $this->pickIds($quota, $eligible, $excluded);
+            $ids = $this->pickIds($quota, $eligible, $excluded, $cover);
             shuffle($ids);
         } finally {
             if ($seed !== null) {
@@ -185,6 +219,10 @@ class HomeImageService
         }
 
         $result['images'] = $this->loadImages($ids, $where);
+        if ($seed !== null) {
+            $isWide = static fn (array $image): bool => $image['width'] >= 1200 && $image['width'] > $image['height'];
+            usort($result['images'], static fn (array $a, array $b): int => $isWide($b) <=> $isWide($a));
+        }
         $result['newAlbumIds'] = array_values(array_intersect($result['newAlbumIds'], array_column($result['images'], 'album_id')));
 
         return $result;
@@ -196,9 +234,10 @@ class HomeImageService
      *
      * @param array<int, int> $quota Album ID => number of photos, at most MAX_FETCH_LIMIT albums
      * @param int[] $excluded
+     * @param array<int, true> $cover Albums eligible for a full-width slide
      * @return list<int>
      */
-    private function pickIds(array $quota, string $eligible, array $excluded): array
+    private function pickIds(array $quota, string $eligible, array $excluded, array $cover): array
     {
         $pdo = $this->db->pdo();
         // Each part below lists only the exclusions of its own album, so a long
@@ -213,6 +252,10 @@ class HomeImageService
             // Random order that also works with a seed, unlike RAND(): the
             // factor keeps the product of a 32-bit ID inside 64 bits.
             $order = '(i.id * ' . mt_rand(1, 0x3FFFFFFF) . ' + ' . mt_rand(0, 0x3FFFFFFF) . ') % 2147483647';
+            if (isset($cover[$albumId])) {
+                $order = 'CASE WHEN i.width >= 1200 AND i.width > i.height THEN 0 ELSE 1 END, ' . $order;
+            }
+            $order = self::DISPLAY_SIZE . ' DESC, ' . $order;
             $parts[] = "SELECT id FROM (
                 SELECT i.id FROM images i JOIN albums a ON a.id = i.album_id
                 WHERE i.album_id = {$albumId} AND {$eligible}{$skip}
@@ -253,8 +296,7 @@ class HomeImageService
 
     /**
      * Get all images for masonry-style layouts.
-     * Ordered by newest albums first.
-     * Implements infinite looping: if limit exceeds available images, it restarts from the beginning.
+     * Display-sized originals first, then smaller images. Never wrap around.
      *
      * @param int $limit Maximum images to return (0 = use DEFAULT_GRID_LIMIT)
      * @param bool $includeNsfw Include NSFW albums
@@ -287,7 +329,7 @@ class HomeImageService
         // REFACTORED: Removed subquery, used LEFT JOIN + GROUP BY, Sorted by Date
         $sql = $baseQuery . "
             GROUP BY i.id
-            ORDER BY a.published_at DESC, a.id DESC, i.sort_order ASC
+            ORDER BY " . self::DISPLAY_SIZE . " DESC, a.published_at DESC, a.id DESC, i.sort_order ASC, i.id ASC
             LIMIT :max_fetch
         ";
 

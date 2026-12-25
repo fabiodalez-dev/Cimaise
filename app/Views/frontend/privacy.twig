@@ -3,6 +3,7 @@
 
 {% block scripts %}
 {# WebPage JSON-LD for SEO #}
+{% if schema.schema_enabled ?? true %}
 <script type="application/ld+json" nonce="{{ csp_nonce() }}">
 {
   "@context": "https://schema.org",
@@ -15,6 +16,7 @@
   "inLanguage": "{{ site_language|default('en') }}"
 }
 </script>
+{% endif %}
 {% endblock %}
 
 {% block content %}

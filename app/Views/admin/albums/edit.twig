@@ -4,10 +4,10 @@
 {# Hook: admin_album_edit_before - Before the entire edit page #}
 {{ do_action('admin_album_edit_before', {album: item, base_path: base_path}) }}
 
-<div class="min-h-screen bg-gray-50 pb-48">
+<div class="album-editor pb-48">
   <!-- Header -->
-  <div class="bg-white border-b border-gray-200">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+  <div class="editor-heading">
+    <div class="mb-6">
       <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 class="text-3xl font-bold text-black">{{ trans('admin.albums.edit_album') }}</h1>
@@ -34,13 +34,13 @@
   </div>
 
   <!-- Main Content -->
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  <div class="editor-content">
     <form method="post" action="{{ base_path }}/admin/albums/{{ item.id }}" id="album-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       
-      <div class="grid grid-cols-1 xl:grid-cols-12 gap-8">
+      <div class="editor-columns">
         <!-- Main Content Column -->
-        <div class="xl:col-span-9 space-y-6">
+        <div class="min-w-0 space-y-6">
           <!-- Basic Information Card -->
           <div class="card">
             <div class="p-6 border-b border-gray-200">
@@ -411,7 +411,7 @@
         </div>
 
         <!-- Sidebar -->
-        <div class="xl:col-span-3 space-y-6">
+        <div class="min-w-0 space-y-6">
           {# Hook: admin_album_sidebar_before - Before sidebar cards #}
           {{ do_action('admin_album_sidebar_before', {album: item, base_path: base_path}) }}
 

@@ -196,6 +196,8 @@ test.describe.serial('Album state transitions — NSFW & Password on same album'
   async function verifyCardState(page, cardSelector, id, expected) {
     const card = page.locator(`${cardSelector}[data-album-id="${id}"]`).first();
     await expect(card).toBeVisible({ timeout: 5000 });
+    // On the archive the link carries the state, on the home the card itself.
+    const source = await card.locator('.archive-link').count() ? card.locator('.archive-link') : card;
 
     // Blur
     if (expected.blur) {
@@ -204,11 +206,11 @@ test.describe.serial('Album state transitions — NSFW & Password on same album'
       expect(await card.locator('img.nsfw-blur').count()).toBe(0);
     }
 
-    // Overlay (.nsfw-overlay is used for both NSFW overlay and lock overlay on galleries)
+    // Overlay (age or password: .nsfw-overlay on the home, .archive-gate on the archive)
     if (expected.overlay) {
-      expect(await card.locator('.nsfw-overlay').count()).toBeGreaterThan(0);
+      expect(await card.locator('.nsfw-overlay, .archive-gate').count()).toBeGreaterThan(0);
     } else {
-      expect(await card.locator('.nsfw-overlay').count()).toBe(0);
+      expect(await card.locator('.nsfw-overlay, .archive-gate').count()).toBe(0);
     }
 
     // Lock icon (.fa-lock badge — may appear in badge and/or overlay)
@@ -220,14 +222,14 @@ test.describe.serial('Album state transitions — NSFW & Password on same album'
 
     // data-nsfw attribute
     if (expected.dataNsfw === null) {
-      expect(await card.getAttribute('data-nsfw')).toBeNull();
+      expect(await source.getAttribute('data-nsfw')).toBeNull();
     } else {
-      expect(await card.getAttribute('data-nsfw')).toBe(expected.dataNsfw);
+      expect(await source.getAttribute('data-nsfw')).toBe(expected.dataNsfw);
     }
 
     // data-password-protected attribute (galleries only)
     if (expected.dataPasswordProtected !== undefined) {
-      expect(await card.getAttribute('data-password-protected')).toBe(expected.dataPasswordProtected);
+      expect(await source.getAttribute('data-password-protected')).toBe(expected.dataPasswordProtected);
     }
   }
 

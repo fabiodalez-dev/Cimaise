@@ -2,7 +2,7 @@
 {% set items = [] %}
 
 {# Home always #}
-{% set items = items|merge([{ label: trans('nav.home'), url: '/' }]) %}
+{% set items = items|merge([{ label: trans('nav.home'), url: preview_home|default('') ? '/?template=' ~ preview_home|url_encode : '/' }]) %}
 
 {# Category page #}
 {% if category is defined and category.slug is defined %}

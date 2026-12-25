@@ -441,6 +441,13 @@ verify_zip_package() {
     # updater silently SKIPS such migrations and functionality goes missing.
     # ---------------------------------------------------------------
     local migration mig_base mig_version
+    # Compare against the source tree too: iterating the archive alone misses omissions.
+    for migration in database/migrations/migrate_*.sql; do
+        if [ ! -s "$migration" ] || ! cmp -s "$migration" "$pkg/$migration"; then
+            log_error "Missing, empty or modified migration in release: $migration"
+            has_errors=true
+        fi
+    done
     # Match the runtime updater: prereleases include their numeric release schema.
     local schema_version="${version%%-*}"
     for migration in "$pkg"/database/migrations/migrate_*.sql; do

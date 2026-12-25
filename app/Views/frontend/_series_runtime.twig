@@ -1,0 +1,5 @@
+<script nonce="{{ csp_nonce() }}">
+window.basePath = {{ base_path|json_encode|raw }};
+window.templateSettings = JSON.parse(document.getElementById('images-gallery').dataset.settings);
+</script>
+<script nonce="{{ csp_nonce() }}" type="module" src="{{ vite_asset('js/album-series.js') }}"></script>

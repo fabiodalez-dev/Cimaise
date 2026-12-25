@@ -3,8 +3,8 @@
 {% block styles %}
 {% include 'frontend/_lcp_preload.twig' %}
 <link rel="stylesheet" href="{{ base_path }}/assets/css/home-modern.css">
-<link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}">
-<script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/header-search.js?v={{ app_version }}"></script>
+<link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}-mobile">
+<script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/header-search.js?v={{ app_version }}-mobile"></script>
 <style nonce="{{ csp_nonce() }}">
   /* Fix mega menu duplicate text - second span should be hidden until hover */
   .mega-menu_text[aria-hidden="true"] {
@@ -70,7 +70,9 @@
       padding-right: 0;
     }
     .inf-work_list {
-      display: block;
+      display: grid;
+      grid-template-columns: repeat(2,minmax(0,1fr));
+      gap:10px;
     }
     .inf-work_item {
       width: 100%;
@@ -87,6 +89,22 @@
     filter: blur(0);
     transform: scale(1);
   }
+  .work-layout .modern-heading { position:fixed; top:clamp(86px,14vh,165px); left:6vw; width:39vw; font:500 clamp(3rem,6.6vw,8rem)/1 Georgia,serif; letter-spacing:-.06em; overflow-wrap:anywhere; }
+  .work-layout .work-col.is-static { padding:26vh 4vw 8vh 6vw; gap:1.2rem; }
+  .work-col.is-static .work-toggle_holder:first-child { overflow-y:auto; max-height:46vh; width:100%; }
+  .work-layout .grid-toggle_item { text-align:left; padding:5px 0; font:inherit; border:0; color:inherit; background:none; }
+  .work-layout .grid-toggle_item:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+  .work-layout .grid-toggle_item .grid-toggle { display:block; }
+  .work-layout .grid-toggle_item .grid-toggle { font-size:clamp(1rem,1.5vw,1.7rem); font-weight:450; line-height:1.35; transition:opacity .2s; }
+  .work-layout .grid-toggle_item.is-active .grid-toggle::after { content:' ↗'; }
+  .work-layout .work-toggle_holder .body-copy { font-size:.72rem; letter-spacing:.1em; }
+  @media(max-width:767px) {
+    .work-layout .modern-heading { position:static; width:100%; padding:22px 14px; font-size:2.9rem; }
+  }
+  @media(min-width:768px) and (max-height:620px) {
+    .work-layout .modern-heading { top:70px; font-size:2.4rem; }
+    .work-layout .work-col.is-static { padding-top:120px; }
+  }
 </style>
 {% endblock %}
 
@@ -100,6 +118,7 @@
 {% include 'frontend/home/_website_jsonld.twig' %}
 
 {% set collection_url = canonical_url|default(base_path ~ '/') %}
+{% if schema.schema_enabled ?? true %}
 <script type="application/ld+json" nonce="{{ csp_nonce() }}">
 {{ {
   "@context": "https://schema.org",
@@ -108,15 +127,16 @@
   "url": collection_url
 }|json_encode|raw }}
 </script>
+{% endif %}
 
 <!-- Mobile: use the classic header (identical to _layout.twig) -->
 <div class="modern-mobile-only" data-modern-mobile-header>
-    <header class="border-b border-gray-200 sticky top-0 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md z-50 transition-all duration-300" id="main-header">
+    <header class="border-b border-gray-200 sticky top-0 bg-white dark:bg-neutral-950 z-50 transition-all duration-300" id="main-header">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between items-center py-5 site-search-row">
                 <!-- Left: Logo and Desktop Navigation -->
                 <div class="flex items-center gap-8">
-                    <h1 class="text-xl font-semibold">
+                    <div class="text-xl font-semibold">
                         <a href="{{ base_path }}/" class="hover:text-gray-600 transition-colors duration-200 flex items-center gap-3">
                             {% if logo_type == 'image' and site_logo %}
                               {% include 'frontend/_site_logo.twig' with { logo_class: 'h-12 w-auto' } %}
@@ -124,7 +144,7 @@
                               {{ site_title|default('Portfolio')|e }}
                             {% endif %}
                         </a>
-                    </h1>
+                    </div>
 
                     <!-- Desktop Navigation -->
                     <nav class="hidden lg:flex items-center gap-6" id="desktop-nav">
@@ -382,14 +402,13 @@
 <div class="page-content">
     <div class="work-layout">
 
+        <h1 class="modern-heading">{{ home_settings.hero_title|default(site_title) }}</h1>
         <!-- LEFT COLUMN - FIXED (filters only) -->
         <div class="work-col is-static">
             <div class="work-toggle_holder">
                 <!-- All work (active) -->
                 <div class="toggle-cat_item">
-                    <div class="grid-toggle_item is-active" data-filter="all">
-                        <div class="grid-toggle">{{ trans('home_modern.all_work')|default('All work') }}</div>
-                    </div>
+                    <button type="button" class="grid-toggle_item is-active" data-filter="all" aria-pressed="true"><span class="grid-toggle">{{ trans('home_modern.all_work')|default('All work') }}</span></button>
                 </div>
                 <!-- Category filters (AJAX filtering) -->
                 {% if categories is defined and categories|length > 0 %}
@@ -397,9 +416,7 @@
                     <div class="toggle-cat_list">
                         {% for category in categories %}
                         <div class="toggle-cat_item">
-                            <div class="grid-toggle_item" data-filter="{{ category.slug|e('html_attr') }}">
-                                <div class="grid-toggle">{{ category.name|e }}</div>
-                            </div>
+                            <button type="button" class="grid-toggle_item" data-filter="{{ category.slug|e('html_attr') }}" aria-pressed="false"><span class="grid-toggle">{{ category.name|e }}</span></button>
                         </div>
                         {% endfor %}
                     </div>
@@ -408,7 +425,7 @@
             </div>
             <!-- Counter -->
             <div class="work-toggle_holder">
-                <div class="body-copy">{{ trans('home_modern.photos')|default('Photos') }}(<span class="photos_total">{{ all_images|length }}</span>)</div>
+                <div class="body-copy">{{ trans('home_modern.photos')|default('Photos') }} · <span class="photos_total">{{ all_images|length }}</span></div>
             </div>
             <!-- Info Holder - shows on image hover -->
             <div class="image-grid-info_holder">
@@ -599,73 +616,6 @@
 {% block scripts %}
 <script nonce="{{ csp_nonce() }}">
 document.addEventListener('DOMContentLoaded', function() {
-  const menuToggle = document.getElementById('mobile-menu-toggle');
-  const menu = document.getElementById('mobile-menu');
-  const closeSearchPanel = () => window.CimaiseHeaderSearch?.close();
-
-  if (menuToggle && menu) {
-    menuToggle.addEventListener('click', function() {
-      const isOpening = menu.classList.contains('hidden');
-      menuToggle.setAttribute('aria-expanded', String(isOpening));
-      if (isOpening) {
-        closeSearchPanel();
-        menu.classList.remove('hidden');
-        requestAnimationFrame(() => {
-          // #mobile-menu lives INSIDE #main-header here, so header.offsetHeight is
-          // circular (it already includes the expanding menu → cap collapsed to ~23px,
-          // a thin sliver needing extra taps). Anchor the cap to the menu's OWN top
-          // edge: the space from there to the viewport bottom. Never use scrollHeight
-          // (stale in this first rAF). max-height only caps — shorter content sizes to
-          // itself, taller scrolls (#mobile-menu is overflow-y-auto).
-          const top = menu.getBoundingClientRect().top;
-          menu.style.maxHeight = Math.max(0, window.innerHeight - top) + 'px';
-          menu.style.opacity = '1';
-        });
-      } else {
-        menu.style.maxHeight = '0px';
-        menu.style.opacity = '0';
-        setTimeout(() => menu.classList.add('hidden'), 300);
-      }
-    });
-  }
-
-  document.querySelectorAll('.mobile-category-toggle').forEach(button => {
-    button.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const group = button.closest('.mobile-category-group');
-      if (!group) return;
-
-      const subcategories = group.querySelector('.mobile-subcategories');
-      const icon = button.querySelector('i');
-
-      if (subcategories) {
-        const isOpening = subcategories.classList.contains('hidden');
-        button.setAttribute('aria-expanded', String(isOpening));
-        if (isOpening) {
-          subcategories.classList.remove('hidden');
-          requestAnimationFrame(() => {
-            subcategories.style.maxHeight = subcategories.scrollHeight + 'px';
-          });
-          if (icon) icon.style.transform = 'rotate(180deg)';
-        } else {
-          subcategories.style.maxHeight = '0px';
-          if (icon) icon.style.transform = 'rotate(0deg)';
-          setTimeout(() => subcategories.classList.add('hidden'), 300);
-        }
-      }
-    });
-  });
-
-  const currentUrl = window.location.href.split('?')[0].split('#')[0];
-  const mobileMenuLinks = menu ? menu.querySelectorAll('a') : [];
-  mobileMenuLinks.forEach(link => {
-    const linkUrl = link.href.split('?')[0].split('#')[0];
-    if (link.href && linkUrl === currentUrl) {
-      link.classList.add('bg-white', 'text-black');
-      link.setAttribute('aria-current', 'page');
-    }
-  });
-
   const basePath = '{{ base_path|e('js') }}';
   const debounce = (fn, delay) => {
     let t;

@@ -3,8 +3,7 @@
 {% block content %}
   <div class="flex items-center justify-between mb-8">
     <div>
-      <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.pages.title') }}</h1>
-      <p class="text-gray-600 mt-1">{{ trans('admin.pages.about.edit')|raw }}</p>
+      <h1>{{ trans('admin.workspace.about') }}</h1>
     </div>
     <div class="flex items-center gap-3">
       <a href="{{ base_path }}/admin/pages" class="btn-secondary"><i class="fas fa-arrow-left mr-2"></i>{{ trans('admin.pages.back') }}</a>
@@ -15,7 +14,7 @@
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
     <!-- Editor -->
     <div class="lg:col-span-2">
-      <form method="post" action="{{ base_path }}/admin/pages/about" enctype="multipart/form-data" class="space-y-6">
+      <form method="post" action="{{ base_path }}/admin/pages/about" enctype="multipart/form-data" class="space-y-6 page-editor">
         <input type="hidden" name="csrf" value="{{ csrf }}">
 
         <div class="card">
@@ -26,17 +25,17 @@
             </h3>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.page_title') }}</label>
-                <input type="text" name="about_title" class="form-input" placeholder="About" value="{{ settings['about.title']|default('About') }}">
+                <label for="field-about-title" class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.page_title') }}</label>
+                <input id="field-about-title" type="text" name="about_title" class="form-input" placeholder="About" value="{{ settings['about.title']|default('About') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.about.menu_label') }}</label>
-                <input type="text" name="about_menu_label" class="form-input" placeholder="{{ trans('nav.about') }}" value="{{ settings['about.menu_label']|default('') }}">
+                <label for="field-about-menu-label" class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.about.menu_label') }}</label>
+                <input id="field-about-menu-label" type="text" name="about_menu_label" class="form-input" placeholder="{{ trans('nav.about') }}" value="{{ settings['about.menu_label']|default('') }}">
                 <p class="text-xs text-gray-500 mt-1">{{ trans('admin.pages.about.menu_label_hint') }}</p>
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.subtitle') }}</label>
-                <input type="text" name="about_subtitle" class="form-input" placeholder="Analog and digital photography, ..." value="{{ settings['about.subtitle']|default('') }}">
+                <label for="field-about-subtitle" class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.subtitle') }}</label>
+                <input id="field-about-subtitle" type="text" name="about_subtitle" class="form-input" placeholder="Analog and digital photography, ..." value="{{ settings['about.subtitle']|default('') }}">
               </div>
               <div>
                 <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.permalink') }}</label>
@@ -67,7 +66,7 @@
               <i class="fas fa-quote-left mr-3 text-gray-600"></i>
               {{ trans('admin.pages.about.contact_intro') }}
             </h3>
-            <input type="text" name="about_footer_text" class="form-input" placeholder="{{ trans('admin.pages.about.contact_intro_placeholder') }}" value="{{ settings['about.footer_text']|default('') }}">
+            <input type="text" name="about_footer_text" aria-label="{{ trans('admin.pages.about.contact_intro')|e('html_attr') }}" class="form-input" placeholder="{{ trans('admin.pages.about.contact_intro_placeholder') }}" value="{{ settings['about.footer_text']|default('') }}">
             <p class="text-xs text-gray-500 mt-2">{{ trans('admin.pages.about.contact_intro_help') }}</p>
           </div>
         </div>
@@ -87,7 +86,7 @@
                 {% endif %}
               </div>
               <div class="flex-1">
-                <input type="file" name="about_photo" accept="image/jpeg,image/png" class="block w-full text-sm text-gray-700 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-black file:text-white hover:file:bg-gray-800" />
+                <input type="file" name="about_photo" aria-label="{{ trans('admin.pages.about.profile_photo')|e('html_attr') }}" accept="image/jpeg,image/png" class="block w-full text-sm text-gray-700 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-black file:text-white hover:file:bg-gray-800" />
                 <p class="text-xs text-gray-500 mt-2">{{ trans('admin.pages.about.photo_help') }}</p>
               </div>
             </div>
@@ -102,28 +101,28 @@
             </h3>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label class="block text-sm text-gray-700 mb-1">Instagram</label>
-                <input type="url" name="social_instagram" class="form-input" placeholder="https://instagram.com/username" value="{{ settings['about.socials'].instagram|default('') }}">
+                <label for="field-social-instagram" class="block text-sm text-gray-700 mb-1">Instagram</label>
+                <input id="field-social-instagram" type="url" name="social_instagram" class="form-input" placeholder="https://instagram.com/username" value="{{ settings['about.socials'].instagram|default('') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">X (Twitter)</label>
-                <input type="url" name="social_x" class="form-input" placeholder="https://x.com/username" value="{{ settings['about.socials'].x|default('') }}">
+                <label for="field-social-x" class="block text-sm text-gray-700 mb-1">X (Twitter)</label>
+                <input id="field-social-x" type="url" name="social_x" class="form-input" placeholder="https://x.com/username" value="{{ settings['about.socials'].x|default('') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">Facebook</label>
-                <input type="url" name="social_facebook" class="form-input" placeholder="https://facebook.com/username" value="{{ settings['about.socials'].facebook|default('') }}">
+                <label for="field-social-facebook" class="block text-sm text-gray-700 mb-1">Facebook</label>
+                <input id="field-social-facebook" type="url" name="social_facebook" class="form-input" placeholder="https://facebook.com/username" value="{{ settings['about.socials'].facebook|default('') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">Flickr</label>
-                <input type="url" name="social_flickr" class="form-input" placeholder="https://www.flickr.com/people/username" value="{{ settings['about.socials'].flickr|default('') }}">
+                <label for="field-social-flickr" class="block text-sm text-gray-700 mb-1">Flickr</label>
+                <input id="field-social-flickr" type="url" name="social_flickr" class="form-input" placeholder="https://www.flickr.com/people/username" value="{{ settings['about.socials'].flickr|default('') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">500px</label>
-                <input type="url" name="social_500px" class="form-input" placeholder="https://500px.com/p/username" value="{{ settings['about.socials']['500px']|default('') }}">
+                <label for="field-social-500px" class="block text-sm text-gray-700 mb-1">500px</label>
+                <input id="field-social-500px" type="url" name="social_500px" class="form-input" placeholder="https://500px.com/p/username" value="{{ settings['about.socials']['500px']|default('') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">Behance</label>
-                <input type="url" name="social_behance" class="form-input" placeholder="https://www.behance.net/username" value="{{ settings['about.socials'].behance|default('') }}">
+                <label for="field-social-behance" class="block text-sm text-gray-700 mb-1">Behance</label>
+                <input id="field-social-behance" type="url" name="social_behance" class="form-input" placeholder="https://www.behance.net/username" value="{{ settings['about.socials'].behance|default('') }}">
               </div>
             </div>
           </div>
@@ -137,24 +136,24 @@
             </h3>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.about.contact_section_title') }}</label>
-                <input type="text" name="contact_title" class="form-input" placeholder="Contact" value="{{ settings['about.contact_title']|default('Contact') }}">
+                <label for="field-contact-title" class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.about.contact_section_title') }}</label>
+                <input id="field-contact-title" type="text" name="contact_title" class="form-input" placeholder="Contact" value="{{ settings['about.contact_title']|default('Contact') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.about.recipient_email') }}</label>
-                <input type="email" name="contact_email" class="form-input" placeholder="you@example.com" value="{{ settings['about.contact_email']|default('') }}">
+                <label for="field-contact-email" class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.about.recipient_email') }}</label>
+                <input id="field-contact-email" type="email" name="contact_email" class="form-input" placeholder="you@example.com" value="{{ settings['about.contact_email']|default('') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.about.subject_prefix') }}</label>
-                <input type="text" name="contact_subject" class="form-input" placeholder="Portfolio" value="{{ settings['about.contact_subject']|default('Portfolio') }}">
+                <label for="field-contact-subject" class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.about.subject_prefix') }}</label>
+                <input id="field-contact-subject" type="text" name="contact_subject" class="form-input" placeholder="Portfolio" value="{{ settings['about.contact_subject']|default('Portfolio') }}">
               </div>
             </div>
             <p class="text-xs text-gray-500 mt-2">{{ trans('admin.pages.about.contact_help') }}</p>
           </div>
         </div>
 
-        <div class="flex items-center justify-end gap-3">
-          <a href="{{ base_path }}/admin" class="btn-secondary">{{ trans('admin.pages.cancel') }}</a>
+        <div class="admin-sticky-actions preferences-actions">
+          <a href="{{ base_path }}/admin/pages" class="btn-secondary">{{ trans('admin.pages.cancel') }}</a>
           <button type="submit" class="btn-primary"><i class="fas fa-save mr-2"></i>{{ trans('admin.pages.save') }}</button>
         </div>
       </form>
@@ -170,29 +169,4 @@
       </div>
     </div>
   </div>
-  <script nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/vendor/tinymce/tinymce.min.js"></script>
-  <script nonce="{{ csp_nonce() }}">
-    document.addEventListener('DOMContentLoaded', function(){
-      if (window.tinymce) {
-        tinymce.init({
-          license_key: 'gpl', // required by self-hosted TinyMCE 7+ (GPL build)
-          selector: 'textarea.richtext',
-          base_url: (window.basePath || '') + '/assets/vendor/tinymce',
-          menubar: false,
-          statusbar: false,
-          branding: false,
-          plugins: 'link lists autoresize',
-          toolbar: 'undo redo | styles | bold italic underline strikethrough | bullist numlist | blockquote | link | removeformat',
-          block_formats: 'Paragrafo=p; Sottotitolo=h3; Titolo sezione=h2; Nota=h4',
-          default_link_target: '_blank',
-          link_default_protocol: 'https',
-          rel_list: [{title: 'noopener', value: 'noopener'},{title:'noreferrer', value:'noreferrer'}],
-          content_css: false,
-          content_style: 'body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:#111; line-height:1.7} a{color:#000; text-decoration:underline} blockquote{border-left:3px solid #e5e7eb; margin:1rem 0; padding-left:.75rem; color:#444}',
-          valid_elements: 'p,br,strong/b,em/i,u,s,ul,ol,li,blockquote,a[href|target|rel],h2,h3,h4,hr',
-          height: 420
-        });
-      }
-    });
-  </script>
 {% endblock %}

@@ -22,6 +22,7 @@ class TemplateIntegrationService
 
     /**
      * Ottiene template custom per tipo (solo attivi)
+     * @return list<array<string,mixed>>
      */
     public function getActiveTemplatesByType(string $type): array
     {
@@ -41,6 +42,7 @@ class TemplateIntegrationService
 
     /**
      * Converte template custom in formato compatibile con core (per gallerie)
+     * @return list<array<string,mixed>>
      */
     public function getGalleryTemplatesForCore(): array
     {
@@ -80,6 +82,7 @@ class TemplateIntegrationService
      *
      * template_file is the Twig file that renders the page, view_data what it
      * needs on top of the standard homepage variables.
+     * @return list<array<string,mixed>>
      */
     public function getHomepageTemplatesForCore(): array
     {
@@ -112,6 +115,7 @@ class TemplateIntegrationService
 
     /**
      * Ottiene template pagina album custom
+     * @return list<array<string,mixed>>
      */
     public function getAlbumPageTemplatesForCore(): array
     {
@@ -119,16 +123,14 @@ class TemplateIntegrationService
         $coreFormatted = [];
 
         foreach ($customTemplates as $template) {
-            $metadata = is_array($template['metadata'] ?? null)
-                ? $template['metadata']
-                : $this->decodeJson($template['metadata'] ?? '{}', []);
+            $metadata = $template['metadata'];
             $coreFormatted[] = [
                 'value' => 'custom_' . $template['slug'],
                 'label' => $template['name'] . ' (Custom)',
                 'description' => $template['description'],
                 'custom_id' => $template['id'],
                 'twig_path' => $template['twig_path'],
-                'settings' => is_array($metadata) ? ($metadata['settings'] ?? []) : []
+                'settings' => $metadata['settings'] ?? []
             ];
         }
 
@@ -152,6 +154,19 @@ class TemplateIntegrationService
         $result = $stmt->fetchColumn();
 
         return $result ?: null;
+    }
+
+    /** Use the same version on the album page and on a live layout change. */
+    public function assetUrl(string $path, string $basePath): string
+    {
+        $url = rtrim($basePath, '/') . '/plugins/custom-templates-pro/' . ltrim($path, '/');
+        if ((str_starts_with($path, 'uploads/galleries/') || str_starts_with($path, 'uploads/albums/')) && !str_contains($path, '..')) {
+            $file = $this->pluginDir . '/' . $path;
+            if (is_file($file)) {
+                $url .= '?v=' . filemtime($file);
+            }
+        }
+        return $url;
     }
 
     /**
@@ -181,7 +196,6 @@ class TemplateIntegrationService
 
         $paths = $this->decodeJson($cssPaths, []);
         $output = '';
-        $safeBasePath = htmlspecialchars(rtrim($basePath, '/'), ENT_QUOTES, 'UTF-8');
 
         foreach ($paths as $path) {
             $safePath = $this->validateAssetPath((string)$path);
@@ -190,7 +204,8 @@ class TemplateIntegrationService
             }
             $fullPath = $this->pluginDir . '/' . $safePath;
             if (file_exists($fullPath)) {
-                $output .= '<link rel="stylesheet" href="' . $safeBasePath . '/plugins/custom-templates-pro/' . htmlspecialchars($safePath, ENT_QUOTES, 'UTF-8') . '">' . "\n";
+                $marker = str_starts_with($safePath, 'uploads/galleries/') ? ' data-series-asset' : '';
+                $output .= '<link rel="stylesheet"' . $marker . ' href="' . htmlspecialchars($this->assetUrl($safePath, $basePath), ENT_QUOTES, 'UTF-8') . '">' . "\n";
             }
         }
 
@@ -224,7 +239,6 @@ class TemplateIntegrationService
 
         $paths = $this->decodeJson($jsPaths, []);
         $output = '';
-        $safeBasePath = htmlspecialchars(rtrim($basePath, '/'), ENT_QUOTES, 'UTF-8');
         $safeNonce = $nonce ? ' nonce="' . htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8') . '"' : '';
 
         foreach ($paths as $path) {
@@ -234,7 +248,8 @@ class TemplateIntegrationService
             }
             $fullPath = $this->pluginDir . '/' . $safePath;
             if (file_exists($fullPath)) {
-                $output .= '<script src="' . $safeBasePath . '/plugins/custom-templates-pro/' . htmlspecialchars($safePath, ENT_QUOTES, 'UTF-8') . '"' . $safeNonce . '></script>' . "\n";
+                $marker = str_starts_with($safePath, 'uploads/galleries/') ? ' data-series-asset' : '';
+                $output .= '<script' . $marker . ' src="' . htmlspecialchars($this->assetUrl($safePath, $basePath), ENT_QUOTES, 'UTF-8') . '"' . $safeNonce . '></script>' . "\n";
             }
         }
 
@@ -243,6 +258,7 @@ class TemplateIntegrationService
 
     /**
      * Ottiene tutti i path Twig da registrare
+     * @return list<string>
      */
     public function getTwigPaths(): array
     {
@@ -264,6 +280,7 @@ class TemplateIntegrationService
 
     /**
      * Ottiene metadata completo di un template
+     * @return array<string,mixed>|null
      */
     public function getTemplateMetadata(int $customId): ?array
     {
@@ -285,6 +302,10 @@ class TemplateIntegrationService
         return $template;
     }
 
+    /**
+     * @param array<array-key,mixed> $default
+     * @return array<array-key,mixed>
+     */
     private function decodeJson(?string $json, array $default): array
     {
         if ($json === null || $json === '') {
@@ -365,12 +386,17 @@ class TemplateIntegrationService
         $this->assets->publish((string) preg_replace('#^/?plugins/custom-templates-pro/#', '', $twigPath));
     }
 
+    /**
+     * @param array<array-key,mixed> $paths
+     * @return list<string>
+     */
     private function sanitizeAssetPaths(array $paths): array
     {
         $clean = [];
         foreach ($paths as $path) {
             $safePath = $this->validateAssetPath((string)$path);
-            if ($safePath !== null) {
+            // An update can remove a file that the database still lists.
+            if ($safePath !== null && is_file($this->pluginDir . '/' . $safePath)) {
                 $clean[] = $safePath;
             }
         }

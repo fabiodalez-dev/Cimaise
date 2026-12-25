@@ -3,7 +3,7 @@
   "name": "Panel Notes",
   "slug": "panel-notes",
   "description": "Blocky panels with notes and a clean gallery.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Cimaise",
   "requires": {
     "cimaise": ">=1.0.0"
@@ -14,6 +14,8 @@
     "header_style": "blocks"
   },
   "assets": {
-    "css": ["styles.css"]
+    "css": [
+      "styles.css"
+    ]
   }
 }

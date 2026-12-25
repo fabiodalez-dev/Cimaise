@@ -74,7 +74,7 @@
              {% if emit_nsfw_swap %}data-nsfw-real-src="{{ real_url }}"{% endif %}
              alt="{{ (album.cover.alt_text ?? album.title)|e }}"
              title="{{ seo_title|e('html_attr') }}"
-             loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}"
+             loading="{{ (lead|default(false) or not (lazy_load_images ?? true)) ? 'eager' : 'lazy' }}" {% if lead|default(false) %}fetchpriority="high"{% endif %}
              decoding="async"
              class="nsfw-blur block absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover:scale-105">
       {% else %}
@@ -101,20 +101,15 @@
             {% endif %}
           {% endfor %}
 
-          {# Sizes ottimizzate per alta qualità:
-             - Desktop (1280px+): 45vw per retina display
-             - Laptop (1024px+): 50vw
-             - Tablet (768px+): 60vw
-             - Mobile (640px+): 95vw
-             - Mobile small: full width = 100vw #}
+
           {% if variants_avif %}
-            <source type="image/avif" srcset="{{ variants_avif|join(', ') }}" sizes="(min-width: 1280px) 45vw, (min-width: 1024px) 50vw, (min-width: 768px) 60vw, (min-width: 640px) 95vw, 100vw">
+            <source type="image/avif" srcset="{{ variants_avif|join(', ') }}" sizes="{{ lead|default(false) ? '(min-width: 900px) 60vw, 100vw' : 'auto, (min-width: 768px) 45vw, 100vw' }}">
           {% endif %}
           {% if variants_jxl %}
-            <source type="image/jxl" srcset="{{ variants_jxl|join(', ') }}" sizes="(min-width: 1280px) 45vw, (min-width: 1024px) 50vw, (min-width: 768px) 60vw, (min-width: 640px) 95vw, 100vw">
+            <source type="image/jxl" srcset="{{ variants_jxl|join(', ') }}" sizes="{{ lead|default(false) ? '(min-width: 900px) 60vw, 100vw' : 'auto, (min-width: 768px) 45vw, 100vw' }}">
           {% endif %}
           {% if variants_webp %}
-            <source type="image/webp" srcset="{{ variants_webp|join(', ') }}" sizes="(min-width: 1280px) 45vw, (min-width: 1024px) 50vw, (min-width: 768px) 60vw, (min-width: 640px) 95vw, 100vw">
+            <source type="image/webp" srcset="{{ variants_webp|join(', ') }}" sizes="{{ lead|default(false) ? '(min-width: 900px) 60vw, 100vw' : 'auto, (min-width: 768px) 45vw, 100vw' }}">
           {% endif %}
 
           {# Security: never use original_path (points to /storage/originals/ which is not web-accessible) #}
@@ -134,10 +129,10 @@
           {% endif %}
           {% set original_url = card_img_url ? (card_img_url starts with '/' ? base_path ~ card_img_url : card_img_url) : '' %}
 
-          <img src="{{ original_url }}"
+          <img src="{{ original_url }}" {% if not lead|default(false) and (lazy_load_images ?? true) %}sizes="auto"{% endif %}
                alt="{{ (album.cover.alt_text ?? album.cover_image.alt_text ?? album.title)|e }}"
                title="{{ seo_title|e('html_attr') }}"
-               loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}"
+               loading="{{ (lead|default(false) or not (lazy_load_images ?? true)) ? 'eager' : 'lazy' }}" {% if lead|default(false) %}fetchpriority="high"{% endif %}
                decoding="async"
                class="block w-full h-full object-cover transition-transform duration-200 group-hover:scale-105">
         </picture>
@@ -151,10 +146,10 @@
         {% endif %}
         {% if card_img_url %}
           {% set original_url = card_img_url starts with '/' ? base_path ~ card_img_url : card_img_url %}
-          <img src="{{ original_url }}"
+          <img src="{{ original_url }}" {% if not lead|default(false) and (lazy_load_images ?? true) %}sizes="auto"{% endif %}
                alt="{{ (album.cover_image.alt_text ?? album.cover.alt_text ?? album.title)|e }}"
                title="{{ seo_title|e('html_attr') }}"
-               loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}"
+               loading="{{ (lead|default(false) or not (lazy_load_images ?? true)) ? 'eager' : 'lazy' }}" {% if lead|default(false) %}fetchpriority="high"{% endif %}
                decoding="async"
                class="block absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover:scale-105">
         {% endif %}
@@ -191,7 +186,7 @@
   </a>
 
   {# Category Badge - positioned absolutely over the image #}
-  {% if album.category_name %}
+  {% if album.category_name and not hide_category|default(false) %}
   <div class="absolute top-2 left-2 z-20 pointer-events-auto">
     {% if album.category_slug %}
     <a href="{{ base_path }}/category/{{ album.category_slug }}" class="inline-flex items-center gap-2 text-xs font-medium px-2.5 py-1 rounded-full border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 hover:text-black transition-colors" title="{{ album.category_name|e }}">
@@ -207,7 +202,7 @@
   </div>
 
   {# Text content area #}
-  <div class="pt-3 pb-2">
+  <div class="folio-card-copy pt-3 pb-2">
     <h3 class="text-lg font-medium text-black group-hover:text-neutral-700 transition-colors">
       <a href="{{ album_url }}" class="hover:underline" title="{{ seo_title|e('html_attr') }}">{{ album.title|e }}</a>
     </h3>

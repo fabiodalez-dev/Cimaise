@@ -3,7 +3,7 @@
   "name": "Atlas Editorial",
   "slug": "atlas-editorial",
   "description": "Editorial layout with cover, body, and sidebar equipment.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Cimaise",
   "requires": {
     "cimaise": ">=1.0.0"
@@ -14,6 +14,8 @@
     "header_style": "editorial"
   },
   "assets": {
-    "css": ["styles.css"]
+    "css": [
+      "styles.css"
+    ]
   }
 }

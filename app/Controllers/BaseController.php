@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Support\CookieHelper;
 use App\Support\Logger;
+use App\Support\QueryParam;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 abstract class BaseController
@@ -93,6 +94,19 @@ abstract class BaseController
         // because frontend and /media routes never run AuthMiddleware.
         return !empty($_SESSION['admin_id']) && empty($_SESSION['view_as_guest'])
             && \App\Support\AdminSession::isCurrent();
+    }
+
+    /** Page previews are local or administrative. Callers still validate the slug
+     * against their template registry and enforce the normal content gates. */
+    protected function pageTemplatePreview(Request $request, bool $isAdmin): string
+    {
+        $slug = QueryParam::text($request->getQueryParams()['page_template'] ?? '');
+        if ($slug === '' || $isAdmin) {
+            return $slug;
+        }
+        $local = in_array($request->getServerParams()['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true)
+            && in_array($request->getUri()->getHost(), ['localhost', '127.0.0.1', '[::1]', '::1'], true);
+        return $local ? $slug : '';
     }
 
     /**

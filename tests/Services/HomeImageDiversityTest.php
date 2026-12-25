@@ -59,6 +59,28 @@ final class HomeImageDiversityTest extends TestCase
         self::assertSame($first['images'], $this->images->getInitialImages(12)['images'], 'stable within a day (ETag)');
     }
 
+    public function testCoverPrefersALargeLandscapeWithoutLosingOtherAlbums(): void
+    {
+        $this->db->execute('UPDATE images SET width = 1600, height = 900 WHERE id = 1001');
+        $this->db->execute('UPDATE images SET width = 1600, height = 2400 WHERE album_id = 2');
+        $first = $this->images->getInitialImages(3);
+        self::assertSame(1001, $first['shownImageIds'][0]);
+        self::assertSame($first, $this->images->getInitialImages(3));
+        $next = $this->images->getMoreImages($first['shownImageIds'], $first['shownAlbumIds'], 7);
+        self::assertSame(range(1, 10), array_keys(self::perAlbum([...$first['images'], ...$next['images']])));
+    }
+
+    public function testHomePrioritizesDisplaySizedOriginalsBeforeTheLimit(): void
+    {
+        $this->db->execute('UPDATE images SET width = 900, height = 1400 WHERE id = 1001');
+        self::assertSame(1001, $this->images->getInitialImages(1)['shownImageIds'][0]);
+        $grid = $this->images->getAllImages(1);
+        self::assertSame(1001, (int) $grid['images'][0]['id']);
+        self::assertSame(427, $grid['totalImages']);
+        $sql = 'SELECT a.id FROM albums a ORDER BY ' . HomeImageService::albumOrderSql('snap');
+        self::assertSame(1, (int) $this->db->pdo()->query($sql)->fetchColumn());
+    }
+
     public function testFewerPlacesThanAlbumsThenTheMissingAlbumsComeNext(): void
     {
         $first = $this->images->getInitialImages(4);

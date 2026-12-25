@@ -67,6 +67,8 @@ final class EntrypointMigrationsTest extends TestCase
         $schema = str_replace('  show_equipment INTEGER NOT NULL DEFAULT 1,' . "\n", '',
             str_replace("\r\n", "\n", (string) file_get_contents(dirname(__DIR__, 2) . '/database/schema.sqlite.sql')));
         $db->exec($schema);
+        $db->exec('DROP TABLE album_layouts');
+        $db->exec('ALTER TABLE analytics_pageviews DROP COLUMN view_id');
         $db->exec("INSERT INTO categories (id,name,slug) VALUES (99999,'Review','review');
             INSERT INTO albums (id,title,slug,category_id,custom_cameras) VALUES (99999,'Review','review',99999,'Retained camera')");
         return $db;
@@ -106,12 +108,25 @@ final class EntrypointMigrationsTest extends TestCase
         self::assertStringContainsString('APACHE_STARTED', $output);
         self::assertFileDoesNotExist($this->root . '/storage/cache/twig/old.php');
         self::assertSame(1, (int) $db->query('SELECT show_equipment FROM albums WHERE id = 99999')->fetchColumn());
+        self::assertContains('view_id', array_column($db->query('PRAGMA table_info(analytics_pageviews)')->fetchAll(PDO::FETCH_ASSOC), 'name'));
+        self::assertContains('album_id', array_column($db->query('PRAGMA table_info(album_layouts)')->fetchAll(PDO::FETCH_ASSOC), 'name'));
+        self::assertSame(1, (int) $db->query("SELECT COUNT(*) FROM migrations WHERE version = '1.5.2'")->fetchColumn());
         $db->exec('UPDATE albums SET show_equipment = 0 WHERE id = 99999');
         self::assertSame('Retained camera', $db->query('SELECT custom_cameras FROM albums WHERE id = 99999')->fetchColumn());
         [$status, $output] = $this->boot();
         self::assertSame(0, $status, $output);
         self::assertStringContainsString('migrations applied: 0', $output);
         self::assertSame(0, (int) $db->query('SELECT show_equipment FROM albums WHERE id = 99999')->fetchColumn());
+    }
+
+    public function testImageWithMissingMigrationDoesNotStartApache(): void
+    {
+        $db = $this->seedVolume();
+        unlink($this->root . '/image-migrations/migrate_1.5.2_sqlite.sql');
+        [$status, $output] = $this->boot();
+        self::assertSame(1, $status, $output);
+        self::assertStringNotContainsString('APACHE_STARTED', $output);
+        self::assertFalse($db->query("SELECT value FROM settings WHERE key = 'docker.schema_version'")->fetchColumn());
     }
 
     public function testMigrationFailureStopsApacheAndARepairedImageCanRetry(): void

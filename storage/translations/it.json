@@ -60,10 +60,15 @@
     "album.nsfw_password_notice": "Questa galleria contiene contenuti per adulti. Devi avere almeno 18 anni per accedervi.",
     "album.nsfw_remember": "La tua preferenza sarà ricordata per le visite future.",
     "album.nsfw_title": "Avviso Contenuto per Adulti",
+    "album.nsfw_error": "Verifica non riuscita. Riprova.",
     "album.nsfw_warning_short": "18+",
     "album.password_protected": "Protetta da Password",
     "album.photo": "Foto",
+    "album.layout": "Layout",
+    "album.choose_layout": "Scegli il layout",
+    "album.layout_error": "Non ho potuto caricare il layout. Riprova.",
     "album.photo_count": "{count} foto",
+    "album.photo_count_one": "{count} foto",
     "album.photos": "Foto",
     "album.private": "Galleria Privata",
     "album.settings": "Impostazioni",
@@ -175,6 +180,8 @@
     "filter.clear": "Cancella filtri",
     "filter.date": "Data",
     "filter.digital": "Digitale",
+    "filter.developers": "Sviluppatori",
+    "filter.labs": "Laboratori",
     "filter.film": "Pellicola",
     "filter.filter_images": "Filtra immagini:",
     "filter.filters": "Filtri",
@@ -241,7 +248,9 @@
     "galleries.empty_text": "Non ci sono ancora gallerie pubblicate.",
     "galleries.empty_title": "Nessuna Galleria",
     "galleries.subtitle": "Esplora la nostra collezione completa di gallerie fotografiche con opzioni di filtro avanzate",
-    "galleries.title": "Tutte le Gallerie"
+    "galleries.title": "Tutte le Gallerie",
+    "galleries.tpl.undated": "Senza data",
+    "galleries.tpl.other": "Altro"
   },
   "general": {
     "general.cancel": "Annulla",
@@ -249,6 +258,7 @@
     "general.delete": "Elimina",
     "general.edit": "Modifica",
     "general.image": "Immagine",
+    "general.photo_by": "Foto di",
     "general.load_more": "Carica Altri",
     "general.loading": "Caricamento...",
     "general.more_count": "+{count} altri",
@@ -269,6 +279,7 @@
   "home": {
     "home.scroll_to_explore": "Scorri per esplorare",
     "home.masonry_loading": "Caricamento altre foto...",
+    "home.pause_motion": "Pausa scorrimento",
     "home.view_all_galleries": "Vedi tutte le gallerie"
   },
   "home_gallery": {

@@ -459,6 +459,9 @@ class TranslationService
             if ($context === '_meta') {
                 continue;
             }
+            if (is_string($translations) && str_contains((string)$context, '.')) {
+                $translations = [$context => $translations];
+            }
             if (!\is_array($translations)) {
                 continue;
             }

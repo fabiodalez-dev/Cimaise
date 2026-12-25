@@ -60,10 +60,15 @@
     "album.nsfw_password_notice": "Cette galerie contient du contenu pour adultes. Vous devez avoir 18 ans ou plus pour y accéder.",
     "album.nsfw_remember": "Votre préférence sera mémorisée lors de vos prochaines visites.",
     "album.nsfw_title": "Avertissement relatif au contenu réservé aux adultes",
+    "album.nsfw_error": "La vérification a échoué. Veuillez réessayer.",
     "album.nsfw_warning_short": "18+",
     "album.password_protected": "Protégé par mot de passe",
     "album.photo": "Photo",
+    "album.layout": "Disposition",
+    "album.choose_layout": "Choisir la disposition",
+    "album.layout_error": "Chargement impossible. Réessayez.",
     "album.photo_count": "{count} photos",
+    "album.photo_count_one": "{count} photo",
     "album.photos": "Photos",
     "album.private": "Galerie privée",
     "album.settings": "Paramètres",
@@ -175,6 +180,8 @@
     "filter.clear": "Effacer les filtres",
     "filter.date": "Date",
     "filter.digital": "Numérique",
+    "filter.developers": "Révélateurs",
+    "filter.labs": "Laboratoires",
     "filter.film": "Film",
     "filter.filter_images": "Filtrer les images :",
     "filter.filters": "Filtres",
@@ -241,7 +248,9 @@
     "galleries.empty_text": "Il n'y a pas encore de galeries publiées.",
     "galleries.empty_title": "Aucune galerie",
     "galleries.subtitle": "Explorez notre collection complète de galeries de photographies avec des options de filtrage avancées",
-    "galleries.title": "Toutes les galeries"
+    "galleries.title": "Toutes les galeries",
+    "galleries.tpl.undated": "Sans date",
+    "galleries.tpl.other": "Autres"
   },
   "general": {
     "general.cancel": "Annuler",
@@ -249,6 +258,7 @@
     "general.delete": "Supprimer",
     "general.edit": "Modifier",
     "general.image": "Image",
+    "general.photo_by": "Photo de",
     "general.load_more": "Charger plus",
     "general.loading": "Chargement...",
     "general.more_count": "+{count} plus",
@@ -269,6 +279,7 @@
   "home": {
     "home.scroll_to_explore": "Faites défiler pour explorer",
     "home.masonry_loading": "Chargement de plus de photos...",
+    "home.pause_motion": "Suspendre le défilement",
     "home.view_all_galleries": "Voir toutes les galeries"
   },
   "home_gallery": {

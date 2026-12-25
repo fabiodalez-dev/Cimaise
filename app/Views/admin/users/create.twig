@@ -2,6 +2,7 @@
 {% block title %}{{ trans('admin.users.new_user') }} — Cimaise{% endblock %}
 
 {% block content %}
+<div class="record-editor">
 <div class="flex items-center justify-between mb-6">
   <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.users.new_user') }}</h1>
 </div>
@@ -83,4 +84,5 @@ document.addEventListener('DOMContentLoaded', function() {
   confirmPassword.addEventListener('input', validatePasswords);
 });
 </script>
+</div>
 {% endblock %}

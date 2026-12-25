@@ -176,6 +176,56 @@ final class AdminFormsTest extends TestCase
         return $stmt->fetchColumn();
     }
 
+    public function testGpsPolicyChangeClearsThePageCache(): void
+    {
+        $pdo = $this->db->pdo();
+        $controller = new class($this->db, Twig::create(dirname(__DIR__, 2) . '/app/Views')) extends \App\Controllers\Admin\SeoController {
+            protected function ensureSession(): void {}
+        };
+        $controller->save($this->post(['expose_gps' => 'on']), new Response());
+        self::assertTrue(SettingsService::boolean((new SettingsService($this->db))->get('seo.expose_gps')));
+        $pdo->exec("INSERT INTO page_cache (cache_key, cache_type, data, data_hash, size_bytes, created_at, expires_at) VALUES ('album', 'album', 'GPS', 'test', 3, datetime('now'), datetime('now','+1 hour'))");
+        $controller->save($this->post([]), new Response());
+        self::assertFalse(SettingsService::boolean((new SettingsService($this->db))->get('seo.expose_gps')));
+        self::assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM page_cache')->fetchColumn());
+    }
+
+    public function testTranslationExportsAndReplacementAreScoped(): void
+    {
+        $this->db->pdo()->exec("INSERT OR REPLACE INTO frontend_texts(text_key, text_value, context) VALUES
+            ('nav.home', 'Casa mia', 'nav'), ('admin.example', 'Editor', 'example')");
+        foreach (['frontend', 'admin'] as $scope) {
+            $request = (new ServerRequestFactory())->createServerRequest('GET', '/admin/texts/export')->withQueryParams(['scope' => $scope]);
+            $json = (string) $this->texts()->export($request, new Response())->getBody();
+            $data = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame($scope, $data['_meta']['type']);
+            unset($data['_meta']);
+            $keys = array_merge(...array_values($data));
+            self::assertSame($scope === 'admin' ? 'Editor' : 'Casa mia', $keys[$scope === 'admin' ? 'admin.example' : 'nav.home']);
+            self::assertSame([], array_filter(array_keys($keys), static fn ($k) => str_starts_with($k, 'admin.') !== ($scope === 'admin')));
+        }
+        $file = $this->files[] = tempnam(sys_get_temp_dir(), 'translations');
+        file_put_contents($file, $json);
+        $upload = new \Slim\Psr7\UploadedFile($file, 'admin.json', 'application/json', strlen($json));
+        $this->texts()->upload($this->post(['scope' => 'frontend', 'mode' => 'replace'])->withUploadedFiles(['json_file' => $upload]), new Response());
+        self::assertSame('Casa mia', $this->text('nav.home'));
+        self::assertSame('Editor', $this->text('admin.example'));
+    }
+
+    public function testCameraSearchFiltersBeforePagination(): void
+    {
+        $insert = $this->db->pdo()->prepare("INSERT INTO cameras (make, model) VALUES ('Camera_100%', ?)");
+        foreach (range(1, 25) as $index) {
+            $insert->execute([sprintf('Model %02d', $index)]);
+        }
+        $catalog = new \App\Services\MetadataCatalog($this->db);
+        $page = $catalog->page('cameras', ['search' => 'Camera_100% Model', 'page' => 999]);
+        self::assertSame([25, 2, 2], [$page['total'], $page['pages'], $page['page']]);
+        self::assertCount(5, $page['items']);
+        self::assertSame('Model 21', $page['items'][0]['model']);
+        self::assertSame(0, $catalog->page('cameras', ['search' => 'Camera%Model'])['total']);
+    }
+
     public function testLoadingTheDefaultsAddsOnlyWhatIsMissing(): void
     {
         $this->db->pdo()->exec("DELETE FROM frontend_texts; INSERT INTO frontend_texts(text_key, text_value, context) VALUES('nav.home', 'Casa mia', 'nav')");
@@ -367,6 +417,67 @@ final class AdminFormsTest extends TestCase
             $data = json_decode((string) file_get_contents("{$root}/storage/translations/{$language}_admin.json"), true);
             unset($data['_meta']);
             self::assertSame([], array_values(array_diff(array_unique($keys), array_keys(array_merge(...array_values($data))))), $language);
+        }
+    }
+
+    public function testASavedPresetCanBeImportedAgainButShippedLanguagesAreNotReplaced(): void
+    {
+        $folder = dirname(__DIR__, 2) . '/storage/translations/';
+        $upload = function (string $code, string $home) use ($folder): void {
+            $json = (string) json_encode(['_meta' => ['type' => 'frontend', 'code' => $code], 'nav' => ['nav.home' => $home]]);
+            $this->files[] = $file = (string) tempnam(sys_get_temp_dir(), 'preset');
+            file_put_contents($file, $json);
+            $_SESSION['flash'] = [];
+            $this->texts()->upload($this->post(['scope' => 'frontend', 'save_file' => '1'])
+                ->withUploadedFiles(['json_file' => new UploadedFile($file, 'preset.json', 'application/json', strlen($json))]), new Response());
+        };
+        $code = 'x' . substr(bin2hex(random_bytes(4)), 0, 4);
+        $this->files[] = $preset = $folder . $code . '.json';
+        foreach (['First', 'Second'] as $home) {
+            $upload($code, $home);
+            self::assertNotContains('warning', array_column($_SESSION['flash'], 'type'));
+            self::assertSame($home, json_decode((string) file_get_contents($preset), true)['nav']['nav.home']);
+        }
+        $shipped = md5_file($folder . 'it.json');
+        $upload('it', 'Mine');
+        self::assertContains('warning', array_column($_SESSION['flash'], 'type'));
+        self::assertSame($shipped, md5_file($folder . 'it.json'));
+        self::assertSame([], glob($folder . '*.tmp'));
+    }
+
+    public function testAnInvalidCanonicalAddressKeepsTheStoredOneAndSavesTheRest(): void
+    {
+        $controller = new class($this->db, Twig::create(dirname(__DIR__, 2) . '/app/Views')) extends \App\Controllers\Admin\SeoController {
+            protected function ensureSession(): void {}
+        };
+        $stored = fn (string $key): string => (string) (new SettingsService($this->db))->get($key, '');
+        $controller->save($this->post(['canonical_base_url' => 'https://città.it']), new Response());
+        self::assertSame('https://città.it', $stored('seo.canonical_base_url'));
+        $_SESSION['flash'] = [];
+        $controller->save($this->post(['canonical_base_url' => 'https://example.com/?a=1', 'expose_gps' => 'on']), new Response());
+        self::assertSame('https://città.it', $stored('seo.canonical_base_url'));
+        self::assertTrue(SettingsService::boolean((new SettingsService($this->db))->get('seo.expose_gps')));
+        self::assertContains('warning', array_column($_SESSION['flash'], 'type'));
+    }
+
+    public function testTheDefaultLayoutSurvivesAFormWithoutTheField(): void
+    {
+        $source = (string) file_get_contents((string) (new ReflectionClass(SettingsController::class))->getFileName());
+        self::assertMatchesRegularExpression("/array_key_exists\('default_template_id', \\\$data\)\) \{\s+\\\$changes\['gallery\.default_template_id'\]/", $source);
+        self::assertSame(1, substr_count($source, "\$changes['gallery.default_template_id']"));
+    }
+
+    public function testNoAdminFormIsNestedInAnother(): void
+    {
+        $views = dirname(__DIR__, 2) . '/app/Views/admin';
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($views, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $source = (string) preg_replace('/\{#.*?#\}|<script\b.*?<\/script>/s', '', (string) file_get_contents((string) $file));
+            $depth = 0;
+            preg_match_all('/<(\/?)form\b/', $source, $tags);
+            foreach ($tags[1] as $slash) {
+                $depth += $slash === '' ? 1 : -1;
+                self::assertLessThanOrEqual(1, $depth, $file . ' nests a form: browsers drop the inner one');
+            }
         }
     }
 }

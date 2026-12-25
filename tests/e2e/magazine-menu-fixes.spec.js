@@ -1,9 +1,7 @@
 // @ts-check
 // Regression coverage for two frontend fixes:
 //  1) Magazine layout (?template=3): narrowing the window must switch to the
-//     correct responsive variant AND load its images. The variant display is
-//     set inline by JS and re-applied on resize (applyVariant + loadWrapImages);
-//     before the fix the load-time variant stuck and photos disappeared/blanked.
+//     mobile columns with every photo in them AND load its images.
 //  2) Mobile menu must open to its full height in ONE tap. #mobile-menu is nested
 //     inside #main-header, so capping by header.offsetHeight was circular and
 //     collapsed the menu to a ~23px sliver; the cap is now anchored to the menu's
@@ -28,7 +26,7 @@ async function firstAlbumPath(page) {
 }
 
 test.describe('Magazine responsive variant on resize (?template=3)', () => {
-    test('narrowing desktop -> mobile shows the mobile variant with loaded images', async ({ page }) => {
+    test('narrowing desktop -> mobile keeps every photo and loads its images', async ({ page }) => {
         const albumPath = await firstAlbumPath(page);
         test.skip(!albumPath, 'no public album available to test the magazine layout');
 
@@ -39,27 +37,47 @@ test.describe('Magazine responsive variant on resize (?template=3)', () => {
         const resp = await page.goto(`${albumPath}?template=3`, { waitUntil: 'domcontentloaded' });
         expect(resp?.status()).toBe(200);
 
-        // At desktop width the desktop variant is the visible one.
-        const desk = page.locator('.m-desktop-wrap');
-        const mob = page.locator('.m-mobile-wrap');
-        await expect(desk).toBeVisible({ timeout: 10000 });
-        await expect(mob).toBeHidden();
+        const sheet = page.locator('.series-sheet[data-view="magazine"]');
+        await expect(sheet).toBeVisible({ timeout: 10000 });
+        const photos = () => sheet.locator('a.pswp-link').evaluateAll((links) =>
+            links.map((a) => a.getAttribute('data-image-id')).sort());
+        const initial = await photos();
+        expect(initial.length).toBeGreaterThan(0);
 
-        // Narrow below the mobile breakpoint and let the debounced resize fire.
+        // Narrow below the mobile breakpoint: the columns are drawn again, with every photo in them.
         await page.setViewportSize({ width: 390, height: 844 });
-        await page.waitForTimeout(400);
+        await expect.poll(() => sheet.evaluate((el) =>
+            Number(getComputedStyle(el).getPropertyValue('--cols')) || 1)).toBeLessThanOrEqual(2);
+        await expect(sheet).toBeVisible();
+        expect(await photos()).toEqual(initial);
 
-        // The mobile variant is now the visible one, the desktop one is hidden.
-        await expect(mob).toBeVisible();
-        await expect(desk).toBeHidden();
+        const first = sheet.locator('img').first();
+        await first.scrollIntoViewIfNeeded();
+        await expect.poll(() => first.evaluate((/** @type {HTMLImageElement} */ img) =>
+            img.complete && img.naturalWidth > 0)).toBe(true);
+    });
 
-        // The now-visible mobile variant must have actually loaded images
-        // (data-src resolved on the variant that became active).
-        const loaded = await mob.evaluate((el) => {
-            const imgs = [...el.querySelectorAll('img')];
-            return imgs.length > 0 && imgs.some((i) => i.complete && i.naturalWidth > 0);
+    test('the lightbox follows the order of the album, not of the columns', async ({ page }) => {
+        const albumPath = await firstAlbumPath(page);
+        test.skip(!albumPath, 'no public album available to test the magazine layout');
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(`${albumPath}?template=1`, { waitUntil: 'domcontentloaded' });
+        const order = await page.locator('#images-gallery a.pswp-link').evaluateAll((links) =>
+            links.map((a) => a.getAttribute('data-image-id')));
+        test.skip(order.length < 5, 'needs an album with more photos than columns');
+        await page.goto(`${albumPath}?template=3`, { waitUntil: 'load' });
+        await page.waitForFunction(() => Boolean(/** @type {any} */ (window).__pswpLightbox));
+        await page.locator(`a.pswp-link[data-image-id="${order[0]}"]`).focus();
+        await page.keyboard.press('Enter');
+        await expect(page.locator('.pswp--open')).toBeVisible();
+        const current = () => page.evaluate(() => {
+            const slide = /** @type {any} */ (window).__pswpLightbox?.pswp?.currSlide;
+            return slide?.data?.element?.getAttribute('data-image-id') ?? null;
         });
-        expect(loaded).toBe(true);
+        for (const id of order.slice(0, 4)) {
+            await expect.poll(current).toBe(id);
+            await page.keyboard.press('ArrowRight');
+        }
     });
 });
 

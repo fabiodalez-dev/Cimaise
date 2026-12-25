@@ -109,6 +109,22 @@ final class SecurityHeadersMiddlewareTest extends TestCase
         self::assertSame('DENY', $response->getHeaderLine('X-Frame-Options'));
     }
 
+    public function testOnlyLocalHttpSkipsTheAssetUpgrade(): void
+    {
+        $middleware = new SecurityHeadersMiddleware();
+        foreach (['http://localhost:8000/', 'http://127.0.0.1/admin', 'http://[::1]:8000/album'] as $url) {
+            $request = (new ServerRequestFactory())->createServerRequest('GET', $url);
+            $csp = $middleware->process($request, $this->handler(200))->getHeaderLine('Content-Security-Policy');
+            self::assertStringNotContainsString('upgrade-insecure-requests', $csp, $url);
+            self::assertStringContainsString("default-src 'self'", $csp);
+        }
+        foreach (['http://localhost.example.test/', 'https://localhost/', 'http://example.test/admin'] as $url) {
+            $request = (new ServerRequestFactory())->createServerRequest('GET', $url);
+            $csp = $middleware->process($request, $this->handler(200))->getHeaderLine('Content-Security-Policy');
+            self::assertStringContainsString('upgrade-insecure-requests', $csp, $url);
+        }
+    }
+
     public function testHstsOnlyOverHttps(): void
     {
         $plain = (new SecurityHeadersMiddleware())->process($this->request('/'), $this->handler(200));

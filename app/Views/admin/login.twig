@@ -4,229 +4,123 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ trans('admin.login.title') }} — {{ site_title|default('Cimaise') }}</title>
+  {% include '_favicons.twig' %}
   <link href="{{ vite_asset('app.css') }}" rel="stylesheet">
   {# admin-app.css carries the admin-purged Tailwind utilities (app.css is purged against frontend views only) #}
   <link href="{{ vite_asset('admin-app.css') }}" rel="stylesheet">
   <link href="{{ base_path }}/assets/vendor/fontawesome/css/all.min.css" rel="stylesheet">
-  <link href="{{ base_path }}/fonts/typography.css" rel="stylesheet">
-
-  <!-- Custom CSS (Frontend Only) -->
+  <link href="{{ base_path }}/fonts/font-faces.css" rel="stylesheet">
   {% if custom_css|default('') is not empty %}
-  <style nonce="{{ csp_nonce() }}">
-    /* ===== Custom CSS ===== */
-    {{ custom_css|style_text }}
-  </style>
+    <style nonce="{{ csp_nonce() }}">{{ custom_css|style_text }}</style>
   {% endif %}
-
-  <style nonce="{{ csp_nonce() }}">
-    /* Split login. The left panel is the one committed visual element: the
-       photographer's wordmark set in the site display font on a darkroom
-       surface; the form stays on a quiet product surface. */
-    .login-shell { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 1fr; }
-    @media (min-width: 1024px) { .login-shell { grid-template-columns: 5fr 4fr; } }
-
-    .login-stage {
-      position: relative;
-      background: #1c322d; /* forest green — brand stage */
-      color: #f8f3ee;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 3rem;
-      padding: 2rem 2.25rem;
-      overflow: hidden;
-    }
-    @media (min-width: 1024px) { .login-stage { padding: 3.5rem 4rem; } }
-    /* a single, faint focus-frame line — photographic viewfinder, not decoration overload */
-    .login-stage::after {
-      content: '';
-      position: absolute; inset: 18px;
-      border: 1px solid rgba(245, 244, 242, 0.10);
-      border-radius: 10px;
-      pointer-events: none;
-    }
-    .login-wordmark {
-      font-family: 'Playfair Display', Georgia, serif;
-      font-weight: 500;
-      font-size: clamp(2.4rem, 5vw, 4.25rem);
-      line-height: 1.05;
-      letter-spacing: -0.015em;
-      max-width: 14ch;
-    }
-    .login-kicker {
-      font-size: 0.6875rem; letter-spacing: 0.22em; text-transform: uppercase;
-      color: #b8cec5;
-    }
-    .login-brand { width: 100%; max-width: 32rem; margin: auto; text-align: center; }
-    .login-logo-mount { display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; background: #f8f3ee; border-radius: 1rem; }
-    .login-logo-mount.has-dark-logo { background: transparent; padding: 2rem 0; }
-    .login-logo { width: auto; height: auto; max-width: 100%; max-height: 9rem; object-fit: contain; }
-    .login-brand-title { margin-top: 2rem; font-family: 'Playfair Display', Georgia, serif; font-size: clamp(1.6rem, 3vw, 2.5rem); line-height: 1.2; color: #f8f3ee; overflow-wrap: anywhere; }
-    .login-brand-rule { width: 3rem; height: 1px; background: #a2c2b3; margin: 1.5rem auto; }
-    .login-wordmark { margin: auto; overflow-wrap: anywhere; }
-    .login-stage-meta {
-      display: flex; align-items: center; gap: 0.75rem;
-      font-size: 0.75rem; color: rgba(245, 244, 242, 0.62);
-      font-variant-numeric: tabular-nums;
-    }
-    .login-stage-meta .dot { width: 4px; height: 4px; border-radius: 9999px; background: #a2c2b3; }
-
-    .login-form-pane {
-      background: var(--color-bg-primary, #F6F7F9);
-      display: flex; align-items: center; justify-content: center;
-      padding: 2.5rem 1.25rem;
-    }
-    /* The admin stylesheet's global `html.dark i` rule would freeze the
-       password-toggle icon color; let the button's own utilities govern. */
-    html.dark #togglePassword i { color: inherit; }
-    .login-card { width: 100%; max-width: 24.5rem; }
-
-    /* On small screens the stage becomes a compact masthead */
-    @media (max-width: 1023.98px) {
-      .login-stage { min-height: 11rem; gap: 1.5rem; }
-      .login-stage::after { inset: 10px; }
-      .login-wordmark { font-size: clamp(1.9rem, 8vw, 2.6rem); }
-      .login-logo-mount { padding: 1.25rem; max-width: 20rem; margin: auto; }
-      .login-logo-mount.has-dark-logo { padding: 0; }
-      .login-logo { max-height: 4rem; }
-      .login-brand-title { margin-top: 1rem; font-size: 1.25rem; }
-      .login-brand-rule { display: none; }
-      .login-stage-bottom { display: none; }
-    }
-
-    /* Chrome/Safari paint autofilled fields with a blue/lavender background.
-       Force the field surface back to white (cream text) so it matches. */
-    input:-webkit-autofill,
-    input:-webkit-autofill:hover,
-    input:-webkit-autofill:focus {
-      -webkit-text-fill-color: #1c322d;
-      -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
-      box-shadow: 0 0 0 1000px #ffffff inset;
-      caret-color: #1c322d;
-      transition: background-color 9999s ease-in-out 0s;
-    }
-    html.dark input:-webkit-autofill,
-    html.dark input:-webkit-autofill:hover,
-    html.dark input:-webkit-autofill:focus {
-      -webkit-text-fill-color: #f1f3ef;
-      -webkit-box-shadow: 0 0 0 1000px #161c16 inset;
-      box-shadow: 0 0 0 1000px #161c16 inset;
-      caret-color: #f1f3ef;
-    }
-  </style>
+  <script nonce="{{ csp_nonce() }}">
+    try {
+      const theme = localStorage.getItem('cimaise-admin-theme');
+      if (theme) document.documentElement.classList.toggle('dark', theme === 'dark');
+    } catch {}
+  </script>
 </head>
-<body>
-  <div class="login-shell">
-
-    {# ---- Stage: the photographer's brand carries the page ---- #}
-    <section class="login-stage" aria-hidden="true">
-      <div class="login-kicker">{{ trans('admin.login.admin_panel') }}</div>
-      <div class="login-brand">
-        {% if logo_type == 'image' and site_logo %}
-          {% set login_logo = site_logo_dark|default(site_logo) %}
-          <div class="login-logo-mount{% if site_logo_dark|default('') %} has-dark-logo{% endif %}">
-            <img src="{% if login_logo starts with '/' %}{{ base_path }}{% endif %}{{ login_logo }}" alt="" class="login-logo">
-          </div>
-          <div class="login-brand-title">{{ site_title|default('Cimaise') }}</div>
-        {% else %}
-          <div class="login-wordmark">{{ site_title|default('Cimaise') }}</div>
+<body class="login-shell">
+  {% from 'admin/_partials/icons.twig' import icon %}
+  <main class="login-card">
+    <div class="login-brand">
+      {% if logo_type == 'image' and (site_logo or site_logo_dark) %}
+        {% set logo = site_logo|default(site_logo_dark) %}
+        <img src="{{ logo starts with '/' ? base_path ~ logo : logo }}" alt="{{ site_title|default('Cimaise') }}" class="admin-logo{% if site_logo_dark %} logo-light{% endif %}">
+        {% if site_logo_dark %}
+          <img src="{{ site_logo_dark starts with '/' ? base_path ~ site_logo_dark : site_logo_dark }}" alt="{{ site_title|default('Cimaise') }}" class="admin-logo logo-dark">
         {% endif %}
-        <div class="login-brand-rule"></div>
-      </div>
-      <div class="login-stage-bottom login-stage-meta">
-        <span>Cimaise</span><span class="dot"></span><span>{{ "now"|date('Y') }}</span>
-      </div>
-    </section>
+      {% else %}
+        {{ icon('mark', 36) }} Cimaise
+      {% endif %}
+    </div>
+    <h1>{{ trans('admin.login.title') }}</h1>
+    <p class="mt-1 mb-7 text-sm text-gray-500">{{ trans('admin.login.admin_panel') }} · {{ site_title|default('Cimaise') }}</p>
 
-    {# ---- Form pane ---- #}
-    <main class="login-form-pane">
-      <div class="login-card">
-        <h1 class="text-xl font-semibold text-gray-900 dark:text-gray-100">{{ trans('admin.login.title') }}<span class="sr-only"> — {{ site_title|default('Cimaise') }}</span></h1>
-        <p class="mt-1 mb-7 text-sm text-gray-500 dark:text-gray-400">{{ trans('admin.login.admin_panel') }}</p>
-
-        {# Flash messages (e.g., session expired) #}
-        {% if session.flash %}
-        <div class="space-y-3 mb-5">
-          {% for flash in session.flash %}
-            <div role="alert" class="{% if flash.type == 'warning' %}bg-yellow-50 border border-yellow-200 text-yellow-800 dark:bg-yellow-950 dark:border-yellow-900 dark:text-yellow-200{% elseif flash.type == 'success' %}bg-green-50 border border-green-200 text-green-800 dark:bg-green-950 dark:border-green-900 dark:text-green-200{% else %}bg-red-50 border border-red-200 text-red-800 dark:bg-red-950 dark:border-red-900 dark:text-red-200{% endif %} px-4 py-3 rounded-lg text-sm">
-              {{ flash.message|e }}
-            </div>
-          {% endfor %}
+    {# Flash messages (e.g., session expired) #}
+    {% if session.flash %}
+    <div class="space-y-3 mb-5">
+      {% for flash in session.flash %}
+        <div role="alert" class="{% if flash.type == 'warning' %}bg-yellow-50 border border-yellow-200 text-yellow-800 dark:bg-yellow-950 dark:border-yellow-900 dark:text-yellow-200{% elseif flash.type == 'success' %}bg-green-50 border border-green-200 text-green-800 dark:bg-green-950 dark:border-green-900 dark:text-green-200{% else %}bg-red-50 border border-red-200 text-red-800 dark:bg-red-950 dark:border-red-900 dark:text-red-200{% endif %} px-4 py-3 rounded-lg text-sm">
+          {{ flash.message|e }}
         </div>
-        {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
 
-        {% if error %}
-          <div role="alert" class="mb-5 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm dark:bg-red-950 dark:border-red-900 dark:text-red-200">
-            {{ error }}
-          </div>
-        {% endif %}
-
-        {# Hook: login_before_form - For displaying info boxes like demo credentials #}
-        {{ hook('login_before_form', {'base_path': base_path, 'csp_nonce': csp_nonce()}) }}
-
-        <form method="post" action="{{ base_path }}/admin/login" class="space-y-5">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-
-          <div>
-            <label for="email" class="block text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-2">{{ trans('admin.login.email') }}</label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              required
-              autofocus
-              autocomplete="username"
-              class="block w-full px-3.5 py-3 rounded-lg border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent"
-              placeholder="admin@cimaise.local"
-            >
-          </div>
-
-          <div>
-            <label for="password" class="block text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-2">{{ trans('admin.login.password') }}</label>
-            <div class="relative">
-              <input
-                id="password"
-                name="password"
-                type="password"
-                required
-                autocomplete="current-password"
-                class="block w-full pl-3.5 pr-11 py-3 rounded-lg border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent"
-                placeholder="••••••••"
-              >
-              <button
-                type="button"
-                id="togglePassword"
-                aria-label="{{ trans('admin.login.toggle_password', {}, 'Show/hide password') }}"
-                aria-pressed="false"
-                class="absolute inset-y-0 right-0 px-3.5 flex items-center text-gray-500 hover:text-accent-600 focus:text-accent-600 focus:outline-none dark:text-gray-400 dark:hover:text-accent-400 dark:focus:text-accent-400"
-              >
-                <i class="fas fa-eye" id="togglePasswordIcon" aria-hidden="true"></i>
-              </button>
-            </div>
-          </div>
-
-          <div class="flex items-center pt-1">
-            <label for="remember_me" class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 select-none">
-              <input
-                id="remember_me"
-                name="remember_me"
-                type="checkbox"
-                value="1"
-                class="h-4 w-4 text-accent-600 border-gray-300 rounded focus:ring-accent-500 dark:border-gray-600 dark:bg-gray-900"
-              >
-              {{ trans('admin.login.remember_me') }}
-            </label>
-          </div>
-
-          <button
-            type="submit"
-            class="w-full bg-accent-600 hover:bg-accent-700 text-cream font-medium py-3 px-4 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-accent-500 focus:ring-offset-2 dark:bg-sage-300 dark:hover:bg-sage-200 dark:text-[#14241d] dark:focus:ring-sage-300 dark:focus:ring-offset-[#0f140f]"
-          >
-            {{ trans('admin.login.submit') }}
-          </button>
-        </form>
-
-        <p class="mt-8 text-center text-xs text-gray-500 dark:text-gray-400">Cimaise</p>
+    {% if error %}
+      <div role="alert" class="mb-5 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm dark:bg-red-950 dark:border-red-900 dark:text-red-200">
+        {{ error }}
       </div>
-    </main>
-  </div>
+    {% endif %}
+
+    {# Hook: login_before_form - For displaying info boxes like demo credentials #}
+    {{ hook('login_before_form', {'base_path': base_path, 'csp_nonce': csp_nonce()}) }}
+
+    <form method="post" action="{{ base_path }}/admin/login" class="space-y-5">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+
+      <div>
+        <label for="email" class="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">{{ trans('admin.login.email') }}</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          required
+          autofocus
+          autocomplete="username"
+          class="block w-full px-3.5 py-3 rounded-lg border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent"
+          placeholder="name@example.com"
+        >
+      </div>
+
+      <div>
+        <label for="password" class="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">{{ trans('admin.login.password') }}</label>
+        <div class="relative">
+          <input
+            id="password"
+            name="password"
+            type="password"
+            required
+            autocomplete="current-password"
+            class="block w-full pl-3.5 pr-11 py-3 rounded-lg border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent"
+            placeholder="••••••••"
+          >
+          <button
+            type="button"
+            id="togglePassword"
+            aria-label="{{ trans('admin.login.toggle_password', {}, 'Show/hide password') }}"
+            aria-pressed="false"
+            class="absolute inset-y-0 right-0 px-3.5 flex items-center text-gray-500 hover:text-accent-600 focus:text-accent-600 focus:outline-none dark:text-gray-400 dark:hover:text-accent-400 dark:focus:text-accent-400"
+          >
+            <i class="fas fa-eye" id="togglePasswordIcon" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center pt-1">
+        <label for="remember_me" class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 select-none">
+          <input
+            id="remember_me"
+            name="remember_me"
+            type="checkbox"
+            value="1"
+            class="h-4 w-4 text-accent-600 border-gray-300 rounded focus:ring-accent-500 dark:border-gray-600 dark:bg-gray-900"
+          >
+          {{ trans('admin.login.remember_me') }}
+        </label>
+      </div>
+
+      <button
+        type="submit"
+        class="w-full btn-primary"
+      >
+        {{ trans('admin.login.submit') }}
+      </button>
+    </form>
+
+    <a class="login-back" href="{{ base_path }}/">{{ trans('admin.dashboard.view_site') }} {{ icon('external',16) }}</a>
+  </main>
 
   <script nonce="{{ csp_nonce() }}">
     (function () {

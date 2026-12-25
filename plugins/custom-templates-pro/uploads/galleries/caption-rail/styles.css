@@ -1,46 +1,6 @@
-.caption-rail {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-}
-.caption-rail-item {
-  margin: 0;
-  background: #fafafa;
-  border: 1px solid #e5e7eb;
-}
-.caption-rail-item img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-}
-.caption-rail-item figcaption {
-  font-size: 14px;
-  padding: 8px 10px;
-  color: #333;
-  line-height: 1.5;
-}
-
-@media (max-width: 640px) {
-  .caption-rail {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* Dark mode */
-@media (prefers-color-scheme: dark) {
-  .caption-rail-item {
-    background: #1a1a1a;
-    border-color: #333;
-  }
-  .caption-rail-item figcaption {
-    color: #e5e5e5;
-  }
-}
-html.dark .caption-rail-item {
-  background: #1a1a1a;
-  border-color: #333;
-}
-html.dark .caption-rail-item figcaption {
-  color: #e5e5e5;
-}
+.caption-rail { --desktop:3; --tablet:2; --mobile:1; gap:clamp(28px,4vw,70px) var(--spacing); }
+.caption-rail .series-link { aspect-ratio:3/2; }
+.caption-rail .series-legend { padding-block:12px; line-height:1.45; border-bottom:1px solid var(--folio-rule); }
+.caption-rail .series-legend span:last-child { margin-left:auto; }
+.caption-rail .series-overlay { display:none; }
+@media(min-width:560px) and (max-width:767px) { .caption-rail { --mobile:2; } }

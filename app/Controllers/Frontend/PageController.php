@@ -32,6 +32,11 @@ class PageController extends BaseController
      */
     private const MAX_INLINE_LQIP = 30;
 
+    /** Bundled album pages whose gallery visitors can switch. */
+    private const SWITCHABLE_ALBUM_PAGES = [
+        'atlas-editorial', 'cover-rail', 'minimal-album-page', 'panel-notes', 'quiet-stack', 'split-story',
+    ];
+
     /** Albums per page of a category or tag listing. */
     private const TAXONOMY_PAGE_SIZE = 60;
 
@@ -402,18 +407,24 @@ class PageController extends BaseController
         ];
     }
 
+    private function homeDescription(\App\Services\SettingsService $svc): string
+    {
+        $description = trim(strip_tags((string)$svc->get('seo.site_description', '')));
+        return $description !== '' ? $description : trim(strip_tags((string)$svc->get('site.description', '')));
+    }
+
     /**
-     * Home page <title>: "{Site title} — {tagline}" (falls back to just the site
+     * Default home page <title>: "{Site title} — {tagline}" (falls back to just the site
      * title when no tagline is configured). Replaces the old literal "Home".
      */
     private function homePageTitle(\App\Services\SettingsService $svc): string
     {
-        $siteName = (string) ($svc->get('seo.site_title', 'Portfolio') ?? 'Portfolio');
-        $tagline = trim(strip_tags((string) ($svc->get('seo.site_description', '') ?? '')));
-        if ($tagline === '') {
-            $tagline = trim(strip_tags((string) ($svc->get('site.description', '') ?? '')));
+        $custom = trim(strip_tags((string)$svc->get('seo.home_title', '')));
+        if ($custom !== '') {
+            return $custom;
         }
-        $tagline = $this->truncateMeta($tagline, 80);
+        $siteName = (string) ($svc->get('seo.site_title', 'Portfolio') ?? 'Portfolio');
+        $tagline = $this->truncateMeta($this->homeDescription($svc), 80);
         return $tagline !== '' ? ($siteName . ' — ' . $tagline) : $siteName;
     }
 
@@ -557,7 +568,10 @@ class PageController extends BaseController
 
         // Allow template override via query parameter (for demo/preview)
         $queryParams = $request->getQueryParams();
-        $validTemplates = ['classic', 'modern', 'parallax', 'masonry', 'snap', 'gallery', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip'];
+        $validTemplates = HomeTemplates::BUILT_IN;
+        if ($isAdmin && isset($queryParams['template'])) {
+            $validTemplates = array_merge($validTemplates, array_keys(HomeTemplates::custom()));
+        }
         $templateOverride = isset($queryParams['template']) && in_array($queryParams['template'], $validTemplates, true)
             ? $queryParams['template']
             : null;
@@ -577,7 +591,7 @@ class PageController extends BaseController
                 && $this->view->getLoader()->exists((string) $cached['template_file'])) {
                 // Fresh cache hit - render with cached data + session-specific vars
                 $svc = new \App\Services\SettingsService($this->db);
-                $siteDescription = (string) ($svc->get('site.description', '') ?? '');
+                $siteDescription = $this->homeDescription($svc);
                 $seo = $this->buildSeo($request, 'Home', $siteDescription, null, $this->homePageTitle($svc));
                 return $this->view->render($response, $cached['template_file'], array_merge($cached['data'], [
                     'page_title' => $seo['page_title'],
@@ -600,7 +614,7 @@ class PageController extends BaseController
                 && $this->view->getLoader()->exists((string) $staleCached['template_file'])) {
                 // Serve stale data immediately for fast response
                 $svc = new \App\Services\SettingsService($this->db);
-                $siteDescription = (string) ($svc->get('site.description', '') ?? '');
+                $siteDescription = $this->homeDescription($svc);
                 $seo = $this->buildSeo($request, 'Home', $siteDescription, null, $this->homePageTitle($svc));
 
                 // Schedule regeneration after response is sent
@@ -681,7 +695,7 @@ class PageController extends BaseController
             FROM albums a
             JOIN categories c ON c.id = a.category_id
             WHERE a.is_published = 1' . $accessSql . '
-            ORDER BY a.published_at DESC
+            ORDER BY ' . \App\Services\HomeImageService::albumOrderSql($homeTemplate) . '
             LIMIT :limit
         ');
         $stmt->bindValue(':limit', $perPage, \PDO::PARAM_INT);
@@ -735,6 +749,11 @@ class PageController extends BaseController
             // masonry was active would silently truncate the other grid templates.
             $masonryMaxImages = $homeTemplate === 'masonry' ? ($homeSettings['masonry_max_images'] ?? 0) : 0;
             $imageResult = $homeImageService->getAllImages($masonryMaxImages, $includeNsfw);
+            // Preserve the interleaved order, but only enrich photos Twig actually renders.
+            $visibleLimit = ['slideshow' => 15, 'split' => 24][$homeTemplate] ?? null;
+            if ($visibleLimit !== null) {
+                $imageResult['images'] = array_slice($imageResult['images'], 0, $visibleLimit);
+            }
             $shownImageIds = array_column($imageResult['images'], 'id');
             $shownAlbumIds = array_values(array_unique(array_column($imageResult['images'], 'album_id')));
             $totalImagesCount = $imageResult['totalImages'];
@@ -742,9 +761,8 @@ class PageController extends BaseController
             $hasMoreImages = false;
         } else {
             // Other templates: album diversity (1 image per album)
-            // Classic infinite gallery duplicates images 2-5x for CSS animation looping.
-            // Keep initial load small to reduce DOM elements (12 images × 2 reps × 3 cols = 72 elements)
-            $initialLimit = 12;
+            // The classic desktop wall divides its opening set across three tracks.
+            $initialLimit = $homeTemplate === 'classic' ? 18 : 12;
             $imageResult = $homeImageService->getInitialImages($initialLimit, $includeNsfw);
             $shownImageIds = $imageResult['shownImageIds'];
             $shownAlbumIds = $imageResult['shownAlbumIds'];
@@ -796,7 +814,7 @@ class PageController extends BaseController
         unset($parent); // Break reference
         $parentCategories = array_values($parentCategories); // Re-index array
 
-        $siteDescription = (string) ($svc->get('site.description', '') ?? '');
+        $siteDescription = $this->homeDescription($svc);
         $seo = $this->buildSeo($request, 'Home', $siteDescription, null, $this->homePageTitle($svc));
 
         // Select template based on home.template setting
@@ -1120,7 +1138,10 @@ class PageController extends BaseController
             }
         }
 
-        $canUseCache = empty($album['password_hash']) && empty($album['is_nsfw']) && !$isAdmin;
+        // The album page design and the numeric photo layout are independent.
+        // A preview must never consume or replace the published page cache.
+        $pagePreview = $layoutPreview ? '' : $this->pageTemplatePreview($request, $isAdmin);
+        $canUseCache = $pagePreview === '' && empty($album['password_hash']) && empty($album['is_nsfw']) && !$isAdmin;
 
         // Try cache first for public albums
         if ($canUseCache) {
@@ -1706,12 +1727,16 @@ class PageController extends BaseController
         } catch (\Throwable) {
             // Ignore plugin errors; fallback to core templates.
         }
+        $previewHome = '';
+        if ($pagePreview !== '' && in_array($pagePreview, $allowedPageTemplates, true)) {
+            $pageTemplate = $pagePreview;
+            $home = QueryParam::text($params['home_template'] ?? '');
+            $previewHome = in_array($home, HomeTemplates::BUILT_IN, true) ? $home : '';
+            $response = $response->withHeader('Cache-Control', 'private, no-store')
+                ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
         if (!in_array($pageTemplate, $allowedPageTemplates, true)) {
             $pageTemplate = 'classic';
-        }
-
-        if (str_starts_with($pageTemplate, 'custom_')) {
-            $availableTemplates = [];
         }
 
         $customPageTemplate = null;
@@ -1725,6 +1750,10 @@ class PageController extends BaseController
                         if (($tpl['value'] ?? '') === $pageTemplate && !empty($tpl['twig_path'])) {
                             $resolved = $integration->resolveTwigTemplatePath((string) $tpl['twig_path'], 'albums');
                             if ($resolved) {
+                                // Uploaded pages draw the gallery themselves, so switching it is not possible.
+                                if (!in_array($slug, self::SWITCHABLE_ALBUM_PAGES, true)) {
+                                    $availableTemplates = [];
+                                }
                                 $customPageTemplate = $resolved;
                                 $customPageTemplateId = (int) ($tpl['custom_id'] ?? 0);
                                 break;
@@ -1888,7 +1917,7 @@ class PageController extends BaseController
             'current_url' => $seoMeta['current_url'],
             'canonical_url' => $seoMeta['canonical_url'],
             'og_site_name' => $seoMeta['og_site_name'],
-            'robots' => $albumRobots,
+            'robots' => $pagePreview !== '' ? 'noindex,nofollow' : $albumRobots,
             'schema' => $seoMeta['schema'],
             'canonical_base' => $seoMeta['canonical_base'],
             'breadcrumbs' => $albumBreadcrumbs,
@@ -1935,6 +1964,7 @@ class PageController extends BaseController
             'nsfw_consent' => $this->hasNsfwConsent(),
             'csrf' => $_SESSION['csrf'] ?? '',
             'layout_preview' => $layoutPreview,
+            'preview_home' => $previewHome,
         ]));
 
         // A password/NSFW album is only ever rendered for a visitor whose SESSION

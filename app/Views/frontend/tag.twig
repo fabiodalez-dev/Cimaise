@@ -57,6 +57,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% if schema.schema_enabled ?? true %}
 <script type="application/ld+json" nonce="{{ csp_nonce() }}">
 {
   "@context": "https://schema.org",
@@ -66,4 +67,5 @@
   "description": {{ meta_description|default('')|json_encode|raw }}
 }
 </script>
+{% endif %}
 {% endblock %}

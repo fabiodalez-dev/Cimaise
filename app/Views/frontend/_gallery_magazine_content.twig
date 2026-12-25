@@ -96,22 +96,16 @@
   <div class="m-mobile-wrap" style="--m-duration: {{ durs[0]|default(90) }}s; --m-gap: {{ gap }}px;">
     <div class="m-mobile">
       <div class="m-mobile-track">
-        {% set mobile_count = images|length %}
-        {% set mobile_min = 18 %}
-        {% set mobile_repeat = mobile_count > 0 ? (mobile_min / mobile_count)|round(0, 'ceil') : 1 %}
-        {% set mobile_repeat = mobile_repeat < 2 ? 2 : (mobile_repeat > 10 ? 10 : mobile_repeat) %}
-        {% for r in 1..mobile_repeat %}
-          {% for image in images %}
-          {% set img_w = image.width|default(1600) %}
-          {% set img_h = image.height|default(1067) %}
-          <div class="m-cell" style="aspect-ratio: {{ img_w }}/{{ img_h }};">
-            {% set seo_title = Seo.seo_title(image, album, site_title)|trim %}
-            {% set smart_alt = ImageMacros.smart_alt(image, album, site_title)|trim %}
-            <a href="{% set lightbox_url = image.lightbox_url|default(image.url) %}{% if lightbox_url starts with '/' %}{{ base_path }}{{ lightbox_url }}{% else %}{{ lightbox_url }}{% endif %}" class="pswp-link m-item{% if r > 1 %} pswp-is-duplicate{% endif %} block overflow-hidden rounded-lg shadow-sm hover:shadow-lg transition-shadow duration-300 ease-out bg-white" title="{{ seo_title|e('html_attr') }}" data-image-id="{{ image.id }}" data-pswp-width="{{ image.width|default(1600) }}" data-pswp-height="{{ image.height|default(1067) }}" data-pswp-caption="{{ Caption.build(image)|e('html_attr') }}" data-title="{{ image.caption|default('')|e }}" data-alt="{{ smart_alt|e }}" data-camera="{{ image.custom_camera|default(image.camera_name)|default('')|e }}" data-lens="{{ image.custom_lens|default(image.lens_name)|default('')|e }}" data-film="{{ image.custom_film|default(image.film_name)|default('')|e }}" data-developer="{{ image.developer_name|default('')|e }}" data-lab="{{ image.lab_name|default('')|e }}" data-location="{{ image.location_name|default('')|e }}" data-iso="{{ image.iso|default('') }}" data-shutter="{{ image.shutter_speed|default('')|e }}" data-aperture="{{ image.aperture|default('') }}" data-focal-length="{{ image.focal_length|default('') }}" data-exif-make="{{ image.exif_make|default('')|e }}" data-exif-model="{{ image.exif_model|default('')|e }}" data-exif-lens="{{ image.exif_lens_model|default('')|e }}" data-gps-lat="{{ image.gps_lat|default('') }}" data-gps-lng="{{ image.gps_lng|default('') }}" data-date-original="{{ image.date_original|default('')|e }}" data-artist="{{ image.artist|default('')|e }}" data-copyright="{{ image.copyright|default('')|e }}" {% if image.custom_fields is defined and image.custom_fields|length > 0 %}data-custom-fields="{{ image.custom_fields|json_encode|e('html_attr') }}"{% endif %} data-pswp-index="{{ loop.index0 }}">
-              {{ G.pic(image, base_path, album, seo_title, false, smart_alt, (r == 1 and loop.index <= 5)) }}
-            </a>
-          </div>
-          {% endfor %}
+        {% for image in images %}
+        {% set img_w = image.width|default(1600) %}
+        {% set img_h = image.height|default(1067) %}
+        <div class="m-cell" style="aspect-ratio: {{ img_w }}/{{ img_h }};">
+          {% set seo_title = Seo.seo_title(image, album, site_title)|trim %}
+          {% set smart_alt = ImageMacros.smart_alt(image, album, site_title)|trim %}
+          <a href="{% set lightbox_url = image.lightbox_url|default(image.url) %}{% if lightbox_url starts with '/' %}{{ base_path }}{{ lightbox_url }}{% else %}{{ lightbox_url }}{% endif %}" class="pswp-link m-item block overflow-hidden rounded-lg shadow-sm hover:shadow-lg transition-shadow duration-300 ease-out bg-white" title="{{ seo_title|e('html_attr') }}" data-image-id="{{ image.id }}" data-pswp-width="{{ image.width|default(1600) }}" data-pswp-height="{{ image.height|default(1067) }}" data-pswp-caption="{{ Caption.build(image)|e('html_attr') }}" data-title="{{ image.caption|default('')|e }}" data-alt="{{ smart_alt|e }}" data-camera="{{ image.custom_camera|default(image.camera_name)|default('')|e }}" data-lens="{{ image.custom_lens|default(image.lens_name)|default('')|e }}" data-film="{{ image.custom_film|default(image.film_name)|default('')|e }}" data-developer="{{ image.developer_name|default('')|e }}" data-lab="{{ image.lab_name|default('')|e }}" data-location="{{ image.location_name|default('')|e }}" data-iso="{{ image.iso|default('') }}" data-shutter="{{ image.shutter_speed|default('')|e }}" data-aperture="{{ image.aperture|default('') }}" data-focal-length="{{ image.focal_length|default('') }}" data-exif-make="{{ image.exif_make|default('')|e }}" data-exif-model="{{ image.exif_model|default('')|e }}" data-exif-lens="{{ image.exif_lens_model|default('')|e }}" data-gps-lat="{{ image.gps_lat|default('') }}" data-gps-lng="{{ image.gps_lng|default('') }}" data-date-original="{{ image.date_original|default('')|e }}" data-artist="{{ image.artist|default('')|e }}" data-copyright="{{ image.copyright|default('')|e }}" {% if image.custom_fields is defined and image.custom_fields|length > 0 %}data-custom-fields="{{ image.custom_fields|json_encode|e('html_attr') }}"{% endif %} data-pswp-index="{{ loop.index0 }}">
+            {{ G.pic(image, base_path, album, seo_title, false, smart_alt, (loop.index <= 5)) }}
+          </a>
+        </div>
         {% endfor %}
       </div>
     </div>
@@ -124,24 +118,18 @@
       {% set idx = loop.index0 %}
       {% set dur = (durs[idx]|default(50) + 5) ~ 's' %}
       {% set dir = idx == 1 ? 'up' : 'down' %}
-      {% set col_count = col|length %}
-      {% set tablet_min = 20 %}
-      {% set repeat_times = col_count > 0 ? (tablet_min / col_count)|round(0, 'ceil') : 1 %}
-      {% set repeat_times = repeat_times < 2 ? 2 : (repeat_times > 10 ? 10 : repeat_times) %}
       <div class="m-col m-tablet-col" data-direction="{{ dir }}" style="--m-duration: {{ dur }}; --m-delay: 0s;">
         <div class="m-track">
-          {% for r in 1..repeat_times %}
-            {% for image in col %}
-              {% set img_w = image.width|default(1600) %}
-              {% set img_h = image.height|default(1067) %}
-              <div class="m-cell" style="aspect-ratio: {{ img_w }}/{{ img_h }};">
-                {% set seo_title = Seo.seo_title(image, album, site_title)|trim %}
-                {% set smart_alt = ImageMacros.smart_alt(image, album, site_title)|trim %}
-                <a href="{% set lightbox_url = image.lightbox_url|default(image.url) %}{% if lightbox_url starts with '/' %}{{ base_path }}{{ lightbox_url }}{% else %}{{ lightbox_url }}{% endif %}" class="pswp-link m-item{% if r > 1 %} pswp-is-duplicate{% endif %} block overflow-hidden rounded-lg shadow-sm hover:shadow-lg transition-shadow duration-300 ease-out bg-white" title="{{ seo_title|e('html_attr') }}" data-image-id="{{ image.id }}" data-pswp-width="{{ image.width|default(1600) }}" data-pswp-height="{{ image.height|default(1067) }}" data-pswp-caption="{{ Caption.build(image)|e('html_attr') }}" data-title="{{ image.caption|default('')|e }}" data-alt="{{ smart_alt|e }}" data-camera="{{ image.custom_camera|default(image.camera_name)|default('')|e }}" data-lens="{{ image.custom_lens|default(image.lens_name)|default('')|e }}" data-film="{{ image.custom_film|default(image.film_name)|default('')|e }}" data-developer="{{ image.developer_name|default('')|e }}" data-lab="{{ image.lab_name|default('')|e }}" data-location="{{ image.location_name|default('')|e }}" data-iso="{{ image.iso|default('') }}" data-shutter="{{ image.shutter_speed|default('')|e }}" data-aperture="{{ image.aperture|default('') }}" data-focal-length="{{ image.focal_length|default('') }}" data-exif-make="{{ image.exif_make|default('')|e }}" data-exif-model="{{ image.exif_model|default('')|e }}" data-exif-lens="{{ image.exif_lens_model|default('')|e }}" data-gps-lat="{{ image.gps_lat|default('') }}" data-gps-lng="{{ image.gps_lng|default('') }}" data-date-original="{{ image.date_original|default('')|e }}" data-artist="{{ image.artist|default('')|e }}" data-copyright="{{ image.copyright|default('')|e }}" {% if image.custom_fields is defined and image.custom_fields|length > 0 %}data-custom-fields="{{ image.custom_fields|json_encode|e('html_attr') }}"{% endif %} data-pswp-index="{{ image.original_index|default(loop.index0) }}">
-                  {{ G.pic(image, base_path, album, seo_title, true, smart_alt, (r == 1 and image.original_index < 5)) }}
-                </a>
-              </div>
-            {% endfor %}
+          {% for image in col %}
+            {% set img_w = image.width|default(1600) %}
+            {% set img_h = image.height|default(1067) %}
+            <div class="m-cell" style="aspect-ratio: {{ img_w }}/{{ img_h }};">
+              {% set seo_title = Seo.seo_title(image, album, site_title)|trim %}
+              {% set smart_alt = ImageMacros.smart_alt(image, album, site_title)|trim %}
+              <a href="{% set lightbox_url = image.lightbox_url|default(image.url) %}{% if lightbox_url starts with '/' %}{{ base_path }}{{ lightbox_url }}{% else %}{{ lightbox_url }}{% endif %}" class="pswp-link m-item block overflow-hidden rounded-lg shadow-sm hover:shadow-lg transition-shadow duration-300 ease-out bg-white" title="{{ seo_title|e('html_attr') }}" data-image-id="{{ image.id }}" data-pswp-width="{{ image.width|default(1600) }}" data-pswp-height="{{ image.height|default(1067) }}" data-pswp-caption="{{ Caption.build(image)|e('html_attr') }}" data-title="{{ image.caption|default('')|e }}" data-alt="{{ smart_alt|e }}" data-camera="{{ image.custom_camera|default(image.camera_name)|default('')|e }}" data-lens="{{ image.custom_lens|default(image.lens_name)|default('')|e }}" data-film="{{ image.custom_film|default(image.film_name)|default('')|e }}" data-developer="{{ image.developer_name|default('')|e }}" data-lab="{{ image.lab_name|default('')|e }}" data-location="{{ image.location_name|default('')|e }}" data-iso="{{ image.iso|default('') }}" data-shutter="{{ image.shutter_speed|default('')|e }}" data-aperture="{{ image.aperture|default('') }}" data-focal-length="{{ image.focal_length|default('') }}" data-exif-make="{{ image.exif_make|default('')|e }}" data-exif-model="{{ image.exif_model|default('')|e }}" data-exif-lens="{{ image.exif_lens_model|default('')|e }}" data-gps-lat="{{ image.gps_lat|default('') }}" data-gps-lng="{{ image.gps_lng|default('') }}" data-date-original="{{ image.date_original|default('')|e }}" data-artist="{{ image.artist|default('')|e }}" data-copyright="{{ image.copyright|default('')|e }}" {% if image.custom_fields is defined and image.custom_fields|length > 0 %}data-custom-fields="{{ image.custom_fields|json_encode|e('html_attr') }}"{% endif %} data-pswp-index="{{ image.original_index|default(loop.index0) }}">
+                {{ G.pic(image, base_path, album, seo_title, true, smart_alt, (image.original_index < 5)) }}
+              </a>
+            </div>
           {% endfor %}
         </div>
       </div>
@@ -155,25 +143,19 @@
       {% set idx = loop.index0 %}
       {% set dur = durs[idx]|default(60) ~ 's' %}
       {% set dir = idx == 1 ? 'up' : 'down' %}
-      {% set col_count = col|length %}
-      {% set desk_min = 24 %}
-      {% set repeat_times = col_count > 0 ? (desk_min / col_count)|round(0, 'ceil') : 1 %}
-      {% set repeat_times = repeat_times < 2 ? 2 : (repeat_times > 10 ? 10 : repeat_times) %}
       <div class="m-col m-desktop-col" data-direction="{{ dir }}" style="--m-duration: {{ dur }}; --m-delay: 0s;">
         <div class="m-track">
-          {% for r in 1..repeat_times %}
-            {% for image in col %}
-              {% set img_w = image.width|default(1600) %}
-              {% set img_h = image.height|default(1067) %}
-              <div class="m-cell" style="aspect-ratio: {{ img_w }}/{{ img_h }};">
-                {% set seo_title = Seo.seo_title(image, album, site_title)|trim %}
-                {% set smart_alt = ImageMacros.smart_alt(image, album, site_title)|trim %}
-                <a href="{% set lightbox_url = image.lightbox_url|default(image.url) %}{% if lightbox_url starts with '/' %}{{ base_path }}{{ lightbox_url }}{% else %}{{ lightbox_url }}{% endif %}" class="pswp-link m-item{% if r > 1 %} pswp-is-duplicate{% endif %} block overflow-hidden rounded-lg shadow-sm hover:shadow-lg transition-shadow duration-300 ease-out bg-white" title="{{ seo_title|e('html_attr') }}" data-image-id="{{ image.id }}" data-pswp-width="{{ image.width|default(1600) }}" data-pswp-height="{{ image.height|default(1067) }}" data-pswp-caption="{{ Caption.build(image)|e('html_attr') }}" data-title="{{ image.caption|default('')|e }}" data-alt="{{ smart_alt|e }}" data-camera="{{ image.custom_camera|default(image.camera_name)|default('')|e }}" data-lens="{{ image.custom_lens|default(image.lens_name)|default('')|e }}" data-film="{{ image.custom_film|default(image.film_name)|default('')|e }}" data-developer="{{ image.developer_name|default('')|e }}" data-lab="{{ image.lab_name|default('')|e }}" data-location="{{ image.location_name|default('')|e }}" data-iso="{{ image.iso|default('') }}" data-shutter="{{ image.shutter_speed|default('')|e }}" data-aperture="{{ image.aperture|default('') }}" data-focal-length="{{ image.focal_length|default('') }}" data-exif-make="{{ image.exif_make|default('')|e }}" data-exif-model="{{ image.exif_model|default('')|e }}" data-exif-lens="{{ image.exif_lens_model|default('')|e }}" data-gps-lat="{{ image.gps_lat|default('') }}" data-gps-lng="{{ image.gps_lng|default('') }}" data-date-original="{{ image.date_original|default('')|e }}" data-artist="{{ image.artist|default('')|e }}" data-copyright="{{ image.copyright|default('')|e }}" {% if image.custom_fields is defined and image.custom_fields|length > 0 %}data-custom-fields="{{ image.custom_fields|json_encode|e('html_attr') }}"{% endif %} data-pswp-index="{{ image.original_index|default(loop.index0) }}">
-                  {{ G.pic(image, base_path, album, seo_title, true, smart_alt, (r == 1 and image.original_index < 5)) }}
-                  {% if r == 1 %}<div class="hidden-caption-content">{{ G.caption(image) }}</div>{% endif %}
-                </a>
-              </div>
-            {% endfor %}
+          {% for image in col %}
+            {% set img_w = image.width|default(1600) %}
+            {% set img_h = image.height|default(1067) %}
+            <div class="m-cell" style="aspect-ratio: {{ img_w }}/{{ img_h }};">
+              {% set seo_title = Seo.seo_title(image, album, site_title)|trim %}
+              {% set smart_alt = ImageMacros.smart_alt(image, album, site_title)|trim %}
+              <a href="{% set lightbox_url = image.lightbox_url|default(image.url) %}{% if lightbox_url starts with '/' %}{{ base_path }}{{ lightbox_url }}{% else %}{{ lightbox_url }}{% endif %}" class="pswp-link m-item block overflow-hidden rounded-lg shadow-sm hover:shadow-lg transition-shadow duration-300 ease-out bg-white" title="{{ seo_title|e('html_attr') }}" data-image-id="{{ image.id }}" data-pswp-width="{{ image.width|default(1600) }}" data-pswp-height="{{ image.height|default(1067) }}" data-pswp-caption="{{ Caption.build(image)|e('html_attr') }}" data-title="{{ image.caption|default('')|e }}" data-alt="{{ smart_alt|e }}" data-camera="{{ image.custom_camera|default(image.camera_name)|default('')|e }}" data-lens="{{ image.custom_lens|default(image.lens_name)|default('')|e }}" data-film="{{ image.custom_film|default(image.film_name)|default('')|e }}" data-developer="{{ image.developer_name|default('')|e }}" data-lab="{{ image.lab_name|default('')|e }}" data-location="{{ image.location_name|default('')|e }}" data-iso="{{ image.iso|default('') }}" data-shutter="{{ image.shutter_speed|default('')|e }}" data-aperture="{{ image.aperture|default('') }}" data-focal-length="{{ image.focal_length|default('') }}" data-exif-make="{{ image.exif_make|default('')|e }}" data-exif-model="{{ image.exif_model|default('')|e }}" data-exif-lens="{{ image.exif_lens_model|default('')|e }}" data-gps-lat="{{ image.gps_lat|default('') }}" data-gps-lng="{{ image.gps_lng|default('') }}" data-date-original="{{ image.date_original|default('')|e }}" data-artist="{{ image.artist|default('')|e }}" data-copyright="{{ image.copyright|default('')|e }}" {% if image.custom_fields is defined and image.custom_fields|length > 0 %}data-custom-fields="{{ image.custom_fields|json_encode|e('html_attr') }}"{% endif %} data-pswp-index="{{ image.original_index|default(loop.index0) }}">
+                {{ G.pic(image, base_path, album, seo_title, true, smart_alt, (image.original_index < 5)) }}
+                <div class="hidden-caption-content">{{ G.caption(image) }}</div>
+              </a>
+            </div>
           {% endfor %}
         </div>
       </div>
@@ -245,6 +227,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--m-gap);
+  padding-bottom: var(--m-gap);
 }
 
 /* Base styles per tutte le colonne */
@@ -275,6 +258,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--m-gap);
+  padding-bottom: var(--m-gap);
 }
 
 /* Item styles migliorati */
@@ -462,8 +446,10 @@ html.dark .masonry-veil-bottom {
 
 /* Accessibility: respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
+  .m-mobile, .m-col { height:auto; overflow:visible; contain:none; }
   .m-track, .m-mobile-track {
-    animation-duration: 200s !important;
+    animation:none !important; position:relative; transform:none !important; will-change:auto;
   }
+  .m-cell[data-loop-copy], #images-gallery[data-layout="magazine"] .masonry-veil-bottom { display:none; }
 }
 </style>

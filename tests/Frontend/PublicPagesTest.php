@@ -43,6 +43,97 @@ final class PublicPagesTest extends TestCase
         self::$sandbox = null;
     }
 
+    public function testArchivePagesKeepTheFilterAndCoverEveryAlbumOnce(): void
+    {
+        $seen = [];
+        $pageSize = App\Services\PageCacheService::GALLERIES_PER_PAGE;
+        $pages = (int) ceil(130 / $pageSize);
+        for ($page = 1; $page <= $pages; $page++) {
+            $result = self::get('/portfolio?category[]=50&page=' . $page);
+            self::assertSame(200, $result['status']);
+            $dom = new DOMDocument();
+            @$dom->loadHTML($result['body']);
+            $xpath = new DOMXPath($dom);
+            $ids = $xpath->query('//*[@id="galleries-grid"]//article/@data-album-id');
+            self::assertLessThanOrEqual($pageSize, $ids->length);
+            foreach ($ids as $id) {
+                $seen[] = (int) $id->value;
+            }
+            if ($page < $pages) {
+                $href = $xpath->evaluate('string(//*[@id="gallery-pages"]/a[@rel="next"]/@href)');
+                parse_str((string) parse_url($href, PHP_URL_QUERY), $params);
+                self::assertSame(['50'], $params['category']);
+                self::assertSame((string) ($page + 1), $params['page']);
+            }
+        }
+        sort($seen);
+        self::assertSame(range(1001, 1130), $seen);
+        self::assertSame(404, self::get('/portfolio?page=999')['status']);
+        $json = json_decode(self::get('/galleries/filter?category[]=50&paginate=1')['body'], true);
+        self::assertCount($pageSize, $json['albums']);
+        self::assertSame(130, $json['total']);
+    }
+
+    public function testPagePreviewsAreIndependentOfPublishedPagesAndPhotoLayouts(): void
+    {
+        $album = '/album/many-1';
+        self::assertStringContainsString('data-edition="classic"', self::get($album)['body']);
+        foreach (['hero', 'magazine'] as $edition) {
+            $preview = self::get($album . '?page_template=' . $edition . '&home_template=bento&template=3');
+            self::assertSame(200, $preview['status']);
+            self::assertPrivate($preview, $edition);
+            self::assertStringContainsString('data-edition="' . $edition . '"', $preview['body']);
+            self::assertStringContainsString('href="/?template=bento"', $preview['body']);
+            self::assertStringContainsString('noindex', $preview['headers']['x-robots-tag']);
+        }
+        foreach (['', '?page_template[]=hero', '?page_template=not-a-template'] as $suffix) {
+            $published = self::get($album . $suffix);
+            self::assertStringContainsString('data-edition="classic"', $published['body']);
+            self::assertStringNotContainsString('href="/?template=bento"', $published['body']);
+        }
+        $preview = self::get('/portfolio?page_template=mosaic');
+        self::assertPrivate($preview, 'mosaic');
+        self::assertStringContainsString('data-archive="mosaic"', $preview['body']);
+        self::assertStringContainsString('page_template=mosaic&amp;page=2', $preview['body']);
+        self::assertStringContainsString('data-archive="classic"', self::get('/portfolio')['body']);
+    }
+
+    public function testEveryGalleryIndexRendersPageNavigation(): void
+    {
+        $pdo = self::$sandbox->database();
+        $set = $pdo->prepare("INSERT INTO settings (key, value, type) VALUES ('galleries.template', ?, 'string')
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+        try {
+            foreach (App\Controllers\Frontend\GalleriesController::PAGE_TEMPLATES as $slug => $file) {
+                $set->execute([json_encode($slug)]);
+                self::clearCaches();
+                $response = self::get('/portfolio?page=2');
+                self::assertSame(200, $response['status'], $slug);
+                self::assertStringContainsString('id="gallery-pages"', $response['body'], $slug);
+                self::assertStringContainsString('href="?page=3"', $response['body'], $slug);
+            }
+        } finally {
+            $set->execute(['"classic"']);
+            self::clearCaches();
+        }
+    }
+
+    public function testArchiveFilterUsesTheRequestedPresentationAndKeepsTheSearchApiSmall(): void
+    {
+        $base = '/galleries/filter?category[]=50&paginate=1';
+        foreach (array_keys(App\Controllers\Frontend\GalleriesController::PAGE_TEMPLATES) as $slug) {
+            $response = self::get($base . '&archive=' . $slug);
+            self::assertPrivate($response, $slug);
+            $result = json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame(count($result['albums']), substr_count($result['html'], 'data-album-id='), $slug);
+            self::assertStringContainsString('href="/album/many-', $result['html'], $slug);
+            self::assertStringNotContainsString('password_hash', $response['body']);
+        }
+        foreach ([$base, $base . '&archive=unknown', '/galleries/filter?limit=1&archive=classic'] as $path) {
+            self::assertArrayNotHasKey('html', json_decode(self::get($path)['body'], true, 512, JSON_THROW_ON_ERROR));
+        }
+    }
+
     protected function setUp(): void
     {
         self::$sandbox->forgetCookies();

@@ -1,0 +1,48 @@
+{# Reuse the authorized grid sources. The full gallery retains ownership of the lightbox. #}
+{% set opening = images|first %}
+{% set coverId = album.cover.id ?? album.cover_image_id ?? null %}
+{% if coverId and opening.id != coverId %}
+  {% set opening = images|filter(img => img.id == coverId)|first|default(opening) %}
+{% endif %}
+{% set plates = [opening] %}
+{% if spread %}
+  {% set extra = {'classic':3,'quiet-stack':2}[edition]|default(1) %}
+  {% set others = images|filter(img => img.id != opening.id)|slice(0, extra) %}
+  {% set plates = plates|merge(others) %}
+{% endif %}
+<div class="edition-plates">
+  {% for plate in plates %}
+    {% set size = browse ? '(min-width: 760px) 58vw, 100vw' : (loop.first ? '(min-width: 760px) 58vw, 100vw' : '36vw') %}
+    {% if edition == 'classic' %}
+      {% set size = loop.first ? '(min-width:760px) 36vw, 100vw' : '(min-width:760px) 22vw, 45vw' %}
+    {% elseif edition == 'hero' %}
+      {% set size = '100vw' %}
+    {% elseif edition == 'minimal-album-page' %}
+      {% set size = '(min-width:760px) 72vw, 100vw' %}
+    {% endif %}
+    <a class="edition-frame" data-frame="{{ plate.id }}" href="#images-gallery"
+       aria-label="{{ trans('album.photo') }} · {{ plate.alt|default(album.title) }}">
+      {% set source = plate|merge({variants:[]}) %}
+      {% if edition == 'hero' and album.cover.id|default(0) == plate.id and album.cover.variants|default([])|length %}
+        {% set source = album.cover %}
+      {% endif %}
+      {% include 'frontend/_folio_cover.twig' with {photo:source, sizes:size, lead:loop.first} %}
+      {% if edition == 'classic' %}<span aria-hidden="true">{{ '%02d'|format(loop.index) }}</span>{% endif %}
+    </a>
+  {% endfor %}
+</div>
+{% if browse %}
+  <div class="edition-controls" hidden>
+    <span aria-live="polite" aria-atomic="true"><b></b> / {{ '%02d'|format(count) }}</span>
+    {% for step in [-1,1] %}
+      <button type="button" data-move="{{ step }}" aria-label="{{ trans(step < 0 ? 'general.previous' : 'general.next') }}">
+        <svg width="30" height="20" viewBox="0 0 30 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M1 10h27M20 2l8 8-8 8"/>
+        </svg>
+      </button>
+    {% endfor %}
+  </div>
+  {% if edition in ['cover-rail','panel-notes'] %}
+  <div class="edition-strip" role="group" aria-label="{{ trans('album.photos') }}" hidden></div>
+  {% endif %}
+{% endif %}

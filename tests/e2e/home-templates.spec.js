@@ -64,3 +64,51 @@ test.describe('Home templates (x6)', () => {
         });
     }
 });
+
+
+for (const name of ['classic', 'modern', 'masonry', 'parallax', 'snap', 'gallery']) {
+    test('Responsive homepage: ' + name, async ({ page }) => {
+        const errors = /** @type {string[]} */ ([]);
+        page.on('pageerror', err => errors.push(err.message));
+        for (const width of [390, 1440]) {
+            await page.setViewportSize({ width, height: 900 });
+            const response = await page.goto(BASE + '/?template=' + name);
+            expect(response?.status()).toBe(200);
+            await expect(page.locator('h1')).toHaveCount(1);
+            // Snap reverses its desktop track. The first DOM image is off-screen
+            // and the browser may defer loading it until that album is selected.
+            const first = name === 'snap' && width === 1440
+                ? page.locator('#snapRightTrack .snap-cover').last().locator('img')
+                : page.locator('a[href*="/album/"]:visible img:visible').first();
+            if (name === 'snap') await expect(first).toBeInViewport();
+            await expect.poll(() => first.evaluate(img => /** @type {HTMLImageElement} */ (img).naturalWidth)).toBeGreaterThan(0);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+            if (name === 'classic' && width === 1440 && await page.locator('.home-cell').count() >= 12) {
+                const toggle = page.locator('.folio-motion');
+                const wall = page.locator('#home-infinite-gallery');
+                const tracks = wall.locator('.folio-track');
+                const states = () => tracks.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).animationPlayState));
+                await expect(tracks).toHaveCount(3);
+                const height = await wall.evaluate(node => node.clientHeight);
+                await toggle.click();
+                await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+                await expect.poll(states).toEqual(['paused', 'paused', 'paused']);
+                expect(await wall.evaluate(node => node.clientHeight)).toBe(height);
+                await toggle.click();
+                await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+                await expect.poll(states).toContain('running');
+            }
+            if (name === 'modern' && width === 390) {
+                await page.setViewportSize({width:1440, height:900});
+                await page.locator('#header-search-toggle').click();
+                await expect(page.locator('#header-search')).toBeFocused();
+                await page.keyboard.press('Escape');
+            }
+            if (name === 'gallery') {
+                await expect(page.locator('#galleryWallTrack')).toBeVisible();
+                await expect(page.locator('.gallery-mobile-grid')).toHaveCount(0);
+            }
+        }
+        expect(errors).toEqual([]);
+    });
+}

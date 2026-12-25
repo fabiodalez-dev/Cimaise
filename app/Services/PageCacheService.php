@@ -23,6 +23,8 @@ use App\Support\Logger;
  */
 class PageCacheService
 {
+    public const GALLERIES_PER_PAGE = 24;
+
     private const CACHE_VERSION = 1;
     private const DEFAULT_TTL = 86400; // 24 hours
     private const COMPRESSION_LEVEL = 6;

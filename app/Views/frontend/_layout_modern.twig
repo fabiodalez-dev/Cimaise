@@ -12,11 +12,7 @@
     <meta name="description" content="{{ meta_description|e('html_attr') }}">
     {% endif %}
 
-    <!-- Favicon & App Icons -->
-    <link rel="icon" type="image/x-icon" href="{{ base_path }}/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ base_path }}/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="{{ base_path }}/favicon-16x16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ base_path }}/apple-touch-icon.png">
+    {% include '_favicons.twig' %}
     <link rel="manifest" href="{{ base_path }}/site.webmanifest">
     <link rel="alternate" type="application/rss+xml" title="{{ site_title|default('Cimaise') }} — RSS" href="{{ base_path }}/feed.xml">
     <link rel="alternate" type="application/atom+xml" title="{{ site_title|default('Cimaise') }} — Atom" href="{{ base_path }}/feed/atom">
@@ -176,7 +172,6 @@
     {% include 'frontend/_page_transitions.twig' %}
     {% block styles %}{% endblock %}
 
-    <!-- First-Visit Preloader Curtain Styles -->
     <style nonce="{{ csp_nonce() }}">
         /* Theme toggle icon visibility is driven entirely by the resolved
            <html>.dark state (set pre-paint from localStorage), so the correct
@@ -190,103 +185,11 @@
         html.dark [data-theme-icon="dark"] { display: none !important; }
         html.dark [data-theme-icon="light"] { display: inline-block !important; }
 
-        .preloader-curtain {
-            position: fixed;
-            inset: 0;
-            z-index: 99999;
-            background: #ffffff;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transform: translateY(0);
-            transition: transform 0.65s cubic-bezier(0.76, 0, 0.24, 1);
-            will-change: transform;
-        }
-        html.dark .preloader-curtain {
-            background: #171717;
-        }
-        .preloader-curtain.preloader-exit {
-            transform: translateY(-100%);
-        }
-        .preloader-curtain.preloader-hidden {
-            display: none;
-            pointer-events: none !important; /* Safety: ensure no clicks are intercepted */
-            visibility: hidden;
-        }
-        .preloader-content {
-            opacity: 1;
-            transform: translateY(0);
-            transition: opacity 0.3s ease, transform 0.3s ease;
-        }
-        .preloader-curtain.preloader-exit .preloader-content {
-            opacity: 0;
-            transform: translateY(-20px);
-        }
-        .preloader-logo {
-            max-height: 80px;
-            width: auto;
-            max-width: 200px;
-        }
-        .preloader-title {
-            font-family: var(--font-headings);
-            font-weight: var(--font-headings-weight);
-            font-size: 1.25rem;
-            color: #171717;
-        }
-        html.dark .preloader-title {
-            color: #fafafa;
-        }
-        @media (prefers-reduced-motion: reduce) {
-            .preloader-curtain {
-                transition: opacity 0.2s ease;
-                transform: none !important;
-            }
-            .preloader-curtain.preloader-exit {
-                opacity: 0;
-                transform: none !important;
-            }
-        }
     </style>
 </head>
-<body class="{% if admin_logged_in|default(false) %}has-admin-bar{% endif %}">
+<body{% if home_settings.template|default('') %} data-home-template="{{ home_settings.template }}"{% endif %} class="{% if admin_logged_in|default(false) %}has-admin-bar{% endif %}">
     {% include 'frontend/_admin_topbar.twig' %}
-    <!-- First-Visit Preloader Curtain -->
-    <div id="preloader-curtain" class="preloader-curtain preloader-hidden" aria-hidden="true">
-        <div class="preloader-content">
-            {% if logo_type == 'image' and site_logo %}
-                {% include 'frontend/_site_logo.twig' with { logo_class: 'preloader-logo', logo_responsive_size: '200px' } %}
-            {% else %}
-                <span class="preloader-title">{{ site_title|default('Portfolio') }}</span>
-            {% endif %}
-        </div>
-    </div>
-    <script nonce="{{ csp_nonce() }}">
-    (function() {
-        var preloader = document.getElementById('preloader-curtain');
-        if (!preloader) return;
-        try {
-            if (!sessionStorage.getItem('cimaise_visited')) {
-                preloader.classList.remove('preloader-hidden');
-                sessionStorage.setItem('cimaise_visited', '1');
-                var dismiss = function() {
-                    preloader.classList.add('preloader-exit');
-                    setTimeout(function() {
-                        preloader.classList.add('preloader-hidden');
-                    }, 700);
-                };
-                if (document.readyState === 'complete') {
-                    setTimeout(dismiss, 400);
-                } else {
-                    window.addEventListener('load', function() {
-                        setTimeout(dismiss, 400);
-                    });
-                }
-            }
-        } catch (e) {
-            preloader.classList.add('preloader-hidden');
-        }
-    })();
-    </script>
+    {% include 'frontend/home/_preloader.twig' %}
     {% block content %}{% endblock %}
 
     {# Essential JavaScript - Always loaded (no consent required) #}

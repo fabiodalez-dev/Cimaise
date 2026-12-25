@@ -1,6 +1,7 @@
 {% extends 'admin/_layout.twig' %}
 {% block title %}{{ trans('admin.categories.new') }} — Cimaise{% endblock %}
 {% block content %}
+<div class="record-editor">
   <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
     <div>
       <h1 class="text-3xl font-bold text-gray-900">{{ trans('admin.categories.create_title') }}</h1>
@@ -18,28 +19,28 @@
         
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-2">
+            <label for="field-name" class="block text-sm font-semibold text-gray-700 mb-2">
               <i class="fas fa-tag text-gray-600 mr-2"></i>{{ trans('admin.categories.category_name') }}
             </label>
-            <input class="form-input" type="text" name="name" placeholder="{{ trans('admin.categories.enter_name') }}" required>
+            <input id="field-name" class="form-input" type="text" name="name" placeholder="{{ trans('admin.categories.enter_name') }}" required>
             <small class="text-gray-500 text-xs mt-1">{{ trans('admin.categories.name_hint') }}</small>
           </div>
 
           <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-2">
+            <label for="field-slug" class="block text-sm font-semibold text-gray-700 mb-2">
               <i class="fas fa-link text-gray-600 mr-2"></i>{{ trans('admin.categories.url_slug') }}
             </label>
-            <input class="form-input" type="text" name="slug" placeholder="{{ trans('admin.categories.auto_generated') }}">
+            <input id="field-slug" class="form-input" type="text" name="slug" placeholder="{{ trans('admin.categories.auto_generated') }}">
             <small class="text-gray-500 text-xs mt-1">{{ trans('admin.categories.slug_hint') }}</small>
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-2">
+            <label for="field-parent-id" class="block text-sm font-semibold text-gray-700 mb-2">
               <i class="fas fa-sitemap text-gray-600 mr-2"></i>{{ trans('admin.categories.parent') }}
             </label>
-            <select class="form-input" name="parent_id">
+            <select id="field-parent-id" class="form-input" name="parent_id">
               <option value="">{{ trans('admin.categories.none_main') }}</option>
               {% for parent in parents|default([]) %}
                 <option value="{{ parent.id }}">{{ parent.name }}</option>
@@ -49,10 +50,10 @@
           </div>
 
           <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-2">
+            <label for="field-sort-order" class="block text-sm font-semibold text-gray-700 mb-2">
               <i class="fas fa-sort-numeric-up text-gray-600 mr-2"></i>{{ trans('admin.categories.sort_order') }}
             </label>
-            <input class="form-input" type="number" name="sort_order" value="0" min="0">
+            <input id="field-sort-order" class="form-input" type="number" name="sort_order" value="0" min="0">
             <small class="text-gray-500 text-xs mt-1">{{ trans('admin.categories.sort_hint') }}</small>
           </div>
         </div>
@@ -116,4 +117,5 @@
       }
     });
   </script>
+</div>
 {% endblock %}

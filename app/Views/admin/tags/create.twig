@@ -1,6 +1,7 @@
 {% extends 'admin/_layout.twig' %}
 {% block title %}{{ trans('admin.tags.new') }} — Cimaise{% endblock %}
 {% block content %}
+<div class="record-editor">
   <div class="flex items-center justify-between mb-6">
     <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.tags.new') }}</h1>
   </div>
@@ -21,4 +22,5 @@
       </div>
     </form>
   </div>
+</div>
 {% endblock %}

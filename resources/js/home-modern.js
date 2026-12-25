@@ -325,8 +325,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const applyFilter = (filter, activeEl) => {
         // Update active state
-        filterItems.forEach(f => f.classList.remove('is-active'));
-        if (activeEl) activeEl.classList.add('is-active');
+        filterItems.forEach(f => {
+            f.classList.toggle('is-active', f === activeEl);
+            f.setAttribute('aria-pressed', String(f === activeEl));
+        });
 
         const allItems = Array.from(document.querySelectorAll('.inf-work_item'));
 
@@ -566,9 +568,16 @@ document.addEventListener('DOMContentLoaded', function() {
                 $menu?.classList.add('simple-layout');
                 applyWillChange($allItems, false);
             } else if (!isFiltered) {
+                if (!useInfiniteScroll) {
+                    initInfiniteScroll();
+                    return;
+                }
+                $menu?.classList.remove('simple-layout');
                 updateCachedItems();
                 updateDimensions();
-                applyWillChange(cachedItems, useInfiniteScroll && !isFiltered);
+                dispose(y, cachedItemsCol1);
+                dispose(y2, cachedItemsCol2);
+                applyWillChange(cachedItems, true);
             }
         }, 100);
     });

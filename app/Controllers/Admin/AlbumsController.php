@@ -179,20 +179,41 @@ class AlbumsController extends BaseController
     {
         $page = max(1, (int)($request->getQueryParams()['page'] ?? 1));
         $perPage = 10;
-        $offset = ($page - 1) * $perPage;
-
+        $params = $request->getQueryParams();
+        $search = trim((string)($params['search'] ?? ''));
+        $category = max(0, (int)($params['category'] ?? 0));
+        $status = in_array($params['status'] ?? '', ['published','draft'], true) ? $params['status'] : '';
         $this->repairEmptySlugs();
         (new \App\Services\DataRepairService($this->db))->runPending();
 
         $pdo = $this->db->pdo();
-        // Count must match query JOIN to avoid pagination mismatch
-        $total = (int)$pdo->query('SELECT COUNT(*) FROM albums a JOIN categories c ON c.id = a.category_id')->fetchColumn();
+        $conditions = [];
+        $bindings = [];
+        if ($search !== '') {
+            $conditions[] = "(a.title LIKE :title ESCAPE '!' OR a.slug LIKE :slug ESCAPE '!')";
+            $bindings[':title'] = $bindings[':slug'] = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        }
+        if ($status !== '') {
+            $conditions[] = 'a.is_published = :published';
+            $bindings[':published'] = (int)($status === 'published');
+        }
+        if ($category) {
+            $conditions[] = '(a.category_id = :primaryCat OR EXISTS (SELECT 1 FROM album_category ac WHERE ac.album_id = a.id AND ac.category_id = :otherCat))';
+            $bindings[':primaryCat'] = $bindings[':otherCat'] = $category;
+        }
+        $where = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
+        $count = $pdo->prepare('SELECT COUNT(*) FROM albums a JOIN categories c ON c.id = a.category_id' . $where);
+        $count->execute($bindings);
+        $total = (int)$count->fetchColumn();
+        $page = min($page, max(1, (int)ceil($total / $perPage)));
+        $offset = ($page - 1) * $perPage;
         $orderParam = strtolower((string)($request->getQueryParams()['order'] ?? 'manual'));
         $orderParam = in_array($orderParam, ['manual','date'], true) ? $orderParam : 'manual';
         $orderBy = $orderParam === 'date'
             ? ($this->db->orderByNullsLast('a.published_at') . ' DESC, a.sort_order ASC')
             : ('a.sort_order ASC, ' . $this->db->orderByNullsLast('a.published_at') . ' DESC');
         $stmt = $pdo->prepare("SELECT a.id, a.title, a.slug, a.is_published, a.published_at, c.name AS category,
+                               (SELECT COUNT(*) FROM images photos WHERE photos.album_id = a.id) AS photo_count,
                                iv.path AS cover_path
                                FROM albums a JOIN categories c ON c.id = a.category_id
                                LEFT JOIN images i ON i.id = a.cover_image_id
@@ -208,8 +229,12 @@ class AlbumsController extends BaseController
                                    END, iv2.id
                                    LIMIT 1
                                )
-                               ORDER BY {$orderBy}
+                               {$where}
+                               ORDER BY {$orderBy}, a.id ASC
                                LIMIT :limit OFFSET :offset");
+        foreach ($bindings as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? \PDO::PARAM_INT : \PDO::PARAM_STR);
+        }
         $stmt->bindValue(':limit', $perPage, \PDO::PARAM_INT);
         $stmt->bindValue(':offset', $offset, \PDO::PARAM_INT);
         $stmt->execute();
@@ -236,6 +261,9 @@ class AlbumsController extends BaseController
             'pages' => $pages,
             'pagination' => $pagination,
             'order_mode' => $orderParam,
+            'filters' => compact('search', 'status', 'category') + ['order' => $orderParam],
+            'categories' => $pdo->query('SELECT id, name FROM categories ORDER BY name')->fetchAll(),
+            'filtered' => (bool)$conditions,
             'csrf' => $_SESSION['csrf'] ?? ''
         ]);
     }
@@ -1079,12 +1107,18 @@ class AlbumsController extends BaseController
         return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
     }
 
+    private function albumListUrl(Request $request): string
+    {
+        $params = array_intersect_key($request->getQueryParams(), array_flip(['search', 'category', 'status', 'order', 'page']));
+        return $this->redirect('/admin/albums' . ($params ? '?' . http_build_query($params) : ''));
+    }
+
     public function delete(Request $request, Response $response, array $args): Response
     {
         // CSRF validation
         if (!$this->validateCsrf($request)) {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
-            return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
+            return $response->withHeader('Location', $this->albumListUrl($request))->withStatus(302);
         }
 
         $id = (int)($args['id'] ?? 0);
@@ -1183,7 +1217,7 @@ class AlbumsController extends BaseController
         } catch (\Throwable $e) {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic') . ': ' . $e->getMessage()];
         }
-        return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
+        return $response->withHeader('Location', $this->albumListUrl($request))->withStatus(302);
     }
 
     public function publish(Request $request, Response $response, array $args): Response
@@ -1191,7 +1225,7 @@ class AlbumsController extends BaseController
         // CSRF validation
         if (!$this->validateCsrf($request)) {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
-            return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
+            return $response->withHeader('Location', $this->albumListUrl($request))->withStatus(302);
         }
 
         $id = (int)($args['id'] ?? 0);
@@ -1216,7 +1250,7 @@ class AlbumsController extends BaseController
         $this->regenerateSitemap();
 
         $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.album_published')];
-        return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
+        return $response->withHeader('Location', $this->albumListUrl($request))->withStatus(302);
     }
 
     public function unpublish(Request $request, Response $response, array $args): Response
@@ -1224,7 +1258,7 @@ class AlbumsController extends BaseController
         // CSRF validation
         if (!$this->validateCsrf($request)) {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
-            return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
+            return $response->withHeader('Location', $this->albumListUrl($request))->withStatus(302);
         }
 
         $id = (int)($args['id'] ?? 0);
@@ -1248,7 +1282,7 @@ class AlbumsController extends BaseController
         $this->regenerateSitemap();
 
         $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.album_unpublished')];
-        return $response->withHeader('Location', $this->redirect('/admin/albums'))->withStatus(302);
+        return $response->withHeader('Location', $this->albumListUrl($request))->withStatus(302);
     }
 
     public function setCover(Request $request, Response $response, array $args): Response
@@ -1330,10 +1364,26 @@ class AlbumsController extends BaseController
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
         try {
-            $sort = 0;
+            // A drag only permutes the submitted slots, including on filtered or later pages.
+            // Normalize tied ranks in the same stable order as index().
+            $order = $this->db->orderByNullsLast('a.published_at');
+            $lock = $this->db->isMySQL() ? ' FOR UPDATE' : '';
+            $rows = $pdo->query("SELECT a.id, a.sort_order FROM albums a ORDER BY a.sort_order ASC, {$order} DESC, a.id ASC{$lock}")
+                ->fetchAll(\PDO::FETCH_KEY_PAIR);
+            $slots = array_fill_keys($ids, true);
+            $original = array_values(array_intersect(array_keys($rows), $ids));
+            if (count($original) !== count($ids) || (isset($data['original']) && $original !== array_map(intval(...), (array)$data['original']))) {
+                $pdo->rollBack();
+                $response->getBody()->write(json_encode(['ok' => false, 'error' => 'Album order changed']));
+                return $response->withStatus(409)->withHeader('Content-Type', 'application/json');
+            }
             $stmt = $pdo->prepare('UPDATE albums SET sort_order=:s WHERE id=:id');
-            foreach ($ids as $id) {
-                $stmt->execute([':s' => $sort++, ':id' => $id]);
+            $next = 0;
+            foreach (array_keys($rows) as $position => $current) {
+                $id = isset($slots[$current]) ? $ids[$next++] : $current;
+                if ($rows[$id] === null || (int)$rows[$id] !== $position) {
+                    $stmt->execute([':s' => $position, ':id' => $id]);
+                }
             }
             $pdo->commit();
             // Batch invalidate: collect all tags once, then invalidate in a single pass

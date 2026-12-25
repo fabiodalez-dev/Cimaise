@@ -165,6 +165,7 @@ tests/
 !/tests/Controllers/BrandingSettingsTest.php
 !/tests/Views/
 /tests/Views/*
+!/tests/Views/AlbumPreviewTest.php
 !/tests/Views/FrontendSettingGatesTest.php
 !/tests/Views/AdminSidebarTranslationsTest.php
 !/tests/Views/HeroPanelThemeTest.php
@@ -173,6 +174,8 @@ tests/
 !/tests/Views/FrontendLayoutScriptTest.php
 !/tests/e2e/
 /tests/e2e/*
+!/tests/e2e/admin-workspace.spec.js
+!/tests/e2e/template-library.spec.js
 !/tests/e2e/settings-effects.spec.js
 !/tests/e2e/album-robots-default.spec.js
 !/tests/e2e/home-hero-toggle.spec.js
@@ -181,6 +184,8 @@ tests/
 !/tests/e2e/image-queue.spec.js
 !/tests/e2e/parallel-gate.setup.js
 !/tests/e2e/album-layout.spec.js
+!/tests/e2e/album-picker.spec.js
+!/tests/e2e/mobile-navigation.spec.js
 !/tests/e2e/fixtures/
 /tests/e2e/fixtures/*
 !/tests/e2e/fixtures/album-layout.php

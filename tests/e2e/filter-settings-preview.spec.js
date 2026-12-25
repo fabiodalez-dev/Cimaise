@@ -39,4 +39,18 @@ test.describe.serial('Filter settings live preview', () => {
         const gap = await page.locator('#preview-grid').evaluate(el => getComputedStyle(el).gap);
         expect(gap).toBe('32px'); // 2rem
     });
+
+    test('FSP-04: edits switch devices and previewing another device preserves all edits', async () => {
+        const grid = page.locator('#preview-grid');
+        for (const [device, columns] of [['tablet', '3'], ['mobile', '1']]) {
+            const select = page.locator('[name="grid_columns_' + device + '"]');
+            await select.selectOption('2');
+            await select.selectOption(columns);
+            await expect(page.locator('[data-preview-device="' + device + '"]')).toHaveAttribute('aria-pressed', 'true');
+            await expect(grid.locator('> div')).toHaveCount(Number(columns) * 2);
+        }
+        await page.locator('[data-preview-device="tablet"]').click();
+        await expect(grid.locator('> div')).toHaveCount(6);
+        await expect(page.locator('[name="grid_columns_mobile"]')).toHaveValue('1');
+    });
 });

@@ -2038,12 +2038,15 @@ class Updater
             }
 
             // Verify it's a valid package
-            $requiredPaths = ['version.json', 'app', 'public'];
+            $requiredPaths = ['version.json', 'app', 'public', 'database/migrations'];
             foreach ($requiredPaths as $required) {
                 if (!file_exists($sourcePath . '/' . $required)) {
                     throw new Exception(sprintf('Invalid update package: missing %s', $required));
                 }
             }
+
+            $schema = new MigrationSchema($this->db);
+            $schema->assertAvailable($targetVersion, $sourcePath . '/database/migrations');
 
             // Log update start (with the real DB backup path when available)
             $logId = $this->logUpdateStart($currentVersion, $targetVersion, $dbBackupPath);
@@ -2077,11 +2080,16 @@ class Updater
                 'from' => $currentVersion,
                 'to' => $targetVersion
             ]);
-            $migrationResult = $this->runMigrations($this->migrationStartVersion($currentVersion), $targetVersion);
+            $migrationResult = $this->runMigrations(
+                $this->migrationStartVersion($currentVersion),
+                $targetVersion,
+                $sourcePath . '/database/migrations'
+            );
 
             if (!$migrationResult['success']) {
                 throw new Exception($migrationResult['error']);
             }
+            $schema->assertCurrent($targetVersion);
 
             // Clear compiled/render caches so the new templates and content are
             // served immediately. Without this the install keeps serving the
@@ -2700,15 +2708,14 @@ class Updater
             $migrationsPath ??= $this->rootPath . '/database/migrations';
 
             if (!is_dir($migrationsPath)) {
-                $this->debugLog('WARNING', 'Migrations directory not found', ['path' => $migrationsPath]);
-                return ['success' => true, 'executed' => [], 'error' => null];
+                throw new Exception('Migrations directory not found');
             }
 
             // Determine which migration files to use based on database type
             $dbType = $this->db->isSqlite() ? 'sqlite' : 'mysql';
             $files = glob($migrationsPath . "/migrate_*_{$dbType}.sql");
-            if ($files === false) {
-                $files = [];
+            if ($files === false || $files === []) {
+                throw new Exception("No migration files found for $dbType");
             }
 
             // SEMANTIC version ordering. A lexicographic sort() would run
@@ -2745,8 +2752,8 @@ class Updater
                         $this->debugLog('INFO', 'Executing migration', ['file' => $filename]);
 
                         $sql = @file_get_contents($file);
-                        if ($sql === false) {
-                            throw new Exception(sprintf('Cannot read migration %s', $filename));
+                        if ($sql === false || trim($sql) === '') {
+                            throw new Exception(sprintf('Cannot read migration or file is empty: %s', $filename));
                         }
 
                         $inTransaction = $this->beginMigration($sql);
@@ -2894,24 +2901,27 @@ class Updater
      * The version migrations start from. version.json alone is not enough: an
      * interrupted update could leave the new one in place without its
      * migrations, so go back to where the oldest unfinished update began.
-     * Migrations already recorded are skipped. An install without unfinished
-     * updates keeps its version: a fresh one has the full schema and no history.
+     * Also cover hand-copied releases using the last verified version and
+     * schema checks. A fresh install has the full schema and no history.
      *
      * @throws \PDOException when the log exists but cannot be read: that is not
      *                       the same as having nothing to repair
      */
-    private function migrationStartVersion(string $currentVersion): string
+    private function migrationStartVersion(string $currentVersion, ?string $previous = null): string
     {
-        $start = $currentVersion;
+        $start = (new MigrationSchema($this->db))->startVersion($currentVersion);
         try {
             $rows = $this->db->pdo()->query(
                 "SELECT DISTINCT from_version FROM update_logs WHERE status <> 'completed' AND to_version <> 'backup'"
             )->fetchAll(PDO::FETCH_COLUMN);
         } catch (\PDOException $e) {
-            if ($e->getCode() === '42S02' || str_contains($e->getMessage(), 'no such table')) {
-                return $start; // no update was ever logged
+            if ($e->getCode() !== '42S02' && !str_contains($e->getMessage(), 'no such table')) {
+                throw $e;
             }
-            throw $e;
+            $rows = [];
+        }
+        if ($previous !== null) {
+            $rows[] = $previous;
         }
         foreach ($rows as $version) {
             if (preg_match('/^[1-9]\d*\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/D', (string) $version) === 1
@@ -2920,6 +2930,17 @@ class Updater
             }
         }
         return $start;
+    }
+
+    /** The previous successful check also provides a baseline for manual upgrades. */
+    public static function migrationFingerprint(Database $db, string $root): string
+    {
+        $raw = (string) @file_get_contents($root . '/version.json');
+        return json_encode([
+            'database' => hash('sha256', $db->identity()),
+            'version' => json_decode($raw, true)['version'] ?? null,
+            'release' => hash('sha256', $raw),
+        ], JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -2954,10 +2975,17 @@ class Updater
                 error_log('[Updater] Cannot remove old plugin code from the web root: ' . implode(', ', $exposed));
             }
             $current = $updater->getCurrentVersion();
-            $start = $updater->migrationStartVersion($current);
+            $old = json_decode((string) @file_get_contents($marker), true);
+            $previous = ($old['database'] ?? null) === hash('sha256', $db->identity()) ? ($old['version'] ?? null) : null;
+            $start = $updater->migrationStartVersion($current, is_string($previous) ? $previous : null);
             $result = ['success' => true, 'executed' => [], 'error' => null];
             if ($start !== $current) {
+                $schema = new MigrationSchema($db);
+                $schema->assertAvailable($current, $rootPath . '/database/migrations');
                 $result = $updater->runMigrations($start, $current);
+                if ($result['success']) {
+                    $schema->assertCurrent($current);
+                }
                 if ($result['executed'] !== []) {
                     $updater->clearRenderCaches();
                 }

@@ -1,104 +1,35 @@
-# DESIGN.md — Cimaise Admin
+# Cimaise Admin
 
-Design tokens and rules for the **admin** (backend) of Cimaise. The public
-frontend is **out of scope** and intentionally untouched (it keeps its own
-magenta brand — see "Scoping" below).
+The admin uses Inter, neutral surfaces and an indigo accent. Album covers provide the main visual focus. Keep the public site's typography and colors independent.
 
-Register: **product** (the design serves the tool; photography carries the color).
+## Scope and build
 
-## Palette — "Mindful Moments"
+The admin loads the shared `app.css` base followed by `resources/admin-app.css`. Define admin tokens in `:root` and `html.dark` in the admin entry. Use `tailwind.admin.config.js` for admin utility colors. Keep public defaults in `resources/app.css` and `tailwind.preset.js`.
 
-Forest green accent + sage + amber on warm cream. Restrained: the green accent
-is used sparingly (active nav, primary actions, focus rings, links); the rest is
-warm neutral; **photography carries the real color**. No gradients.
+Build with `npm run build`. Vite writes the hashed stylesheet and `public/assets/.vite/manifest.json`. Check that the fallback `public/assets/admin-app.css` matches the file resolved by `vite_asset('admin-app.css')`. Refresh the affected Twig cache entries when template auto-reload is off.
 
-## Scoping (admin only — IMPORTANT)
+## Color
 
-The green palette is **admin-scoped**. The public frontend still loads
-`resources/app.css` (magenta `--color-*` tokens) and the shared
-`tailwind.preset.js` (magenta `accent`, cool-gray `primary`). The admin layers
-its own palette on top because it loads `admin-app.css` **after** `app.css`:
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--color-bg-primary` | #fff | #111217 | Workspace |
+| `--color-bg-secondary` | #fff | #191b23 | Cards, fields, menus |
+| `--rail` | #f7f8fa | #15171e | Sidebar and hover background |
+| `--color-border` | #e5e7ed | #303443 | Dividers |
+| `--color-text-primary` | #171b26 | #f5f6fb | Titles, values |
+| `--color-text-secondary` | #52596b | #c3c6d3 | Labels |
+| `--color-text-tertiary` | #687083 | #a0a6bc | Hints and metadata |
+| `--color-accent` | #4252d9 | #a6b0ff | Primary action, links, focus |
+| `--color-accent-soft` | #e9edff | #293056 | Selected navigation |
+| `--published` | #16835d | #55c99e | Published state |
 
-- `resources/admin-app.css` — `:root` / `html.dark` override the shared
-  `--color-*` tokens with the green system (admin-only, loaded after app.css).
-- `tailwind.admin.config.js` — `theme.extend.colors` overrides `accent` +
-  `primary` to green/green-gray, and remaps the **stock** scales so no framework
-  default survives: `blue`/`sky`/`indigo` → forest green, `red`/`rose` →
-  terracotta danger.
-- `tailwind.preset.js` — adds the shared, additive tokens: `serif`/`display`
-  fontFamily (Playfair) and `sage`/`amber`/`cream`/`blush` colors. Its `accent`
-  and `primary` stay magenta/cool-gray for the frontend.
+Pair the accent with `--color-accent-contrast` for filled controls. Keep the state label visible alongside color. Reserve amber for warnings and unsaved changes, terracotta for destructive actions.
 
-Never move the green tokens into `resources/app.css` or the preset's
-`accent`/`primary` — that would recolor the public site.
+## Layout and interactions
 
-`tailwind.admin.config.js` also remaps the **stock neutrals** so templates can
-keep using `gray-*` utilities and still land on this palette: `gray` is the
-warm green-gray scale below (50 `#f7f4ef` … 500 `#62716b` … 900 `#1c322d`;
-500+ stay ≥ 4.5:1 on white and on the cream app background), `black` is the
-ink `#1c322d` (so `text-black`/`bg-black` never paint `#000`), and
-`purple`/`violet`/`fuchsia`/`pink` fold into the forest-green accent like
-`blue`/`indigo` already do. Selected states in segmented controls and pagers
-use the `.chip-active` component (accent fill + contrast text, flips to sage
-in dark mode) rather than a hard-coded `bg-black`.
-
-## Color tokens
-
-### Accent — forest green `#1C322D`
-- `#1C322D` (accent-500) — base; ≈12:1 on white, AAA for text + buttons
-- `#16271F` (accent-600) — hover / pressed
-- Dark-mode accent lifts to **sage** `#A2C2B3` so it stays visible on dark
-- Soft accent (active nav bg): light `#E7EEE9` (sage tint), dark `#1F2A24`
-
-### Secondary / tertiary
-- Sage `#A2C2B3` — active fills, soft chips, supportive surfaces
-- Amber `#EBB552` — scheduled/highlight states, warm accents
-- Warm neutral blocks: cream `#F8F3EE`, blush `#F1CDBE`
-
-### Neutrals — warm cream + green-gray
-Light: bg `#F4EFE8`, surface `#FFFFFF`, subtle `#ECE5DB`, border `#E4DED5`,
-text `#1C322D` / `#5D6F69` / `#7C8A85`.
-Dark: bg `#0F140F`, surface `#161C16`, subtle `#1E261D`, border `#2B332A`,
-text `#F1F3EF` / `#C4CDC4` / `#9AA79F`.
-
-### Semantic
-Success green; **danger = terracotta** `#9C3826` (the stock red `#DC2626` is
-remapped, no jarring stock red in the admin); warning amber `#EBB552`.
-
-## Typography
-- **Inter** (self-hosted) for all UI, labels, data, body.
-- **Playfair Display** (self-hosted) for the wordmark + page titles ONLY
-  (`font-serif`, `#page-content h1`). Never for labels, buttons, table data.
-- Weights 400/500/600/700. Hierarchy via size + weight.
-- All fonts local (`/fonts/font-faces.css`); no CDN.
-
-## Components
-- **Cards / surfaces:** white, 1px `--color-border`, `border-radius: 8px`, soft
-  shadow. No nested cards. No gradients.
-- **Sidebar (editorial):** forest-green `#1C322D` panel, cream-muted nav text,
-  two-line items (title + subtitle) with a 32px icon chip. Active: sage-tint
-  fill + white text + **sage icon chip with dark-green icon**. Scoped via
-  `#sidebar …` rules (ID specificity wins in light + dark).
-- **Topbar:** white, Playfair wordmark.
-- **Buttons:** primary = accent (green) bg + cream text; secondary = tertiary bg
-  + primary text; danger = terracotta outline.
-- **Login:** split — forest-green stage (Playfair wordmark) + form on white;
-  Chrome autofill blue is neutralized to white/cream.
-- **Focus:** 2px ring in `--color-focus-ring` (green); global override of the
-  `@tailwindcss/forms` default blue ring.
-- **TomSelect:** stock blue active-option + focus border remapped to sage/green
-  (override in `admin-app.css`, `!important` — the static `/assets/admin.css`
-  loads after).
-
-## Motion
-- 150–250ms, `ease`/`cubic-bezier(0.4,0,0.2,1)`. No layout-property animation.
-
-## Bans
-No gradients. No stock framework blue (mapped to green) or stock red (mapped to
-terracotta). No `#000`/`#fff` as text/bg tokens. No side-stripe borders.
-No display fonts in labels/buttons/data.
-
-## Build
-`resources/{app,admin-app}.css` → `npm run build` (Vite) → hashed
-`public/assets/*.css` + manifest (`vite_asset()` resolves them). Clear
-`storage/cache/twig/*` and the DB `page_cache` after template edits.
+- Use local Inter throughout. Give each page one heading and keep related actions near it. Use dividers to separate sections within a form.
+- Render primary navigation in `_navigation.twig` before JavaScript loads. Keep plugin links in the navigation source so section tabs and the keyboard finder can discover them. The sidebar collapses to icons on desktop and opens over the workspace on small screens.
+- Use the shared `icon` macro for navigation. Label icon-only controls and keep keyboard focus visible. The page finder opens with ⌘ K or Ctrl K and closes with Escape.
+- Use `.order-switch` for mutually exclusive views. Set `aria-pressed` on buttons or `aria-current` on links. Hide bulk media actions until a selection exists.
+- For settings, SEO and privacy, use one form per page. Each direct child with `data-settings-panel` needs a stable key and an accessible name or heading. Keep hidden panels mounted for submission and validation. Search headings and field labels without exposing saved values.
+- Keep save actions visible above the viewport edge. Allow enough bottom padding to reach the last field. Check the compact sidebar, mobile keyboard, dark mode and AJAX navigation when editing a form.

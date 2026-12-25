@@ -160,13 +160,17 @@ function initGalleryWallScroll(containerOrSelector) {
             return;
         }
         const rect = section.getBoundingClientRect();
-        const sectionScrollHeight = section.offsetHeight - (containerHeight || window.innerHeight);
+        if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+          const sectionScrollHeight = rect.height - (containerHeight || window.innerHeight);
         const scrollInSection = Math.max(0, -rect.top);
         const progress = sectionScrollHeight > 0 ? Math.min(1, scrollInSection / sectionScrollHeight) : 0;
         track.style.transform = `translateX(${-progress * maxScroll}px)`;
     }
 
-    const onScroll = () => requestAnimationFrame(updateTrack);
+    let scrollFrame = 0;
+    const onScroll = () => {
+        if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; updateTrack(); });
+    };
     const onResize = () => {
         updateMetrics();
         updateTrack();
@@ -232,6 +236,7 @@ function initGalleryWallScroll(containerOrSelector) {
 
     container._wallScrollCleanup = () => {
         window.removeEventListener('scroll', onScroll);
+        cancelAnimationFrame(scrollFrame);
         window.removeEventListener('resize', onResize);
         section.removeEventListener('mousedown', onMouseDown);
         section.removeEventListener('mousemove', onMouseMove);
@@ -445,25 +450,29 @@ function initMagazineAutoscroll() {
                 track._mTrackOriginals = originals;
             }
             if (!originals.length) return;
-            var minHeight = colHeight * 2;
-            var loops = 0;
-            while (track.scrollHeight < minHeight && loops < 12) {
-                var frag = document.createDocumentFragment();
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            // Each -50% cycle must contain the same sequence of photos. Measure
+            // the original run once, including its trailing gap, before writing.
+            var copies = track.children.length / originals.length;
+            var runHeight = track.scrollHeight / copies;
+            if (!runHeight) return;
+            var required = 2 * Math.min(24, Math.max(1, Math.ceil(colHeight / runHeight)));
+            if (copies >= required) return;
+            var frag = document.createDocumentFragment();
+            for (var i = copies; i < required; i++) {
                 originals.forEach(function(node) {
                     var clone = node.cloneNode(true);
-                    var link = clone.querySelector && clone.querySelector('a.pswp-link');
-                    if (link) link.classList.add('pswp-is-duplicate');
+                    clone.dataset.loopCopy = '1';
+                    clone.setAttribute('aria-hidden', 'true');
+                    var link = clone.querySelector('a.pswp-link');
+                    if (link) {
+                        link.classList.add('pswp-is-duplicate');
+                        link.tabIndex = -1;
+                    }
                     frag.appendChild(clone);
                 });
-                track.appendChild(frag);
-                loops += 1;
             }
-        };
-        var forceEager = function(scope) {
-            if (!scope) return;
-            scope.querySelectorAll('img[loading="lazy"]').forEach(function(img) {
-                img.setAttribute('loading', 'eager');
-            });
+            track.appendChild(frag);
         };
 
         // Carica le immagini di un wrap (idempotente, copre anche i cloni del marquee)
@@ -485,23 +494,12 @@ function initMagazineAutoscroll() {
         // di variante, così la variante appena mostrata viene inizializzata.
         var setupTracks = function() {
             container.querySelectorAll('.m-col').forEach(function(col) {
-                var track = col.querySelector('.m-track'); if (!track) return;
-                ensureTrackFill(track, col.clientHeight || window.innerHeight);
-                forceEager(track);
-                track.style.animation = 'none';
-                track.offsetHeight;
-                var dir = (col.getAttribute('data-direction') || 'down').toLowerCase();
-                var dur = (getComputedStyle(col).getPropertyValue('--m-duration') || '60s').trim() || '60s';
-                var anim = (dir === 'up' ? 'mScrollUp' : 'mScrollDown') + ' ' + dur + ' linear infinite';
-                track.style.transform = dir === 'up' ? 'translateY(-50%)' : 'translateY(0)';
-                track.style.animation = anim;
-                track.style.animationPlayState = '';
+                if (col.offsetParent !== null) ensureTrackFill(col.querySelector('.m-track'), col.clientHeight);
             });
             var mobileTrack = container.querySelector('.m-mobile-track');
             if (mobileTrack) {
                 var mobWrap = mobileTrack.closest('.m-mobile') || mobileTrack.parentElement;
                 ensureTrackFill(mobileTrack, (mobWrap && mobWrap.clientHeight) || window.innerHeight);
-                forceEager(mobileTrack);
             }
         };
 
@@ -654,7 +652,7 @@ function initMagazineAutoscroll() {
 // Initialize magazine if active
 if (layout === 'magazine') {
     document.addEventListener('DOMContentLoaded', function() {
-        setTimeout(initMagazineAutoscroll, 100);
+        initMagazineAutoscroll();
     });
 }
 
@@ -749,27 +747,25 @@ document.addEventListener('click', function(event) {
         return;
     }
 
-    // STEP 1: Full cleanup before switching
-    if (typeof cleanupGalleryInstances === 'function') {
-        cleanupGalleryInstances();
-    }
-
-    const originalContent = galleryContainer.innerHTML;
-    const originalClasses = galleryContainer.className;
-
-    // Smooth transition while switching templates
-    galleryContainer.classList.add('tpl-switching');
-
-    // Update button states immediately
-    document.querySelectorAll('.tpl-switch').forEach(btn => {
-        btn.classList.remove('bg-black', 'text-white');
-        btn.classList.add('text-neutral-700', 'hover:bg-neutral-100');
-        btn.setAttribute('aria-pressed', 'false');
-    });
-    el.classList.remove('text-neutral-700', 'hover:bg-neutral-100');
-    el.classList.add('bg-black', 'text-white');
-    el.setAttribute('aria-pressed', 'true');
-
+    const notifyPicker = choice => {
+        const dialog = el.closest('dialog');
+        if (dialog) {
+            dialog.dispatchEvent(new CustomEvent('layout-result', {detail: choice}));
+            return;
+        }
+        if (!choice) return;
+        document.querySelectorAll('.tpl-switch').forEach(button => {
+            const active = button === choice;
+            button.classList.toggle('bg-black', active);
+            button.classList.toggle('text-white', active);
+            button.classList.toggle('text-neutral-700', !active);
+            button.classList.toggle('hover:bg-neutral-100', !active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        const url = new URL(window.location.href);
+        url.searchParams.set('template', choice.dataset.templateId);
+        history.replaceState(history.state, '', url);
+    };
     const fetchUrl = `${window.basePath}/api/gallery/template?album=${encodeURIComponent(albumRef)}&template=${encodeURIComponent(templateId)}`;
 
     fetch(fetchUrl, { headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' }, signal: __tplSwitchAbort.signal })
@@ -782,34 +778,20 @@ document.addEventListener('click', function(event) {
             if (__myToken !== __tplSwitchToken) return;
             // STEP 2: Parse settings and strip script tag from response HTML
             // Use data-cimaise-tpl attribute to find OUR script (immune to extension injection)
-            let parsedHtml = html;
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(html, 'text/html');
-            const settingsScript = doc.querySelector('script[data-cimaise-tpl]');
-            if (settingsScript && settingsScript.textContent) {
-                const match = settingsScript.textContent.match(/window\.templateSettings\s*=\s*(\{[\s\S]*?\});/);
-                if (match) {
-                    try {
-                        window.templateSettings = JSON.parse(match[1]);
-                    } catch(e) {
-                        window.templateSettings = {};
-                    }
-                }
-                const assetsMatch = settingsScript.textContent.match(/window\.templateAssets\s*=\s*(\{[\s\S]*?\});/);
-                if (assetsMatch) {
-                    try {
-                        window.templateAssets = JSON.parse(assetsMatch[1]);
-                    } catch (e) {
-                        debugWarn('templateAssets JSON invalid, using default:', assetsMatch[1].substring(0, 100));
-                        window.templateAssets = { css: [], js: [] };
-                    }
-                } else {
-                    window.templateAssets = { css: [], js: [] };
-                }
-                settingsScript.remove();
-            }
-            parsedHtml = doc.body ? doc.body.innerHTML : html;
-
+            const fragment = document.createElement('template');
+            fragment.innerHTML = html;
+            const settingsScript = fragment.content.querySelector('script[data-cimaise-tpl]');
+            const settings = settingsScript?.textContent.match(/window\.templateSettings\s*=\s*(\{[\s\S]*?\});/);
+            if (!settings) throw new Error('Invalid template response');
+            const assets = settingsScript.textContent.match(/window\.templateAssets\s*=\s*(\{[\s\S]*?\});/);
+            const nextSettings = JSON.parse(settings[1]);
+            const nextAssets = assets ? JSON.parse(assets[1]) : {css: [], js: []};
+            settingsScript.remove();
+            fragment.content.querySelectorAll('style[nonce]').forEach(style => style.nonce = '{{ csp_nonce() }}');
+            cleanupGalleryInstances();
+            delete galleryContainer.dataset.wallInit;
+            window.templateSettings = nextSettings;
+            window.templateAssets = nextAssets;
             loadTemplateAssets(window.templateAssets);
 
             const rawLayout = window.templateSettings?.layout || 'grid';
@@ -1099,11 +1081,9 @@ document.addEventListener('click', function(event) {
             galleryContainer.id = containerId;
 
             // STEP 6: Inject the new HTML content
-            galleryContainer.innerHTML = parsedHtml;
+            galleryContainer.replaceChildren(fragment.content);
 
-            // STEP 7: Update URL without scrolling
-            const newUrl = `${window.basePath}/album/${albumRef}?template=${templateId}`;
-            history.replaceState(null, '', newUrl);
+            notifyPicker(el);
 
             // STEP 8: Force layout recalculation
             galleryContainer.offsetHeight; // Force reflow
@@ -1207,12 +1187,11 @@ document.addEventListener('click', function(event) {
             // gallery to THIS fetch's old content and clobber the newer template.
             if ((err && err.name === 'AbortError') || __myToken !== __tplSwitchToken) return;
             console.error('Template switch error:', err);
-            galleryContainer.className = originalClasses;
-            galleryContainer.innerHTML = originalContent;
+            notifyPicker(null);
             galleryContainer.classList.remove('tpl-switching');
         })
         .finally(() => {
-            delete el.dataset.switchInProgress;
+            if (!isStale()) delete el.dataset.switchInProgress;
         });
 });
 
@@ -1246,18 +1225,6 @@ document.addEventListener('DOMContentLoaded', function() {
         if (typeof gsap !== 'undefined') {
             gsap.set(allHeaderEls, { clearProps: 'all', opacity: 1 });
         }
-    }
-
-    // Template switcher fade in
-    const templateSwitcher = document.getElementById('template-switcher');
-    if (templateSwitcher && typeof gsap !== 'undefined') {
-        gsap.to(templateSwitcher, {
-            opacity: 1,
-            x: 0,
-            duration: 0.5,
-            delay: 0.6,
-            ease: 'power2.out'
-        });
     }
 
     // Subtle hover enhancement for image items

@@ -1035,11 +1035,11 @@ class GalleryController extends BaseController
                     }
 
                     $templateAssets['css'] = array_map(
-                        fn ($path) => rtrim($this->basePath, '/') . '/plugins/custom-templates-pro/' . ltrim((string) $path, '/'),
+                        fn ($path) => $integration->assetUrl((string) $path, $this->basePath),
                         (array)($metadata['css_paths'] ?? [])
                     );
                     $templateAssets['js'] = array_map(
-                        fn ($path) => rtrim($this->basePath, '/') . '/plugins/custom-templates-pro/' . ltrim((string) $path, '/'),
+                        fn ($path) => $integration->assetUrl((string) $path, $this->basePath),
                         (array)($metadata['js_paths'] ?? [])
                     );
                 }
@@ -1048,6 +1048,15 @@ class GalleryController extends BaseController
                 $templateFile = 'frontend/_gallery_magazine_content.twig';
                 $templateData['album'] = $album;
                 // Magazine template needs album data
+            }
+
+            // The public picker requests the same gallery root as a direct visit.
+            // Keep the original fragment contract for embedded galleries and plugins.
+            if (($params['series'] ?? null) === '1') {
+                $templateData['template_custom_twig'] = !empty($template['is_custom']) && isset($resolved) ? $resolved : '';
+                $templateData['series_assets'] = $templateAssets;
+                $response->getBody()->write($this->view->fetch('frontend/_album_series.twig', $templateData));
+                return $response->withHeader('Content-Type', 'text/html; charset=utf-8');
             }
 
             // Render the template

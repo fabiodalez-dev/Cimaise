@@ -206,7 +206,7 @@ class CacheWarmService
             FROM albums a
             JOIN categories c ON c.id = a.category_id
             WHERE a.is_published = 1' . $accessSql . '
-            ORDER BY a.published_at DESC
+            ORDER BY ' . \App\Services\HomeImageService::albumOrderSql($homeTemplate) . '
             LIMIT :limit
         ');
         $stmt->bindValue(':limit', $perPage, \PDO::PARAM_INT);
@@ -247,15 +247,20 @@ class CacheWarmService
         if (in_array($homeTemplate, $gridTemplates, true)) {
             $masonryMaxImages = $homeTemplate === 'masonry' ? ($homeSettings['masonry_max_images'] ?? 0) : 0;
             $imageResult = $homeImageService->getAllImages($masonryMaxImages, $includeNsfw);
+            // Preserve the interleaved order, but only enrich photos Twig actually renders.
+            $visibleLimit = ['slideshow' => 15, 'split' => 24][$homeTemplate] ?? null;
+            if ($visibleLimit !== null) {
+                $imageResult['images'] = array_slice($imageResult['images'], 0, $visibleLimit);
+            }
             $shownImageIds = array_column($imageResult['images'], 'id');
             $shownAlbumIds = array_values(array_unique(array_column($imageResult['images'], 'album_id')));
             $totalImagesCount = $imageResult['totalImages'];
             $hasMoreImages = false;
         } else {
-            // Keep in sync with PageController::home() ($initialLimit = 12): the warmed
+            // Keep in sync with PageController::home(): the warmed
             // entry must contain the same image count as a request-built one, or the
             // data_hash/ETag of warmed vs request-generated caches would diverge.
-            $initialLimit = 12;
+            $initialLimit = $homeTemplate === 'classic' ? 18 : 12;
             $imageResult = $homeImageService->getInitialImages($initialLimit, $includeNsfw);
             $shownImageIds = $imageResult['shownImageIds'];
             $shownAlbumIds = $imageResult['shownAlbumIds'];
@@ -390,8 +395,8 @@ class CacheWarmService
             FROM albums a
             JOIN categories c ON c.id = a.category_id
             WHERE a.is_published = 1 AND a.is_nsfw = 0 AND (a.password_hash IS NULL OR a.password_hash = \'\')
-            ORDER BY a.published_at DESC
-        ');
+            ORDER BY a.published_at DESC, a.id DESC
+            LIMIT ' . PageCacheService::GALLERIES_PER_PAGE);
         $stmt->execute();
         $albums = $stmt->fetchAll();
 
@@ -407,6 +412,8 @@ class CacheWarmService
         // Build cacheable data
         $cacheableData = [
             'albums' => $albums,
+            'gallery_page' => 1,
+            'gallery_total' => (int) $pdo->query('SELECT COUNT(*) FROM albums WHERE is_published = 1')->fetchColumn(),
             'filter_settings' => $filterSettings,
             'page_texts' => $pageTexts,
             'filter_options' => $filterOptions,
@@ -454,7 +461,7 @@ class CacheWarmService
         }
         unset($album);
 
-        return $albums;
+        return $enrich->withListingSources($albums);
     }
 
     /**

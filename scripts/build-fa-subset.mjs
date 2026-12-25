@@ -181,7 +181,7 @@ if (hasFontTools && codepoints.size > 0) {
         '--desubroutinize',
       ];
       if (flavor) args.push(`--flavor=${flavor}`);
-      const res = spawnSync('pyftsubset', args, { stdio: 'inherit' });
+      const res = spawnSync('python3', ['-m', 'fontTools.subset', ...args], { stdio: 'inherit' });
       if (res.status !== 0) ok = false;
     }
   }
@@ -191,6 +191,10 @@ if (hasFontTools && codepoints.size > 0) {
 // ---------------------------------------------------------------------------
 // 5. Write the subset CSS
 // ---------------------------------------------------------------------------
+if (!fontsSubset && process.env.FA_SUBSET_FONTS === 'required') {
+  console.error('FontAwesome fonts NOT subset: python3 with fonttools and brotli is required for this build.');
+  process.exit(1);
+}
 let outCss = kept.join('');
 if (fontsSubset) {
   outCss = outCss.replace(/\.\.\/webfonts\/(fa-(?:solid-900|regular-400|brands-400))\.(woff2|ttf)/g, '../webfonts/$1.subset.$2');
@@ -209,5 +213,5 @@ if (fontsSubset) {
     if (existsSync(sub)) console.log(`  ${f}.woff2: ${kb(orig)} -> ${kb(sub)}`);
   }
 } else {
-  console.log('  fonts NOT subset (fonttools/brotli unavailable) — subset css references original webfonts');
+  console.warn('  WARNING: fonts NOT subset (python3 needs fonttools and brotli) — visitors download the full fonts. Do not commit this output.');
 }

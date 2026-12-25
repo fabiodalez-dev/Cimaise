@@ -4,10 +4,10 @@
 {# Hook: admin_album_create_before - Before the entire create page #}
 {{ do_action('admin_album_create_before', {base_path: base_path}) }}
 
-<div class="min-h-screen bg-gray-50 pb-48">
+<div class="album-editor pb-48">
   <!-- Header -->
-  <div class="bg-white border-b border-gray-200">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+  <div class="editor-heading">
+    <div class="mb-6">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div class="min-w-0">
           <h1 class="text-2xl sm:text-3xl font-bold text-black">{{ trans('admin.albums.new_album') }}</h1>
@@ -27,13 +27,13 @@
   </div>
 
   <!-- Main Content -->
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  <div class="editor-content">
     <form id="album-form" method="post" action="{{ base_path }}/admin/albums">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       
-      <div class="grid grid-cols-1 xl:grid-cols-12 gap-8">
+      <div class="editor-columns">
         <!-- Main Content Column -->
-        <div class="xl:col-span-9 space-y-6">
+        <div class="min-w-0 space-y-6">
           <!-- Basic Information Card -->
           <div class="card">
             <div class="p-6 border-b border-gray-200">
@@ -46,14 +46,14 @@
             <div class="p-6 space-y-6">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
-                  <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.title_field') }} <span class="text-red-500">*</span></label>
-                  <input class="form-input border-gray-300 focus:border-black focus:ring-black"
+                  <label for="field-title" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.title_field') }} <span class="text-red-500">*</span></label>
+                  <input id="field-title" class="form-input border-gray-300 focus:border-black focus:ring-black"
                          type="text" name="title" required
                          placeholder="{{ trans('admin.albums.title_placeholder') }}">
                 </div>
                 <div>
-                  <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.slug_url') }}</label>
-                  <input class="form-input border-gray-300 focus:border-black focus:ring-black font-mono text-sm"
+                  <label for="field-slug" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.slug_url') }}</label>
+                  <input id="field-slug" class="form-input border-gray-300 focus:border-black focus:ring-black font-mono text-sm"
                          type="text" name="slug"
                          placeholder="{{ trans('admin.albums.slug_placeholder') }}">
                   <p class="text-xs text-gray-500 mt-1">{{ trans('admin.albums.slug_help') }}</p>
@@ -62,7 +62,7 @@
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
-                  <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.categories') }}</label>
+                  <label for="album-categories" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.categories') }}</label>
                   <select name="categories[]" id="album-categories" class="form-input" multiple>
                     <option value="0">{{ trans('admin.albums.none_category', {}, 'None') }}</option>
                     {% for c in categories %}
@@ -74,7 +74,7 @@
                   <p class="text-xs text-gray-500 mt-1">{{ trans('admin.albums.categories_help') }}</p>
                 </div>
                 <div>
-                  <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.tags') }}</label>
+                  <label for="album-tags" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.tags') }}</label>
                   <select class="form-input" name="tags[]" id="album-tags" multiple>
                     {% for t in tags %}
                       <option value="{{ t.id }}">{{ t.name }}</option>
@@ -85,8 +85,8 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.short_description') }}</label>
-                <textarea class="form-input border-gray-300 focus:border-black focus:ring-black"
+                <label for="field-excerpt" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.short_description') }}</label>
+                <textarea id="field-excerpt" class="form-input border-gray-300 focus:border-black focus:ring-black"
                           name="excerpt" rows="4"
                           placeholder="{{ trans('admin.albums.short_desc_placeholder') }}"
                           maxlength="150"></textarea>
@@ -94,8 +94,8 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.full_content') }}</label>
-                <textarea class="form-input richtext border-gray-300 focus:border-black focus:ring-black"
+                <label for="field-body" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.full_content') }}</label>
+                <textarea id="field-body" class="form-input richtext border-gray-300 focus:border-black focus:ring-black"
                           name="body" rows="32"
                           placeholder="{{ trans('admin.albums.full_content_placeholder') }}"></textarea>
                 <p class="text-xs text-gray-500 mt-1">{{ trans('admin.albums.full_content_help') }}</p>
@@ -191,7 +191,7 @@
         </div>
 
         <!-- Sidebar -->
-        <div class="xl:col-span-3 space-y-6">
+        <div class="min-w-0 space-y-6">
           {# Hook: admin_album_create_sidebar_before - Before sidebar cards #}
           {{ do_action('admin_album_create_sidebar_before', {base_path: base_path}) }}
 
@@ -206,14 +206,14 @@
             </div>
             <div class="p-6 space-y-4">
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.shoot_date') }}</label>
-                <input class="form-input border-gray-300 focus:border-black focus:ring-black"
+                <label for="field-shoot-date" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.shoot_date') }}</label>
+                <input id="field-shoot-date" class="form-input border-gray-300 focus:border-black focus:ring-black"
                        type="date" name="shoot_date">
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.order') }}</label>
-                <input class="form-input border-gray-300 focus:border-black focus:ring-black"
+                <label for="field-sort-order" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.order') }}</label>
+                <input id="field-sort-order" class="form-input border-gray-300 focus:border-black focus:ring-black"
                        type="number" name="sort_order" value="0"
                        placeholder="0">
               </div>
@@ -230,8 +230,8 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.page_template_label') }}</label>
-                <select class="form-input border-gray-300 focus:border-black focus:ring-black" name="album_page_template" data-album-page-template-select data-default-page-template="{{ default_album_page_template|e('html_attr') }}">
+                <label for="field-album-page-template" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.page_template_label') }}</label>
+                <select id="field-album-page-template" class="form-input border-gray-300 focus:border-black focus:ring-black" name="album_page_template" data-album-page-template-select data-default-page-template="{{ default_album_page_template|e('html_attr') }}">
                   <option value="" data-uses-gallery="1">{{ trans('admin.albums.page_template_inherit') }}</option>
                   <option value="classic" data-uses-gallery="1">{{ trans('admin.albums.page_template_classic') }}</option>
                   <option value="hero" data-uses-gallery="1">{{ trans('admin.albums.page_template_hero') }}</option>
@@ -313,7 +313,7 @@
             </div>
             <div class="p-6 space-y-4">
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.cameras') }}</label>
+                <label for="album-cameras" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.cameras') }}</label>
                 <select class="form-input border-gray-300 focus:border-black focus:ring-black" name="cameras[]" id="album-cameras" multiple>
                   {% for camera in cameras %}
                     <option value="{{ camera.id }}">{{ camera.make }} {{ camera.model }}</option>
@@ -322,7 +322,7 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.lenses') }}</label>
+                <label for="album-lenses" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.lenses') }}</label>
                 <select class="form-input border-gray-300 focus:border-black focus:ring-black" name="lenses[]" id="album-lenses" multiple>
                   {% for lens in lenses %}
                     <option value="{{ lens.id }}">{{ lens.brand }} {{ lens.model }}</option>
@@ -331,7 +331,7 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.films') }}</label>
+                <label for="album-films" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.films') }}</label>
                 <select class="form-input border-gray-300 focus:border-black focus:ring-black" name="films[]" id="album-films" multiple>
                   {% for film in films %}
                     <option value="{{ film.id }}">{{ film.brand }} {{ film.name }}</option>
@@ -340,7 +340,7 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.developers') }}</label>
+                <label for="album-developers" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.developers') }}</label>
                 <select class="form-input border-gray-300 focus:border-black focus:ring-black" name="developers[]" id="album-developers" multiple>
                   {% for developer in developers %}
                     <option value="{{ developer.id }}">{{ developer.name }}</option>
@@ -349,7 +349,7 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.labs') }}</label>
+                <label for="album-labs" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.labs') }}</label>
                 <select class="form-input border-gray-300 focus:border-black focus:ring-black" name="labs[]" id="album-labs" multiple>
                   {% for lab in labs %}
                     <option value="{{ lab.id }}">{{ lab.name }}</option>
@@ -382,7 +382,7 @@
               {% for fieldType in customFieldTypes %}
                 {% set fieldValues = customFieldValues[fieldType.id]|default([]) %}
                 <div>
-                  <label class="block text-sm font-medium text-black mb-2">
+                  <label for="custom-field-{{ fieldType.id }}" class="block text-sm font-medium text-black mb-2">
                     <i class="fas {{ fieldType.icon|default('fa-tag') }} mr-1 text-gray-500"></i>
                     {{ fieldType.label }}
                   </label>
@@ -416,7 +416,7 @@
             </div>
             <div class="p-6 space-y-4">
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.shooting_locations') }}</label>
+                <label for="album-locations" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.shooting_locations') }}</label>
                 <select class="form-input border-gray-300 focus:border-black focus:ring-black" name="locations[]" id="album-locations" multiple>
                   {% for loc in locations %}
                     <option value="{{ loc.id }}">{{ loc.name }}</option>
@@ -426,8 +426,8 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.password') }}</label>
-                <input class="form-input border-gray-300 focus:border-black focus:ring-black"
+                <label for="field-password" class="block text-sm font-medium text-black mb-2">{{ trans('admin.albums.password') }}</label>
+                <input id="field-password" class="form-input border-gray-300 focus:border-black focus:ring-black"
                        type="password" name="password"
                        placeholder="{{ trans('admin.albums.password_placeholder') }}" autocomplete="new-password">
                 <p class="text-xs text-gray-500 mt-1">{{ trans('admin.albums.password_help') }}</p>
@@ -488,15 +488,15 @@
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.alt_text') }}</label>
+            <label for="f-alt" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.alt_text') }}</label>
             <input type="text" name="alt_text" id="f-alt" class="form-input">
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.caption') }}</label>
+            <label for="f-caption" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.caption') }}</label>
             <input type="text" name="caption" id="f-caption" class="form-input">
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.camera') }}</label>
+            <label for="f-camera" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.camera') }}</label>
             <select name="camera_id" id="f-camera" class="form-input">
               <option value="">—</option>
               {% for camera in cameras %}
@@ -505,7 +505,7 @@
             </select>
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.lens') }}</label>
+            <label for="f-lens" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.lens') }}</label>
             <select name="lens_id" id="f-lens" class="form-input">
               <option value="">—</option>
               {% for lens in lenses %}
@@ -514,7 +514,7 @@
             </select>
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.film') }}</label>
+            <label for="f-film" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.film') }}</label>
             <select name="film_id" id="f-film" class="form-input">
               <option value="">—</option>
               {% for film in films %}
@@ -523,7 +523,7 @@
             </select>
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.developer') }}</label>
+            <label for="f-developer" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.developer') }}</label>
             <select name="developer_id" id="f-developer" class="form-input">
               <option value="">—</option>
               {% for dev in developers %}
@@ -532,7 +532,7 @@
             </select>
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.lab') }}</label>
+            <label for="f-lab" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.lab') }}</label>
             <select name="lab_id" id="f-lab" class="form-input">
               <option value="">—</option>
               {% for lab in labs %}
@@ -541,7 +541,7 @@
             </select>
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.location') }}</label>
+            <label for="f-location" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.location') }}</label>
             <select name="location_id" id="f-location" class="form-input">
               <option value="">—</option>
               {% for loc in locations %}
@@ -550,27 +550,27 @@
             </select>
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.custom_camera') }}</label>
+            <label for="f-custom-camera" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.custom_camera') }}</label>
             <input type="text" name="custom_camera" id="f-custom-camera" class="form-input">
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.custom_lens') }}</label>
+            <label for="f-custom-lens" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.custom_lens') }}</label>
             <input type="text" name="custom_lens" id="f-custom-lens" class="form-input">
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.custom_film') }}</label>
+            <label for="f-custom-film" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.custom_film') }}</label>
             <input type="text" name="custom_film" id="f-custom-film" class="form-input">
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.iso') }}</label>
+            <label for="f-iso" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.iso') }}</label>
             <input type="number" step="any" name="iso" id="f-iso" class="form-input">
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.shutter') }}</label>
+            <label for="f-shutter" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.shutter') }}</label>
             <input type="text" name="shutter_speed" id="f-shutter" class="form-input" placeholder="1/125">
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.aperture') }}</label>
+            <label for="f-aperture" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.albums.aperture') }}</label>
             <input type="number" step="any" name="aperture" id="f-aperture" class="form-input" placeholder="2.8">
           </div>
         </div>

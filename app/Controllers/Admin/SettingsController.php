@@ -174,10 +174,9 @@ class SettingsController extends BaseController
             return $response->withHeader('Location', $this->redirect('/admin/settings'))->withStatus(302);
         }
 
-        // default template - handle both empty string and actual values
-        $defaultTemplateId = null;
-        if (isset($data['default_template_id']) && $data['default_template_id'] !== '' && $data['default_template_id'] !== '0') {
-            $defaultTemplateId = (int)$data['default_template_id'];
+        // The magazine page disables the field, which is then not posted: keep the stored choice.
+        if (array_key_exists('default_template_id', $data)) {
+            $changes['gallery.default_template_id'] = (int)$data['default_template_id'] ?: null;
         }
 
         // Site settings
@@ -215,7 +214,6 @@ class SettingsController extends BaseController
         }
         $changes['gallery.page_template'] = $galleryPageTemplate;
 
-        $changes['gallery.default_template_id'] = $defaultTemplateId;
         $changes['site.title'] = $siteSettings['title'];
         // Old settings forms may still submit branding fields. Missing fields
         // must never reset the values now owned by the Appearance page.
@@ -703,6 +701,7 @@ class SettingsController extends BaseController
 
             if ($result['success']) {
                 $svc->set('pwa.existing_icons', []);
+                $this->clearPageCache($svc);
                 $generatedCount = count($result['generated']);
                 $message = str_replace('{count}', (string)$generatedCount, trans('admin.flash.favicon_success'));
 
@@ -903,6 +902,7 @@ class SettingsController extends BaseController
 
             if ($result['success']) {
                 $svc->set('pwa.existing_icons', []);
+                $this->clearPageCache($svc);
                 $generatedCount = count($result['generated']);
                 $message = str_replace('{count}', (string)$generatedCount, trans('admin.flash.favicon_success'));
 

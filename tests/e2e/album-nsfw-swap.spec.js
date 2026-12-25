@@ -246,9 +246,9 @@ test.describe.serial('Album NSFW blur swap', () => {
     await expect(gallRegular).toBeVisible({ timeout: 5000 });
     await expect(gallNsfw).toBeVisible({ timeout: 5000 });
     expect(await gallRegular.locator('img.nsfw-blur').count()).toBe(0);
-    expect(await gallNsfw.getAttribute('data-nsfw')).toBe('1');
+    expect(await gallNsfw.locator('.archive-link').getAttribute('data-nsfw')).toBe('1');
     expect(await gallNsfw.locator('img.nsfw-blur').count()).toBeGreaterThan(0);
-    expect(await gallNsfw.locator('.nsfw-overlay').count()).toBeGreaterThan(0);
+    expect(await gallNsfw.locator('.archive-gate').count()).toBeGreaterThan(0);
     console.log('Anon before swap: galleries — Regular clear, NSFW BLURRED with overlay');
 
     // Admin view: admin sees both albums without blur
@@ -345,7 +345,7 @@ test.describe.serial('Album NSFW blur swap', () => {
     const gallNsfw = anonPage.locator(`article[data-album-id="${nsfwAlbumId}"]`).first();
     await expect(gallRegular).toBeVisible({ timeout: 5000 });
     await expect(gallNsfw).toBeVisible({ timeout: 5000 });
-    expect(await gallRegular.getAttribute('data-nsfw')).toBe('1');
+    expect(await gallRegular.locator('.archive-link').getAttribute('data-nsfw')).toBe('1');
     expect(await gallRegular.locator('img.nsfw-blur').count()).toBeGreaterThan(0);
     expect(await gallNsfw.locator('img.nsfw-blur').count()).toBe(0);
     console.log('Anon after swap: galleries — blur correctly inverted');

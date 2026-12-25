@@ -146,6 +146,40 @@ class AlbumEnrichmentService
     }
 
     /**
+     * Fetch responsive listing previews in one batch. Never attach sharp URLs
+     * to a locked or age-gated card, even when it shares a cover with another.
+     * @param array<int,array<string,mixed>> $albums
+     * @return array<int,array<string,mixed>>
+     */
+    public function withListingSources(array $albums): array
+    {
+        $ids = [];
+        foreach ($albums as $idx => $album) {
+            $cover = $album['cover_image'] ?? null;
+            if (!empty($cover['id']) && !empty($cover['preview_path']) && empty($album['is_locked']) && empty($album['is_nsfw'])) {
+                $ids[$idx] = (int) $cover['id'];
+            }
+        }
+        if (!$ids) {
+            return $albums;
+        }
+        $unique = array_values(array_unique($ids));
+        $ph = $this->placeholders(count($unique));
+        $stmt = $this->pdo->prepare("SELECT image_id, format, path, width FROM image_variants
+            WHERE image_id IN ($ph) AND variant IN ('sm','md','lg')
+              AND format IN ('avif','webp') AND width > 0 ORDER BY width");
+        $stmt->execute($unique);
+        $sources = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $sources[$row['image_id']][$row['format']][] = $row['path'] . ' ' . (int) $row['width'] . 'w';
+        }
+        foreach ($ids as $idx => $id) {
+            $albums[$idx]['cover_image']['sources'] = $sources[$id] ?? [];
+        }
+        return $albums;
+    }
+
+    /**
      * Number of images per album, returned as map album_id => count.
      */
     public function loadImageCounts(array $albumIds): array

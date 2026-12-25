@@ -1,37 +1,37 @@
 {% extends "frontend/_layout.twig" %}
+{% set needs_gsap = false %}
 {% import "frontend/_lqip_macros.twig" as lqip %}
 {% import "frontend/_home_photo.twig" as photo %}
 
 {% block styles %}
-{% include 'frontend/_lcp_preload.twig' %}
+{% include 'frontend/_lcp_preload.twig' with { lcp_sizes:'(min-width:1024px) 50vw, 100vw' } %}
 {{ lqip.lqip_styles()|raw }}
 <style nonce="{{ csp_nonce() }}">
-  .split { display: block; }
-  .split-media { display: none; }
-  @media (min-width: 1024px) {
-    .split { display: grid; grid-template-columns: 1fr 1fr; }
-    .split-media { display: block; position: sticky; top: 0; height: 100svh; background: #0b0b0c; overflow: hidden; }
-    .split-media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .4s ease; }
-    .split-list { padding: 0; }
-    .split-item .thumb { display: none; }
+  .split-list { min-width:0; overflow-wrap:anywhere; }
+  .split-media { display:none; }
+  @media(min-width:1024px) {
+    .split { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .split-media { display:block; position:sticky; background:#101010; overflow:hidden; }
+    .split-media img { width:100%; height:100%; object-fit:cover; }
+    .split-item .thumb { display:none; }
   }
-  .split-list { padding: 0 1rem; }
-  .split-head { padding: 3rem 0 1.5rem; }
-  .split-head .k { font-size: .72rem; letter-spacing: .2em; text-transform: uppercase; color: #d70261; font-weight: 600; }
-  .split-head h1 { font-size: clamp(1.7rem,3vw,2.6rem); font-weight: 700; letter-spacing: -.02em; color: #111827; margin-top: .5rem; }
-  .dark .split-head h1 { color: #f9fafb; }
-  .split-item { display: block; padding: 1rem 0; border-bottom: 1px solid #e6e7eb; transition: padding-left .25s cubic-bezier(.16,1,.3,1); }
-  .dark .split-item { border-color: #27272a; }
-  .split-item:hover, .split-item.is-active { padding-left: .75rem; }
-  .split-item .thumb { width: 100%; aspect-ratio: 16/10; overflow: hidden; background: #f3f4f6; margin-bottom: .75rem; }
-  .split-item .thumb img { width: 100%; height: 100%; object-fit: cover; }
-  .split-item .row { display: flex; align-items: baseline; gap: .75rem; }
-  .split-item .idx { font-size: .75rem; color: #9ca3af; font-variant-numeric: tabular-nums; min-width: 2ch; }
-  .split-item .ttl { font-size: 1.1rem; font-weight: 600; color: #1f2937; letter-spacing: -.01em; transition: color .2s ease; }
-  .dark .split-item .ttl { color: #e5e7eb; }
-  .split-item:hover .ttl, .split-item.is-active .ttl { color: #d70261; }
-  .split-item .sub { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: #9ca3af; }
-  @media (prefers-reduced-motion: reduce){ .split-item, .split-media img { transition: none; } }
+  .split-item { display:block; border-bottom:1px solid var(--folio-rule); }
+  .split-item .thumb { width:100%; aspect-ratio:16/10; overflow:hidden; margin-bottom:.8rem; }
+  @media(max-width:1023px) { .split-item .thumb { display:block; } }
+  .split-item .thumb img { width:100%; height:100%; object-fit:cover; }
+  .split-item .idx { font-size:.75rem; font-variant-numeric:tabular-nums; }
+  .split-item .sub { font-size:.78rem; opacity:.75; }
+  .split .split-list { padding-inline:var(--folio-edge); }
+  .split .split-head { padding-block:clamp(24px,4vw,70px); }
+  .split .split-item { padding-block:1.35rem; border-color:var(--folio-rule); }
+  .split .split-item .row { display:grid; grid-template-columns:2rem minmax(0,1fr) auto; align-items:center; }
+  .split .split-item .row::after { content:'↗'; font-size:1.25rem; }
+  .split .split-item .idx { color:inherit; opacity:.65; }
+  .split .split-item .ttl { font-size:clamp(1.05rem,1.55vw,1.7rem); font-weight:480; line-height:1.25; color:inherit; }
+  .split .split-item:is(:hover,.is-active) { border-color:currentColor; }
+  .split .split-media { height:calc(100svh - var(--header-height,76px)); top:var(--header-height,76px); }
+  .split-credit { position:absolute; inset:auto 0 0; padding:6rem 2rem 2rem; background:linear-gradient(transparent,#0009); color:#fff; font-size:1rem; }
+  @media(min-width:1024px) { .split-item:not(:hover,:focus-visible,.is-active) .row { opacity:.63; } }
 </style>
 {% endblock %}
 
@@ -41,29 +41,24 @@
 
 {% if all_images|length > 0 %}
 {% set items = all_images|slice(0, 24) %}
-{# sources.jpg entries are srcset strings ("/media/x_xxl.jpg 3840w") — take the URL only. #}
-{% set first_raw = items[0].sources.jpg|default([])|last %}
-{% set first_full = first_raw ? (first_raw|split(' ')|first) : items[0].fallback_src %}
 <div class="split">
   <div class="split-media" aria-hidden="true">
-    <img id="split-preview" src="{{ (first_full starts with '/' ? base_path ~ first_full : first_full)|e('html_attr') }}" alt="" width="1200" height="800">
+    <img id="split-preview" alt="" width="1200" height="800" decoding="async">
+    <span class="split-credit" aria-hidden="true"></span>
   </div>
   <div class="split-list">
     <header class="split-head">
-      <p class="k">{{ home_settings.albums_subtitle|default(site_title)|e }}</p>
+      {% if home_settings.albums_subtitle %}<p class="home-kicker">{{ home_settings.albums_subtitle }}</p>{% endif %}
       <h1>{{ home_settings.hero_title|default(trans('home.hero_title'))|e }}</h1>
     </header>
     {% for image in items %}
-    {% set full_raw = image.sources.jpg|default([])|last %}
-    {% set full = full_raw ? (full_raw|split(' ')|first) : image.fallback_src %}
-    <a class="split-item" href="{{ base_path }}/album/{{ image.album_slug|e('html_attr') }}"
-       data-full="{{ (full starts with '/' ? base_path ~ full : full)|e('html_attr') }}">
-      <span class="thumb">{{ photo.picture(image, base_path, '100vw', loop.index0, 4, '', '') }}</span>
+    <a class="split-item" href="{{ base_path }}/album/{{ image.album_slug|url_encode }}">
+      <span class="thumb">{{ photo.picture(image, base_path, '(min-width:1024px) 50vw, 100vw', loop.index0, 1, '', '') }}</span>
       <span class="row">
         <span class="idx">{{ '%02d'|format(loop.index) }}</span>
         <span>
           <span class="ttl block">{{ image.title|default(image.album_title|default(''))|e }}</span>
-          {% if image.album_title %}<span class="sub">{{ image.album_title|e }}</span>{% endif %}
+          {% if image.title and image.title != image.album_title %}<span class="sub">{{ image.album_title|e }}</span>{% endif %}
         </span>
       </span>
     </a>
@@ -72,6 +67,7 @@
   </div>
 </div>
 {% else %}
+<h1 class="sr-only">{{ home_settings.hero_title|default(site_title) }}</h1>
 {% include 'frontend/home/_empty_state.twig' %}
 {% endif %}
 
@@ -83,22 +79,39 @@
 <script nonce="{{ csp_nonce() }}">
 (function(){
   var preview = document.getElementById('split-preview');
-  if (!preview || !window.matchMedia('(min-width: 1024px)').matches) return;
+  if (!preview) return;
+  const desktop = matchMedia('(min-width: 1024px)');
   var items = Array.prototype.slice.call(document.querySelectorAll('.split-item'));
   function setActive(el){
-    var full = el.getAttribute('data-full'); if (!full) return;
-    if (preview.getAttribute('src') !== full) preview.setAttribute('src', full);
+    if (!desktop.matches) return;
+    if (el.classList.contains('is-active')) return;
+    const picture = el.querySelector('picture').cloneNode(true);
+    const image = picture.querySelector('img');
+    image.id = 'split-preview';
+    image.removeAttribute('loading');
+    image.classList.remove('lqip-blur');
+    if (image.dataset.src) image.src = image.dataset.src;
+    picture.querySelectorAll('source[data-srcset]').forEach(source => source.srcset = source.dataset.srcset);
+    (preview.closest('picture') || preview).replaceWith(picture);
+    preview = image;
+    document.querySelector('.split-credit').textContent = el.querySelector('.ttl').textContent;
     items.forEach(function(i){ i.classList.toggle('is-active', i===el); });
   }
   items.forEach(function(el){
     el.addEventListener('mouseenter', function(){ setActive(el); });
     el.addEventListener('focus', function(){ setActive(el); });
   });
+  if (items.length) setActive(items[0]);
+  desktop.addEventListener('change', () => {
+    if (desktop.matches && items.length) setActive(items.find(item => item.matches(':hover')) || items[0]);
+  });
   // Update the sticky preview to whichever item is centred while scrolling.
   if ('IntersectionObserver' in window){
     var io = new IntersectionObserver(function(entries){
-      entries.forEach(function(en){ if (en.isIntersecting) setActive(en.target); });
-    }, { rootMargin: '-45% 0px -45% 0px', threshold: 0 });
+      if (!desktop.matches || document.querySelector('.split-item:hover,.split-item:focus-visible')) return;
+      const active = entries.find(entry => entry.isIntersecting);
+      if (active && window.scrollY > 0) setActive(active.target);
+    }, { rootMargin: '-39% 0px -39% 0px', threshold: 0 });
     items.forEach(function(el){ io.observe(el); });
   }
 })();

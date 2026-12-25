@@ -1,8 +1,10 @@
 {% extends "frontend/_layout.twig" %}
+{% set needs_gsap = false %}
 {% import "frontend/_lqip_macros.twig" as lqip %}
 
+{% import 'frontend/_home_photo.twig' as photo %}
 {% block styles %}
-{% include 'frontend/_lcp_preload.twig' %}
+{% include 'frontend/_lcp_preload.twig' with {lcp_sizes:'(min-width:768px) 66vw, 100vw'} %}
 {{ lqip.lqip_styles()|raw }}
 <style nonce="{{ csp_nonce() }}">
 body {
@@ -24,31 +26,28 @@ body {
 }
 
 .gallery-track {
-  position: fixed;
-  left: 0;
-  right: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.25rem;
-  padding: 0.25rem;
-  will-change: transform;
-  z-index: 1;
+  grid-template-columns: minmax(0,1fr);
+  gap: clamp(4px,.6vw,12px);
+  padding: clamp(4px,.6vw,12px);
 }
-
-.card {
-  height: 500px;
-  overflow: hidden;
+@media (min-width:768px) {
+  .gallery-track { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
-
-@media (min-width: 1200px) {
-  .card {
-    height: 600px;
+@media (min-width:1200px) {
+  .gallery-track { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+.gallery .card { aspect-ratio: 4/5; overflow: hidden; }
+.card .card-image-wrapper { height: 100%; }
+@media (min-width:768px) and (prefers-reduced-motion:no-preference) {
+  @supports (animation-timeline: view()) {
+    .card .card-image-wrapper {
+      height: 120%;
+      animation: home-depth linear both;
+      animation-timeline: view();
+    }
+    @keyframes home-depth { from { transform:translateY(-16.66%); } to { transform:none; } }
   }
-}
-
-.card .card-image-wrapper {
-  height: 135%;
-  will-change: transform;
 }
 
 .card .card-image-wrapper img {
@@ -87,7 +86,7 @@ body {
   transition: opacity 0.3s ease, transform 0.3s ease;
 }
 
-.card:hover .card-overlay {
+.card:hover .card-overlay, .card:focus-within .card-overlay {
   opacity: 1;
   transform: translateY(0);
 }
@@ -108,11 +107,19 @@ body {
   font-weight: 500;
 }
 
-@media (max-width: 767px) {
-  .gallery-track {
-    grid-template-columns: repeat(1, 1fr);
-  }
+@media (hover:none) {
+  .gallery .card-overlay { opacity:1; transform:none; }
 }
+  .gallery .card { position:relative; border-radius:0; box-shadow:none; }
+  .gallery .card-overlay { opacity:1; transform:none; padding:4rem 1.5rem 1.5rem; display:flex; justify-content:space-between; align-items:end; gap:1rem; }
+  .gallery .card-overlay h3 { font-size:clamp(1.2rem,2vw,2rem); margin:0; overflow-wrap:anywhere; color:white; }
+  .gallery .card-overlay p { white-space:nowrap; font-size:.75rem; }
+  @media(min-width:768px) {
+    .gallery .gallery-track { grid-template-columns:repeat(3,minmax(0,1fr)); grid-auto-rows:clamp(320px,40vw,710px); }
+    .gallery .card { aspect-ratio:auto; }
+    .gallery .card:nth-child(6n+1),.gallery .card:nth-child(6n+5) { grid-column:span 2; }
+  }
+  @media(max-width:767px) { .gallery .card:nth-child(odd) { aspect-ratio:5/4; } }
 </style>
 {% endblock %}
 
@@ -124,75 +131,27 @@ body {
 {# WebSite JSON-LD for home page #}
 {% include 'frontend/home/_website_jsonld.twig' %}
 
-<h1 class="sr-only">{{ home_settings.hero_title|default(site_title|default('Portfolio'))|e }}</h1>
+{% include 'frontend/home/_index_intro.twig' with {variant:'parallax-head'} %}
 
 {% if all_images|length > 0 %}
-<main class="gallery" data-parallax-gallery>
+<section class="gallery" data-parallax-gallery>
   <div class="gallery-track" data-parallax-track>
     {% for image in all_images %}
     <div class="card" data-parallax-card>
       {% set album_url = '/album/' ~ image.album_slug %}
       <a href="{% if album_url starts with '/' %}{{ base_path }}{{ album_url }}{% else %}{{ album_url }}{% endif %}" class="card-link">
         <div class="card-image-wrapper">
-          {# Security: never use original_path (points to /storage/originals/ which is not web-accessible) #}
-          {% set raw_path = image.fallback_src|default('') %}
-          {% set img_src = raw_path != '' and raw_path starts with '/' ? base_path ~ raw_path : raw_path %}
-          {% set variants_avif = [] %}
-          {% set variants_jxl = [] %}
-          {% set variants_webp = [] %}
-          {% set variants_jpg = [] %}
-          {% set best_jpg_path = img_src %}
-          {% set best_jpg_w = 0 %}
-          {% for variant in image.variants|default([]) %}
-            {% set variant_url = variant.path starts with '/' ? base_path ~ variant.path : variant.path %}
-            {% if variant.format == 'avif' %}
-              {% set variants_avif = variants_avif|merge([variant_url ~ ' ' ~ variant.width ~ 'w']) %}
-            {% elseif variant.format == 'jxl' %}
-              {% set variants_jxl = variants_jxl|merge([variant_url ~ ' ' ~ variant.width ~ 'w']) %}
-            {% elseif variant.format == 'webp' %}
-              {% set variants_webp = variants_webp|merge([variant_url ~ ' ' ~ variant.width ~ 'w']) %}
-            {% elseif variant.format == 'jpg' %}
-              {% set variants_jpg = variants_jpg|merge([variant_url ~ ' ' ~ variant.width ~ 'w']) %}
-              {% if variant.width > best_jpg_w %}
-                {% set best_jpg_path = variant_url %}
-                {% set best_jpg_w = variant.width %}
-              {% endif %}
-            {% endif %}
-          {% endfor %}
-          <picture>
-            {% if variants_avif %}
-              <source type="image/avif" srcset="{{ variants_avif|join(', ') }}" sizes="(min-width: 1200px) 33vw, (min-width: 768px) 50vw, 100vw">
-            {% endif %}
-            {% if variants_jxl %}
-              <source type="image/jxl" srcset="{{ variants_jxl|join(', ') }}" sizes="(min-width: 1200px) 33vw, (min-width: 768px) 50vw, 100vw">
-            {% endif %}
-            {% if variants_webp %}
-              <source type="image/webp" srcset="{{ variants_webp|join(', ') }}" sizes="(min-width: 1200px) 33vw, (min-width: 768px) 50vw, 100vw">
-            {% endif %}
-            {# First 9 images (3x3 grid): load immediately without LQIP for instant cache display #}
-            {% set use_lqip = loop.index > 9 and image.lqip_placeholder %}
-            <img
-              {% if use_lqip %}src="{{ image.lqip_placeholder }}" data-src="{{ best_jpg_path|e('html_attr') }}"{% else %}src="{{ best_jpg_path|e('html_attr') }}"{% endif %}
-              alt="{{ image.title|default(image.album_title)|e('html_attr') }}"
-              class="{% if use_lqip %}lqip-blur{% endif %}"
-              {# P7: only the first (LCP) image is high priority; the rest of the
-                 eager set loads eagerly without competing for high priority. #}
-              {% if loop.first %}fetchpriority="high"{% elseif loop.index <= 9 %}{% else %}loading="lazy"{% endif %}
-              decoding="async"
-              data-fallback="hide"
-              data-parallax-image
-            >
-          </picture>
+          {{ photo.picture(image, base_path, loop.index0 % 6 in [0,4] ? '(min-width:768px) 66vw, 100vw' : '(min-width:768px) 33vw, 100vw',loop.index0,3,'','') }}
         </div>
         <div class="card-overlay">
           <h3>{{ image.album_title|e }}</h3>
-          <p>{{ image.category_name|e }}</p>
+          <p>{{ '%02d'|format(loop.index) }} / {{ '%02d'|format(all_images|length) }}</p>
         </div>
       </a>
     </div>
     {% endfor %}
   </div>
-</main>
+</section>
 {% else %}
 {# Empty state #}
 <div class="min-h-screen flex items-center justify-center">
@@ -209,95 +168,6 @@ body {
 {% endblock %}
 
 {% block scripts %}
-<script nonce="{{ csp_nonce() }}">
-(function() {
-  'use strict';
-
-  const gallery = document.querySelector('[data-parallax-gallery]');
-  const track = document.querySelector('[data-parallax-track]');
-  const cards = document.querySelectorAll('[data-parallax-card]');
-
-  if (!gallery || !track || !cards.length) return;
-
-  function setupFetchPriorityObserver() {
-    if (!('IntersectionObserver' in window)) return;
-
-    const images = Array.from(document.querySelectorAll('[data-parallax-card] img'));
-    if (!images.length) return;
-
-    const MAX_HIGH = 3;
-    let highCount = 0;
-
-    const observer = new IntersectionObserver((entries, obs) => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting) return;
-        const img = entry.target;
-        if (highCount < MAX_HIGH) {
-          img.setAttribute('fetchpriority', 'high');
-          img.removeAttribute('loading');
-          highCount += 1;
-        }
-        obs.unobserve(img);
-      });
-    }, { rootMargin: '200px 0px 200px 0px', threshold: 0.1 });
-
-    images.forEach(img => observer.observe(img));
-  }
-
-  const easing = 0.05;
-  let startY = 0;
-  let endY = 0;
-  let raf;
-
-  const lerp = (start, end, t) => start * (1 - t) + end * t;
-
-  function updateScroll() {
-    startY = lerp(startY, endY, easing);
-    gallery.style.height = `${track.clientHeight}px`;
-    track.style.transform = `translateY(-${startY}px)`;
-    activateParallax();
-    raf = requestAnimationFrame(updateScroll);
-    if (startY.toFixed(1) === window.scrollY.toFixed(1)) cancelAnimationFrame(raf);
-  }
-
-  function startScroll() {
-    endY = window.scrollY;
-    cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(updateScroll);
-  }
-
-  function parallax(card) {
-    const wrapper = card.querySelector('.card-image-wrapper');
-    const diff = card.offsetHeight - wrapper.offsetHeight;
-    const { top } = card.getBoundingClientRect();
-    const progress = top / window.innerHeight;
-    const yPos = diff * progress;
-    wrapper.style.transform = `translateY(${yPos}px)`;
-  }
-
-  const activateParallax = () => cards.forEach(parallax);
-
-  function init() {
-    activateParallax();
-    startScroll();
-  }
-
-  setupFetchPriorityObserver();
-
-  // Initialize immediately on DOMContentLoaded, don't wait for window.load
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() {
-      updateScroll();
-      activateParallax();
-    });
-  } else {
-    updateScroll();
-    activateParallax();
-  }
-  window.addEventListener('scroll', init, false);
-  window.addEventListener('resize', updateScroll, false);
-})();
-</script>
 <script nonce="{{ csp_nonce() }}">
 {{ lqip.lqip_script()|raw }}
 </script>

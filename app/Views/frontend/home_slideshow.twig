@@ -1,31 +1,46 @@
 {% extends "frontend/_layout.twig" %}
+{% set needs_gsap = false %}
 {% import "frontend/_lqip_macros.twig" as lqip %}
 {% import "frontend/_home_photo.twig" as photo %}
 
 {% block styles %}
-{% include 'frontend/_lcp_preload.twig' %}
+{% include 'frontend/_lcp_preload.twig' with { lcp_sizes: '100vw' } %}
 {{ lqip.lqip_styles()|raw }}
 <style nonce="{{ csp_nonce() }}">
   .show { position: relative; width: 100%; height: clamp(520px, 92svh, 1200px); overflow: hidden; background: #0b0b0c; }
-  .show-slide { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 1s ease-in-out; }
+  .show-slide { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .48s ease-in-out; }
   .show-slide.is-active { opacity: 1; pointer-events: auto; z-index: 1; }
   .show-slide img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .show-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 40%; pointer-events: none;
     background: rgba(11,11,12,.45); -webkit-mask-image: linear-gradient(to top, #000 35%, transparent);
             mask-image: linear-gradient(to top, #000 35%, transparent); }
-  .show-cap { position: absolute; left: clamp(1rem,5vw,4rem); bottom: clamp(1.5rem,6vh,4rem); z-index: 3; max-width: 40ch; }
+  .show-cap { position: absolute; left: clamp(1rem,5vw,4rem); bottom:clamp(4rem,9svh,6rem); right:1rem; overflow-wrap:anywhere; z-index: 3; max-width: 68ch; }
   .show-cap .k { font-size: .72rem; letter-spacing: .2em; text-transform: uppercase; color: #f59ec5; font-weight: 600; }
-  .show-cap .t { display: block; margin-top: .4rem; color: #fff; font-size: clamp(1.5rem,4vw,2.75rem); font-weight: 700; letter-spacing: -.02em; line-height: 1.1; text-shadow: 0 2px 12px rgba(0,0,0,.4); }
-  .show-count { position: absolute; top: clamp(1rem,4vh,2rem); right: clamp(1rem,5vw,3rem); z-index: 3; color: rgba(255,255,255,.85); font-size: .8rem; letter-spacing: .15em; font-variant-numeric: tabular-nums; }
+  .show-cap .t { display: block; margin-top: .4rem; color: #fff; font-family: var(--font-heading), Georgia, serif; font-size:clamp(2.35rem,5.5vw,6rem); font-weight: 500; letter-spacing: -.02em; line-height: 1.1; text-shadow: 0 2px 12px rgba(0,0,0,.4); }
+  .show-count { position: absolute; top: clamp(1rem,4vh,2rem); right: clamp(1rem,5vw,3rem); z-index: 3; color: #fff; background: rgba(0,0,0,.45); border-radius: 99px; padding: .3rem .8rem; font-size: .8rem; letter-spacing: .15em; font-variant-numeric: tabular-nums; }
   .show-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 4; width: 48px; height: 48px;
     display: flex; align-items: center; justify-content: center; color: #fff; background: rgba(0,0,0,.28);
-    border: 0; cursor: pointer; transition: background .2s ease; }
-  .show-nav:hover { background: rgba(215,2,97,.85); }
+    border: 1px solid #fff9; border-radius:50%; cursor:pointer; transition:background .2s ease; }
+  .show-nav:hover { background: rgba(0,0,0,.68); }
   .show-prev { left: clamp(.5rem,2vw,1.25rem); } .show-next { right: clamp(.5rem,2vw,1.25rem); }
-  .show-dots { position: absolute; bottom: clamp(1rem,4vh,2rem); left: 50%; transform: translateX(-50%); z-index: 4; display: flex; gap: 8px; }
-  .show-dot { width: 8px; height: 8px; border-radius: 9999px; background: rgba(255,255,255,.4); border: 0; cursor: pointer; padding: 0; transition: background .2s, transform .2s; }
-  .show-dot.is-active { background: #d70261; transform: scale(1.25); }
+  .show-dots { position:absolute; width:min(94%,420px); justify-content:center; bottom:12px; left: 50%; transform: translateX(-50%); z-index: 4; display:flex; }
+  .show-dot { flex:1; min-width:0; height:36px; display:grid; place-items:center; background:none; border:none; cursor:pointer; padding:0; }
+  .show-dot::before { content:""; width: 8px; height: 8px; border-radius: 9999px; background: rgba(255,255,255,.4); border: 0; cursor: pointer; padding: 0; transition: background .2s, transform .2s; }
+  .show-dot.is-active::before { background: #d70261; transform: scale(1.25); }
   @media (prefers-reduced-motion: reduce) { .show-slide { transition: none; } }
+  .show { height:max(430px,calc(100svh - var(--header-height,76px))); }
+  .show .show-scrim { background:linear-gradient(transparent,#000b); mask-image:none; height:60%; }
+  .show .show-cap { left:var(--folio-edge); bottom:clamp(90px,13svh,148px); max-width:76vw; }
+  .show .show-cap .t { font-family:var(--font-heading,Georgia),serif; font-size:clamp(2.65rem,6.6vw,7.5rem); letter-spacing:-.05em; }
+  .show .show-cap .k { color:white; }
+  .show .show-dots { width:auto; left:var(--folio-edge); right:calc(var(--folio-edge) + 60px); bottom:20px; transform:none; gap:4px; justify-content:flex-start; overflow-x:auto; scrollbar-width:none; }
+  .show .show-dot { min-width:28px; height:40px; }
+  .show-slide { touch-action:pan-y pinch-zoom; }
+  .show .show-dot::before { width:100%; height:2px; border-radius:0; }
+  .show .show-dot.is-active::before { background:white; transform:none; }
+  .show .show-count { top:30px; right:var(--folio-edge); text-shadow:0 1px 5px #000; }
+  .show-play { position:absolute; right:var(--folio-edge); bottom:16px; height:44px; width:44px; color:white; z-index:4; border:1px solid #fffa; border-radius:50%; }
+  @media(max-width:620px) { .show-nav { width:44px; height:44px; top:38%; } }
 </style>
 {% endblock %}
 
@@ -40,22 +55,25 @@
 <section class="show" id="slideshow" aria-roledescription="carousel" aria-label="{{ home_settings.hero_title|default(site_title)|e('html_attr') }}">
   {% for image in slides %}
   <a class="show-slide{% if loop.first %} is-active{% endif %}" href="{{ base_path }}/album/{{ image.album_slug|e('html_attr') }}"
-     role="group" aria-roledescription="slide" aria-label="{{ loop.index }} / {{ slides|length }}"{% if not loop.first %} aria-hidden="true"{% endif %}>
-    {{ photo.picture(image, base_path, '100vw', loop.index0, 3, '', '') }}
+     role="group" aria-roledescription="slide" aria-label="{{ loop.index }} / {{ slides|length }}"{% if not loop.first %} aria-hidden="true" inert{% endif %}>
+    {% if not loop.first %}<template>{% endif %}
+    {{ photo.picture(image, base_path, '100vw', loop.index0, slides|length, '', '') }}
+    {% if not loop.first %}</template>{% endif %}
     <span class="show-scrim"></span>
     <span class="show-cap">
-      <span class="k">{{ image.album_title|default('')|e }}</span>
+      {% if image.title and image.title != image.album_title %}<span class="k">{{ image.album_title|e }}</span>{% endif %}
       <span class="t">{{ image.title|default(image.album_title|default(home_settings.hero_title))|e }}</span>
     </span>
   </a>
   {% endfor %}
   <div class="show-count" aria-live="polite" aria-atomic="true"><span id="show-cur">01</span> / {{ '%02d'|format(slides|length) }}</div>
-  <button class="show-nav show-prev" type="button" aria-label="{{ trans('common.previous')|default('Previous') }}">
+  <button class="show-nav show-prev" type="button" aria-label="{{ trans('general.previous')|default('Previous') }}">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-  <button class="show-nav show-next" type="button" aria-label="{{ trans('common.next')|default('Next') }}">
+  <button class="show-nav show-next" type="button" aria-label="{{ trans('general.next')|default('Next') }}">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-  <div class="show-dots" role="tablist">
-    {% for image in slides %}<button class="show-dot{% if loop.first %} is-active{% endif %}" type="button" role="tab" aria-label="{{ loop.index }}"></button>{% endfor %}
+  <button type="button" class="show-play" aria-pressed="false" aria-label="{{ trans('home.pause_motion') }}">Ⅱ</button>
+  <div class="show-dots">
+    {% for image in slides %}<button class="show-dot{% if loop.first %} is-active{% endif %}" type="button" aria-label="{{ loop.index }}"></button>{% endfor %}
   </div>
 </section>
 {% else %}
@@ -74,21 +92,69 @@
   var slides = Array.prototype.slice.call(root.querySelectorAll('.show-slide'));
   var dots   = Array.prototype.slice.call(root.querySelectorAll('.show-dot'));
   var cur    = document.getElementById('show-cur');
-  if (slides.length < 2) return;
+  if (slides.length < 2) {
+    root.querySelectorAll('.show-nav,.show-dots,.show-play').forEach(el => el.style.display = 'none');
+    return;
+  }
   var i = 0, timer = null;
+  const play = root.querySelector('.show-play');
+  let paused = false;
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  play.hidden = reduce;
+  play.addEventListener('click', () => {
+    paused = !paused;
+    play.setAttribute('aria-pressed',String(paused));
+    play.textContent = paused ? '▶' : 'Ⅱ';
+    start();
+  });
+  function prepare(slide) {
+    const template = slide.querySelector('template');
+    if (template) template.replaceWith(template.content);
+  }
   function show(n){
     i = (n + slides.length) % slides.length;
-    slides.forEach(function(s,k){ var a = k===i; s.classList.toggle('is-active', a); s.setAttribute('aria-hidden', a?'false':'true'); });
-    dots.forEach(function(d,k){ d.classList.toggle('is-active', k===i); });
+    prepare(slides[i]);
+    if (!reduce && !navigator.connection?.saveData) prepare(slides[(i+1) % slides.length]);
+    slides.forEach(function(s,k){ var a = k===i; s.classList.toggle('is-active', a); s.inert = !a; s.setAttribute('aria-hidden', a?'false':'true'); });
+    dots.forEach(function(d,k){ d.classList.toggle('is-active', k===i); d.setAttribute('aria-pressed', String(k===i)); });
+    const dot = dots[i];
+    const strip = dot.parentElement;
+    if (dot.offsetLeft < strip.scrollLeft || dot.offsetLeft + dot.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollLeft = dot.offsetLeft - (strip.clientWidth - dot.offsetWidth) / 2;
+    }
     if (cur) cur.textContent = ('0'+(i+1)).slice(-2);
   }
   function next(){ show(i+1); } function prev(){ show(i-1); }
-  function start(){ if (reduce) return; stop(); timer = setInterval(next, 5000); }
+  function start(){ stop(); if (reduce || paused || document.hidden || (root.matches(":focus-within,:hover") && document.activeElement !== play)) return; timer = setInterval(next, 5000); }
   function stop(){ if (timer) { clearInterval(timer); timer = null; } }
   root.querySelector('.show-next').addEventListener('click', function(e){ e.preventDefault(); next(); start(); });
   root.querySelector('.show-prev').addEventListener('click', function(e){ e.preventDefault(); prev(); start(); });
   dots.forEach(function(d,k){ d.addEventListener('click', function(){ show(k); start(); }); });
+  let swipe;
+  root.addEventListener('pointerdown', event => {
+    swipe = null;
+    if (!event.isPrimary || event.pointerType !== 'touch' || !event.target.closest('.show-slide')) return;
+    swipe = { id:event.pointerId, x:event.clientX, y:event.clientY };
+    stop();
+  });
+  root.addEventListener('pointercancel', () => { swipe = null; start(); });
+  root.addEventListener('pointerup', event => {
+    if (swipe?.id !== event.pointerId) return;
+    const dx = event.clientX - swipe.x;
+    const dy = event.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) > Math.max(40, Math.abs(dy) * 1.4)) {
+      // Ignore the synthetic click following a swipe, but allow the next tap.
+      root.addEventListener('click', suppressSwipeClick, {capture:true, once:true});
+      root.addEventListener('pointerdown', clearSwipeClick, {once:true});
+      dx < 0 ? next() : prev();
+    }
+    start();
+  });
+  function suppressSwipeClick(event) {
+    if (event.detail && event.target.closest('.show-slide')) event.preventDefault();
+  }
+  function clearSwipeClick() { root.removeEventListener('click', suppressSwipeClick, true); }
   root.addEventListener('mouseenter', stop); root.addEventListener('mouseleave', start);
   document.addEventListener('keydown', function(e){
     // Ignore arrow keys while the user is typing or interacting with a control,
@@ -97,6 +163,10 @@
     if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
     if (e.key==='ArrowRight'){ next(); start(); } else if (e.key==='ArrowLeft'){ prev(); start(); }
   });
+  root.addEventListener('focusin', stop);
+  root.addEventListener('focusout', function(){ requestAnimationFrame(start); });
+  document.addEventListener('visibilitychange', start);
+  show(0);
   start();
 })();
 </script>

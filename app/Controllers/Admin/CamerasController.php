@@ -46,19 +46,10 @@ class CamerasController extends BaseController
 
     public function index(Request $request, Response $response): Response
     {
-        $page = max(1, (int)($request->getQueryParams()['page'] ?? 1));
-        $per = 10;
-        $off = ($page - 1) * $per;
-        $pdo = $this->db->pdo();
-        $total = (int)$pdo->query('SELECT COUNT(*) FROM cameras')->fetchColumn();
-        $stmt = $pdo->prepare('SELECT id, make, model, type FROM cameras ORDER BY make, model LIMIT :l OFFSET :o');
-        $stmt->bindValue(':l', $per, \PDO::PARAM_INT);
-        $stmt->bindValue(':o', $off, \PDO::PARAM_INT);
-        $stmt->execute();
-        return $this->view->render($response, 'admin/cameras/index.twig', [
-            'items' => $stmt->fetchAll(), 'page' => $page, 'pages' => (int)ceil(max(0, $total) / $per),
-            'camera_types' => self::CAMERA_TYPES
-        ]);
+        $catalog = new \App\Services\MetadataCatalog($this->db);
+        return $this->view->render($response, 'admin/cameras/index.twig',
+            $catalog->page('cameras', $request->getQueryParams()) + ['camera_types' => self::CAMERA_TYPES]
+        );
     }
 
     public function create(Request $request, Response $response): Response

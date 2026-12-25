@@ -44,8 +44,7 @@
 </div>
 {% endif %}
 
-<!-- Upload Plugin -->
-<div class="card mb-6">
+<details class="home-section mb-4"><summary>{{ trans('admin.plugins.upload_plugin') }}</summary><div>
   <div class="p-6 border-b border-gray-200">
     <h2 class="text-lg font-semibold text-gray-900">
       <i class="fas fa-upload text-gray-700 mr-2"></i>{{ trans('admin.plugins.upload_plugin') }}
@@ -76,7 +75,9 @@
   </div>
 </div>
 
-<!-- Plugin List -->
+</details>
+<input type="search" class="input" data-filter-items=".plugin-record" placeholder="{{ trans('admin.workspace.find') }}" aria-label="{{ trans('admin.workspace.find') }}">
+  <!-- Plugin List -->
 <div class="card">
   <div class="p-6 border-b border-gray-200">
     <h2 class="text-lg font-semibold text-gray-900">{{ trans('admin.plugins.available_plugins') }}</h2>
@@ -86,7 +87,7 @@
   {% if plugins|length > 0 %}
     <div class="divide-y divide-gray-200">
       {% for slug, plugin in plugins %}
-        <div class="p-6 hover:bg-gray-50 transition-colors">
+        <div class="plugin-record">
           <div class="flex items-start justify-between">
             <!-- Plugin Info -->
             <div class="flex-1">

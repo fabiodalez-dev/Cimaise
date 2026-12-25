@@ -14,13 +14,7 @@
     <meta name="keywords" content="{{ site_keywords|e('html_attr') }}">
     {% endif %}
 
-    <!-- Favicon & App Icons -->
-    {# FaviconService writes /favicon.ico as a PNG (GD imagepng, .ico extension for
-       legacy compatibility), so declare the accurate MIME to satisfy validators. #}
-    <link rel="icon" type="image/png" href="{{ base_path }}/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ base_path }}/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="{{ base_path }}/favicon-16x16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ base_path }}/apple-touch-icon.png">
+    {% include '_favicons.twig' %}
 
     <!-- PWA Manifest & Meta Tags -->
     <link rel="manifest" href="{{ base_path }}/site.webmanifest">
@@ -92,6 +86,10 @@
     {# Search engine site verification (optional) #}
     {% if google_verification|default('') %}<meta name="google-site-verification" content="{{ google_verification|e('html_attr') }}">{% endif %}
     {% if bing_verification|default('') %}<meta name="msvalidate.01" content="{{ bing_verification|e('html_attr') }}">{% endif %}
+
+    {% if galleries_listing|default(false) and (schema.schema_enabled ?? true) %}
+      {% include 'frontend/_gallery_listing_schema.twig' %}
+    {% endif %}
 
     {# Organization/Person JSON-LD from SEO settings (if provided).
        Built as a Twig map + json_encode so the @id is a STABLE site identity
@@ -201,8 +199,8 @@
     <!-- Custom styles (Vite-bundled) -->
     <link href="{{ vite_asset('frontend.css') }}" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}">
-    <script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/header-search.js?v={{ app_version }}"></script>
+    <link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}-mobile">
+    <script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/header-search.js?v={{ app_version }}-mobile"></script>
 
     <!-- Custom CSS (Frontend Only) -->
     {% if custom_css|default('') is not empty %}
@@ -224,13 +222,6 @@
         [data-theme-icon="dark"] { display: inline-block !important; }
         html.dark [data-theme-icon="dark"] { display: none !important; }
         html.dark [data-theme-icon="light"] { display: inline-block !important; }
-
-        /* Mobile menu scroll lock: while the menu is open, freeze the page
-           behind it so only the menu scrolls (and stop scroll-chaining from
-           the menu to the body when it reaches its end). */
-        html.mobile-menu-open,
-        html.mobile-menu-open body { overflow: hidden; }
-        #mobile-menu { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
     </style>
 
     {% if page_custom_css is defined and page_custom_css %}
@@ -244,7 +235,7 @@
     {% include 'frontend/_page_transitions.twig' %}
     {% block styles %}{% endblock %}
 </head>
-<body class="min-h-full bg-white text-black font-sans antialiased{% if admin_logged_in|default(false) and not (layout_preview ?? false) %} has-admin-bar{% endif %}">
+<body{% if home_settings.template|default('') %} data-home-template="{{ home_settings.template }}"{% endif %} class="min-h-full bg-white text-black font-sans antialiased{% if admin_logged_in|default(false) and not (layout_preview ?? false) %} has-admin-bar{% endif %}">
     {# Keyboard/screen-reader users: jump past header + nav straight to content #}
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[10000] focus:bg-white focus:text-black focus:px-4 focus:py-2 focus:rounded-md focus:shadow-lg">{{ trans('nav.skip_to_content', {}, 'Skip to content') }}</a>
     {# The layout editor preview shows the page as visitors see it, and never counts as a visit. #}
@@ -255,8 +246,9 @@
     {# A category is visible if it has albums OR has children with albums #}
     {% set filtered_parent_categories = parent_categories|default([])|filter(c => c.albums_count > 0 or c.children|filter(ch => ch.albums_count > 0)|length > 0) %}
 
+    {% set home_link = base_path ~ '/' ~ (preview_home|default('') ? '?template=' ~ preview_home|url_encode : '') %}
     <!-- Header -->
-    <header class="border-b border-gray-200 sticky top-0 bg-white/95 backdrop-blur-md z-50" id="main-header">
+    <header class="border-b border-gray-200 sticky top-0 bg-white z-50" id="main-header">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between items-center py-5 site-search-row">
                 <!-- Left: Logo and Desktop Navigation -->
@@ -264,7 +256,7 @@
                     {# div, not h1: the page content provides the single per-page h1;
                        a second h1 in the site header breaks the heading outline #}
                     <div class="text-xl font-semibold">
-                        <a href="{{ base_path }}/" class="hover:text-gray-600 transition-colors duration-200 flex items-center gap-3">
+                        <a href="{{ home_link }}" class="hover:text-gray-600 transition-colors duration-200 flex items-center gap-3">
                             {% if logo_type == 'image' and site_logo %}
                               {% include 'frontend/_site_logo.twig' with { logo_class: 'h-12 w-auto' } %}
                             {% else %}
@@ -275,7 +267,7 @@
                     
                     <!-- Desktop Navigation -->
                     <nav class="hidden lg:flex items-center gap-6" id="desktop-nav">
-                        <a href="{{ base_path }}/" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.home') }}</a>
+                        <a href="{{ home_link }}" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.home') }}</a>
                         <a href="{{ base_path }}/galleries" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.galleries') }}</a>
                         <a href="{% if about_url starts with '/' %}{{ base_path }}{{ about_url }}{% else %}{{ about_url }}{% endif %}" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ about_menu_label|default(trans('nav.about'), true)|e }}</a>
 
@@ -302,7 +294,7 @@
                                             <a href="{{ base_path }}/category/{{ category.slug }}" class="block hover:no-underline">
                                                 <div class="relative aspect-[4/3] overflow-hidden rounded-lg mb-3 bg-gray-50 transition-all duration-300 group-hover:shadow-lg">
                                                     {% if category.image_path and category.image_path != '' %}
-                                                        <img src="{{ base_path }}{{ category.image_path }}" alt="{{ category.name|e }}" 
+                                                        <img src="{{ base_path }}{{ category.image_path }}" loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}" decoding="async" alt="{{ category.name|e }}"
                                                              class="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
                                                              data-fallback="hide">
                                                     {% else %}
@@ -443,7 +435,7 @@
             <div class="px-2 py-4 space-y-4">
                 <!-- Main Navigation -->
                 <div class="px-2 space-y-1">
-                    <a href="{{ base_path }}/" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.home') }}</a>
+                    <a href="{{ home_link }}" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.home') }}</a>
                     <a href="{{ base_path }}/galleries" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.galleries') }}</a>
                     <a href="{% if about_url starts with '/' %}{{ base_path }}{{ about_url }}{% else %}{{ about_url }}{% endif %}" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ about_menu_label|default(trans('nav.about'), true)|e }}</a>
 
@@ -468,7 +460,7 @@
                                     <a href="{{ base_path }}/category/{{ category.slug }}" class="flex-grow flex items-center gap-4 p-3 w-full">
                                         {% if category.image_path and category.image_path != '' %}
                                             <div class="w-10 h-10 rounded-md overflow-hidden bg-gray-100 flex-shrink-0">
-                                                <img src="{{ base_path }}{{ category.image_path }}" alt="{{ category.name|e }}" class="w-full h-full object-cover" data-fallback="hide">
+                                                <img src="{{ base_path }}{{ category.image_path }}" loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}" decoding="async" alt="{{ category.name|e }}" class="w-full h-full object-cover" data-fallback="hide">
                                             </div>
                                         {% else %}
                                             <div class="w-10 h-10 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
@@ -498,7 +490,7 @@
                                 <a href="{{ base_path }}/category/{{ category.slug }}" class="flex items-center gap-4 text-sm font-medium text-gray-900 hover:bg-gray-50 transition-colors duration-200 p-3 rounded-md">
                                     {% if category.image_path and category.image_path != '' %}
                                         <div class="w-10 h-10 rounded-md overflow-hidden bg-gray-100 flex-shrink-0">
-                                            <img src="{{ base_path }}{{ category.image_path }}" alt="{{ category.name|e }}" class="w-full h-full object-cover" data-fallback="hide">
+                                            <img src="{{ base_path }}{{ category.image_path }}" loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}" decoding="async" alt="{{ category.name|e }}" class="w-full h-full object-cover" data-fallback="hide">
                                         </div>
                                     {% else %}
                                         <div class="w-10 h-10 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
@@ -559,8 +551,11 @@
     </script>
 
     <!-- Main content -->
-    <main id="main-content">
+    <main id="main-content"{% if galleries_listing|default(false) %} class="folio-archive"{% elseif home_settings is defined %} class="folio-index"{% elseif album is defined %} class="folio-album"{% endif %}>
         {% block content %}{% endblock %}
+        {% if galleries_listing|default(false) and gallery_total is defined %}
+            {% include 'frontend/_gallery_pages.twig' %}
+        {% endif %}
     </main>
 
     <!-- Footer -->
@@ -643,9 +638,9 @@
             }|json_encode|raw }}
         };
     </script>
-    <script nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/frontend-layout.js?v={{ app_version|default('0')|e('url') }}"></script>
+    <script nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/frontend-layout.js?v={{ app_version|default('0')|e('url') }}-mobile"></script>
 
-    <!-- Smooth Scroll (Lenis) - Deferred (progressive enhancement) -->
+    <!-- Link prefetch -->
     <script nonce="{{ csp_nonce() }}" type="module" src="{{ vite_asset('js/smooth-scroll.js') }}"></script>
 
     <!-- Analytics Tracking (Cookieless) - Deferred (not critical for initial render) -->
