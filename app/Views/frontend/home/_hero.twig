@@ -10,7 +10,12 @@
       </div>
     {% endfor %}
     <div class="folio-cover-copy">
-      <h1 id="cover-title" class="{{ (home_settings.hero_show_title ?? true) ? 'text-4xl md:text-6xl' : 'sr-only' }}">{{ home_settings.hero_title|default('Portfolio')|e }}</h1>
+      {# A hidden title must not reach the page: the site title keeps the heading. #}
+      {% if home_settings.hero_show_title ?? true %}
+        <h1 id="cover-title" class="text-4xl md:text-6xl">{{ home_settings.hero_title|default('Portfolio')|e }}</h1>
+      {% else %}
+        <h1 id="cover-title" class="sr-only">{{ site_title|default('Portfolio')|e }}</h1>
+      {% endif %}
       {% if (home_settings.hero_show_text ?? true) and home_settings.hero_subtitle|default('') %}
         <p>{{ home_settings.hero_subtitle }}</p>
       {% endif %}
@@ -31,5 +36,5 @@
     {% endif %}
   </section>
 {% else %}
-  <h1 class="sr-only">{{ home_settings.hero_title|default(site_title)|e }}</h1>
+  <h1 class="sr-only">{{ site_title|default('Portfolio')|e }}</h1>
 {% endif %}
