@@ -24,13 +24,19 @@ for (const [family, count] of Object.entries(families)) {
                 if (family === 'page') await expect(frame.locator('#images-gallery')).toHaveAttribute('data-photo-model','quiet-masonry');
                 const previous = await page.locator('#ap-open').getAttribute('href');
                 const gap = page.locator('[name="options[gap]"]');
-                await gap.evaluate(el => {el.closest('details').open = true;});
-                await gap.fill('13');
+                // Full-screen homes show one photo at a time: they offer no gap.
+                const hasGap = await gap.count() > 0;
+                expect(hasGap).toBe(!['snap','slideshow'].includes(model));
+                if (hasGap) {
+                    await gap.evaluate(el => {el.closest('details').open = true;});
+                    await gap.fill('13');
+                }
                 await page.selectOption('#ap-device','Mobile');
-                await page.locator('[name="options[gapMobile]"]').fill('7');
+                if (hasGap) await page.locator('[name="options[gapMobile]"]').fill('7');
+                else await page.waitForTimeout(1600); // the same look is not sent twice within 1.5 s
                 await page.locator('#ap-after').click();
                 await expect(page.locator('#ap-open')).not.toHaveAttribute('href',previous);
-                await expect(frame.locator(target)).toHaveAttribute('data-ap-gap','7');
+                if (hasGap) await expect(frame.locator(target)).toHaveAttribute('data-ap-gap','7');
                 await page.waitForFunction(() => {
                     const f = document.querySelector('.ap-canvas iframe');
                     return !f.hasAttribute('aria-busy') && f.contentDocument?.URL === f.src &&
@@ -41,7 +47,7 @@ for (const [family, count] of Object.entries(families)) {
                     return el.scrollWidth - el.clientWidth;
                 })).toBeLessThanOrEqual(0);
                 await page.selectOption('#ap-size','1440');
-                await expect(frame.locator(target)).toHaveAttribute('data-ap-gap','13');
+                if (hasGap) await expect(frame.locator(target)).toHaveAttribute('data-ap-gap','13');
                 if (family === 'page' || family === 'photo') {
                     await expect(frame.locator('.series-link[data-image-id]').first()).toBeAttached();
                     const ids = await frame.locator('.series-link[data-image-id]').evaluateAll(links => links.map(a => a.dataset.imageId));
