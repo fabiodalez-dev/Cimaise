@@ -60,8 +60,8 @@
     </picture>
     {% endif %}
     {% set nativeOverlay = kind in ['creative_layout','magazine','drift-scape','strip-grid'] %}
-    {% set below = pic.position is defined ? pic.position=='below' : nativeLegend %}
     {% set nativeLegend = kind in ['caption-rail','polaroid-gallery','masonry_portfolio','signal'] or (kind=='grid' and template_settings.show_captions and label) %}
+    {% set below = pic.position is defined ? pic.position=='below' : nativeLegend %}
     {% set hasNumber = pic.numbers is defined ? pic.numbers!='off' : nativeOverlay or nativeLegend %}
     {% set indexText = number ~ ((pic.numbers ?? (nativeOverlay ? 'total' : 'index'))=='total' ? ' / '~('%02d'|format(loop.length)) : '') %}
     {% set display = pic.caption ?? pic.title ?? 'default' %}

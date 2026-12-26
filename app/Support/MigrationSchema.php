@@ -31,7 +31,7 @@ final class MigrationSchema
         }
         $columns = [];
         if ($this->db->isSqlite()) {
-            foreach (['albums', 'album_layouts', 'analytics_pageviews'] as $table) {
+            foreach (['social_networks', 'collections', 'albums', 'album_layouts', 'analytics_pageviews'] as $table) {
                 foreach ($this->db->query("PRAGMA table_info($table)")->fetchAll(PDO::FETCH_ASSOC) as $column) {
                     $columns[$table][$column['name']] = $column['type'];
                 }
@@ -39,7 +39,7 @@ final class MigrationSchema
         } else {
             $rows = $this->db->query(
                 "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.columns
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('albums', 'album_layouts', 'analytics_pageviews', 'images')"
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('social_networks', 'collections', 'albums', 'album_layouts', 'analytics_pageviews', 'images')"
             )->fetchAll(PDO::FETCH_NUM);
             foreach ($rows as [$table, $name, $type]) {
                 $columns[$table][$name] = $type;
@@ -47,6 +47,12 @@ final class MigrationSchema
         }
 
         $missing = [];
+        if (!isset($columns['social_networks'])) {
+            $missing['1.1.0'] = '1.0.2';
+        }
+        if (!isset($columns['collections'])) {
+            $missing['1.4.0'] = '1.3.0';
+        }
         if (!isset($columns['albums']['show_equipment'])) {
             $missing['1.4.24'] = '1.4.23';
         }

@@ -217,4 +217,34 @@ final class HomeImageDiversityTest extends TestCase
         self::assertFalse($this->images->getMoreImages([], [], 12)['hasMore']);
         self::assertFalse($this->images->getMoreMasonryImages([], 12)['hasMore']);
     }
+
+    public function testChosenOrderAppliesToTheWholeLibraryInPhotoMode(): void
+    {
+        for ($album = 1; $album <= 10; $album++) {
+            $this->db->execute('UPDATE albums SET published_at = ? WHERE id = ?', [sprintf('2026-01-%02d 00:00:00', $album), $album]);
+        }
+        $settings = new App\Services\SettingsService($this->db);
+        try {
+            foreach (['slideshow', 'split', 'classic', 'modern'] as $template) {
+                $settings->set("appearance.home.$template", ['sort' => 'latest']);
+                $images = $this->images->homeBatch(['template' => $template, 'content_mode' => 'photos'], false)['images'];
+                $albums = array_map(intval(...), array_column($images, 'album_id'));
+                self::assertSame(10, $albums[0], $template);
+                $sorted = $albums;
+                rsort($sorted);
+                self::assertSame($sorted, $albums, $template);
+            }
+            $first = $this->images->getInitialImages(4, false, 'classic', 'latest');
+            self::assertSame([10, 9, 8, 7], $first['shownAlbumIds']);
+            $next = $this->images->getMoreImages($first['shownImageIds'], $first['shownAlbumIds'], 3, false, 'classic', 'latest');
+            self::assertSame([6, 5, 4], $next['newAlbumIds']);
+
+            $settings->set('appearance.home.classic', ['lanes' => 6]);
+            self::assertCount(24, $this->images->homeBatch(['template' => 'classic', 'content_mode' => 'photos'], false)['images']);
+            $settings->set('appearance.home.modern', ['limit' => 40]);
+            self::assertCount(40, $this->images->homeBatch(['template' => 'modern', 'content_mode' => 'photos'], false)['images']);
+        } finally {
+            $settings->clearCache();
+        }
+    }
 }

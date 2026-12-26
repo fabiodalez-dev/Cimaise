@@ -24,13 +24,15 @@
       <button id="clear-filters" type="button" data-reset inert>{{ clear_text }}</button>
       <label class="archive-sort"><span class="sr-only">{{ trans('filter.sort') }}</span>
         <select name="sort" id="filter-sort">
-          <option value="series" {% if active_filters.sort|default('series') == 'series' %}selected{% endif %}>{{ trans('filter.sort_series', {}, 'Series first') }}</option>
-          <option value="published_desc" {% if active_filters.sort == 'published_desc' %}selected{% endif %}>{{ trans('filter.sort_latest') }}</option>
-          <option value="published_asc" {% if active_filters.sort == 'published_asc' %}selected{% endif %}>{{ trans('filter.sort_oldest') }}</option>
-          <option value="title_asc" {% if active_filters.sort == 'title_asc' %}selected{% endif %}>{{ trans('filter.sort_title_asc') }}</option>
-          <option value="title_desc" {% if active_filters.sort == 'title_desc' %}selected{% endif %}>{{ trans('filter.sort_title_desc') }}</option>
-          <option value="shoot_date_desc" {% if active_filters.sort == 'shoot_date_desc' %}selected{% endif %}>{{ trans('filter.sort_date_new') }}</option>
-          <option value="shoot_date_asc" {% if active_filters.sort == 'shoot_date_asc' %}selected{% endif %}>{{ trans('filter.sort_date_old') }}</option>
+          {# The default comes first: the script takes the first option as "not sorted". #}
+          {% set sorts = {
+            series:trans('filter.sort_series', {}, 'Series first'), published_desc:trans('filter.sort_latest'),
+            published_asc:trans('filter.sort_oldest'), title_asc:trans('filter.sort_title_asc'), title_desc:trans('filter.sort_title_desc'),
+            shoot_date_desc:trans('filter.sort_date_new'), shoot_date_asc:trans('filter.sort_date_old')
+          } %}
+          {% for key, name in {(default_sort):sorts[default_sort]}|merge(sorts) %}
+            <option value="{{ key }}" {% if active_filters.sort|default(default_sort) == key %}selected{% endif %}>{{ name }}</option>
+          {% endfor %}
         </select>
       </label>
     {% endif %}

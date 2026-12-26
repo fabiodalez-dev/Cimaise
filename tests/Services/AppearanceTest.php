@@ -35,14 +35,16 @@ final class AppearanceTest extends TestCase
         foreach ($families as $family => $models) {
             foreach ($models as $model => $keys) {
                 $fields = Appearance::fields($family, $model);
-                $sample = ['gapMobile'=>'0'];
+                $sample = isset($fields['gapMobile']) ? ['gapMobile'=>'0'] : [];
                 foreach (explode(' ', $keys) as $key) {
                     $sample[$key] = $fields[$key][0];
                 }
                 $saved = Appearance::patch(['future'=>false], $sample, $fields);
-                self::assertSame(0, $saved['gapMobile']);
                 self::assertFalse($saved['future']);
-                self::assertArrayNotHasKey('gapMobile', Appearance::patch($saved, ['gapMobile'=>''], $fields));
+                if (isset($fields['gapMobile'])) {
+                    self::assertSame(0, $saved['gapMobile']);
+                    self::assertArrayNotHasKey('gapMobile', Appearance::patch($saved, ['gapMobile'=>''], $fields));
+                }
             }
         }
     }
@@ -89,6 +91,54 @@ final class AppearanceTest extends TestCase
             } catch (InvalidArgumentException $exception) {
                 self::assertContains($exception->getMessage(), ['field','range','choice']);
             }
+        }
+    }
+
+    public function testArchiveOrderKeepsOldSitesAndFollowsTheYearHeadings(): void
+    {
+        self::assertSame('series', Appearance::archiveSort($this->settings, 'classic'));
+        $this->settings->set('appearance.profile', 'legacy');
+        self::assertSame('published_desc', Appearance::archiveSort($this->settings, 'classic'));
+        self::assertSame('shoot_date_desc', Appearance::archiveSort($this->settings, 'chronicle'));
+        $this->settings->set('appearance.archive.chronicle', ['dateSource' => 'published']);
+        self::assertSame('published_desc', Appearance::archiveSort($this->settings, 'chronicle'));
+    }
+
+    public function testLegacyHomeKeepsTheAlbumTitleAsLabel(): void
+    {
+        $this->settings->set('appearance.profile', 'legacy');
+        self::assertArrayNotHasKey('source', (new Appearance($this->settings))->resolve('home', 'justified'));
+    }
+
+    public function testEditorStartsFromTheAlbumAndListsDrafts(): void
+    {
+        $db = new Database(database: ':memory:', isSqlite: true);
+        $db->pdo()->exec(file_get_contents(dirname(__DIR__, 2) . '/database/schema.sqlite.sql'));
+        $photo = (int) $db->query("SELECT id FROM templates WHERE slug = 'masonry-full'")->fetchColumn();
+        $db->pdo()->exec("INSERT INTO albums(id,title,slug,category_id,is_published,album_page_template,template_id) VALUES
+            (7,'Public','public',1,1,NULL,NULL), (8,'Draft','draft',1,0,'hero',$photo)");
+        $seen = [];
+        $twig = $this->createStub(Slim\Views\Twig::class);
+        $twig->method('render')->willReturnCallback(static function ($response, $template, $data) use (&$seen) {
+            $seen = $data;
+            return $response;
+        });
+        $session = $_SESSION ?? [];
+        $_SESSION = ['admin_role' => 'admin'];
+        try {
+            $controller = new App\Controllers\Admin\AppearanceController($db, $twig);
+            foreach (['page' => 'hero', 'photo' => 'masonry-full'] as $family => $model) {
+                $request = (new Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('GET', '/admin/appearance')
+                    ->withQueryParams(['family' => $family, 'album' => '8', 'local' => '1']);
+                $controller->editor($request, new Slim\Psr7\Response());
+                self::assertSame($model, $seen['model']);
+                self::assertTrue($seen['local']);
+                self::assertSame(8, $seen['selected']);
+                self::assertArrayHasKey($seen['saved_preview'], $_SESSION['ap_previews']);
+                self::assertSame([8, 7], array_map(intval(...), array_column($seen['albums'], 'id')));
+            }
+        } finally {
+            $_SESSION = $session;
         }
     }
 }

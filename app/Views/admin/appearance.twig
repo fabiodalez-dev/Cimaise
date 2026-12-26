@@ -205,7 +205,11 @@ async function preview(original=false){
   const pair=$('pair')?.value;
   if(family==='page' && pair && ids[pair])url.searchParams.set('template',ids[pair]);
   if(family==='photo' && pair)url.searchParams.set('page_template',['classic','hero','magazine'].includes(pair)?pair:'custom_'+pair);
-  const data=await send('preview',original);
+  // A read-only user (the public demo) cannot send a draft, but can look at the saved one.
+  const data=await send('preview',original).catch(e=>{
+    if(e.message==='403'&&(original||!dirty))return {token:'{{ saved_preview }}'};
+    throw e;
+  });
   if(seq!==sequence)return;
   url.searchParams.set('ap_preview',data.token);$('open').href=url.href;frame.src=url.href;
   $('before').className=original?'btn-primary':'btn-secondary';$('after').className=original?'btn-secondary':'btn-primary';

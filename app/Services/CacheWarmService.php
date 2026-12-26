@@ -365,6 +365,7 @@ class CacheWarmService
         }
 
         // Get albums (public view = exclude NSFW and password-protected)
+        $defaultSort = Appearance::archiveSort($this->settings, 'classic');
         $stmt = $pdo->prepare('
             SELECT
                 a.*,
@@ -374,7 +375,7 @@ class CacheWarmService
             FROM albums a
             JOIN categories c ON c.id = a.category_id
             WHERE a.is_published = 1 AND a.is_nsfw = 0 AND (a.password_hash IS NULL OR a.password_hash = \'\')
-            ORDER BY ' . PageCacheService::SERIES_ORDER . ', a.id DESC
+            ORDER BY ' . PageCacheService::GALLERY_ORDERS[$defaultSort] . ', a.id DESC
             LIMIT ' . PageCacheService::GALLERIES_PER_PAGE);
         $stmt->execute();
         $albums = $stmt->fetchAll();

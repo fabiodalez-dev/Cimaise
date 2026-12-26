@@ -1,5 +1,5 @@
 {% set af = ap_page is defined ? 'page' : (archive is defined ? 'archive' : (home_settings.template is defined ? 'home' : 'section')) %}
-{% set am = ap_page ?? archive ?? home_settings.template ?? ap_section ?? 'navigation' %}
+{% set am = ap_page ?? archive ?? home_settings.template ?? ap_section ?? 'generic' %}
 {% set ap = appearance is defined ? appearance.resolve(af,am,album.id|default(0)) : {} %}
 <!DOCTYPE html>
 <html{% if appearance_preview|default(false) %} data-ap-preview{% endif %} data-surface="{{ af }}" data-model="{{ am }}" {% include 'frontend/_appearance_attrs.twig' with {options:ap} only %} lang="{{ site_language|default(lang|default('en'))|e('html_attr') }}" class="no-js{% if dark_mode|default(false) %} dark{% endif %}">

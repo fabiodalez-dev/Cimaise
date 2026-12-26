@@ -31,16 +31,29 @@ final class AppearanceController extends BaseController
             'page'=>preg_replace('/^custom_/', '', (string)$svc->get('gallery.page_template','classic')),
             'photo'=>array_search((int)$svc->get('gallery.default_template_id'),$photoIds,true) ?: 'grid-classica',
         ];
-        $model = is_string($args['model'] ?? null) ? $args['model'] : ($active[$family] ?? 'category');
+        $albumId = (int)($args['album'] ?? 0);
+        $album = null;
+        if ($albumId > 0) {
+            $stmt = $this->db->pdo()->prepare('SELECT template_id, album_page_template FROM albums WHERE id = ?');
+            $stmt->execute([$albumId]);
+            $album = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+        }
+        // The link on an album names no model: start from the one that album uses.
+        $own = null;
+        if ($album && !empty($args['local'])) {
+            $own = match ($family) {
+                'page' => preg_replace('/^custom_/', '', (string) $album['album_page_template']) ?: null,
+                'photo' => array_search((int) $album['template_id'], $photoIds, true) ?: null,
+                default => null,
+            };
+        }
+        $model = is_string($args['model'] ?? null) ? $args['model'] : ($own ?? $active[$family] ?? 'category');
         if ($family === 'site') $model = 'site';
         elseif ($model !== 'all' && !isset($models[$family][$model])) $model = array_key_first($models[$family]);
         $scope = $family === 'site' || $model === 'all' ? $family : "$family.$model";
-        $albumId = (int)($args['album'] ?? 0);
         $local = $albumId > 0 && !empty($args['local']) && in_array($family,['photo','page'],true) && $model !== 'all';
         if ($local) {
-            $stmt = $this->db->pdo()->prepare('SELECT id FROM albums WHERE id = ?');
-            $stmt->execute([$albumId]);
-            if (!$stmt->fetchColumn()) return $response->withStatus(404);
+            if (!$album) return $response->withStatus(404);
             $scope = "album.$albumId.$scope";
         }
         $key = "appearance.$scope";
@@ -65,10 +78,7 @@ final class AppearanceController extends BaseController
                 return $response->withStatus(422);
             }
             if ($action === 'preview') {
-                $token = bin2hex(random_bytes(16));
-                $_SESSION['ap_previews'] = array_slice($_SESSION['ap_previews'] ?? [], -5, null, true);
-                $_SESSION['ap_previews'][$token] = ['scope'=>$scope,'values'=>$next,'expires'=>time()+1800];
-                return $this->jsonResponse($response, ['token'=>$token]);
+                return $this->jsonResponse($response, ['token'=>self::draft($scope,$next)]);
             }
             if (($data['revision'] ?? '') !== self::revision($values)) return $response->withStatus(409);
             if ($action === 'restore') {
@@ -87,7 +97,10 @@ final class AppearanceController extends BaseController
             HtmlPageCache::forApp()->clear();
             return $this->jsonResponse($response, ['saved'=>true]);
         }
-        $albums = $this->db->query('SELECT id,slug,title FROM albums WHERE is_published=1 ORDER BY title,id')->fetchAll(\PDO::FETCH_ASSOC);
+        // The requested album is listed even as a draft, or the picker would point at another one.
+        $stmt = $this->db->pdo()->prepare('SELECT id,slug,title FROM albums WHERE is_published=1 OR id=? ORDER BY title,id');
+        $stmt->execute([$albumId]);
+        $albums = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         $albumId = $albumId ?: (int)($albums[0]['id'] ?? 0);
         $resolved = (new Appearance($svc))->resolve($family,$model,$local ? $albumId : 0);
         $previewPaths = [];
@@ -100,11 +113,25 @@ final class AppearanceController extends BaseController
         return $this->view->render($response->withHeader('Cache-Control','private, no-store'), 'admin/appearance.twig', [
             'family'=>$family,'model'=>$model,'models'=>$models,'fields'=>$fields,'values'=>$values,'resolved'=>$resolved,
             'albums'=>$albums,'selected'=>$albumId,'local'=>$local,'active'=>$active,'can_activate'=>$canActivate,
-            'revision'=>self::revision($values),'has_backup'=>is_array($backup),'paths'=>$previewPaths,
+            'revision'=>self::revision($values),'saved_preview'=>self::draft($scope,$values),'has_backup'=>is_array($backup),'paths'=>$previewPaths,
             'photo_ids'=>$photoIds,'installed_pages'=>$pages,'profile'=>$svc->get('appearance.profile','legacy'),
         ]);
     }
 
+    /**
+     * Keep a look in the session and return the key that shows it.
+     *
+     * @param array<string, mixed> $values
+     */
+    private static function draft(string $scope, array $values): string
+    {
+        $token = bin2hex(random_bytes(16));
+        $_SESSION['ap_previews'] = array_slice($_SESSION['ap_previews'] ?? [], -5, null, true);
+        $_SESSION['ap_previews'][$token] = ['scope'=>$scope,'values'=>$values,'expires'=>time()+1800];
+        return $token;
+    }
+
+    /** @param array<string, mixed> $values */
     private static function revision(array $values): string
     {
         return hash('sha256',json_encode($values,JSON_THROW_ON_ERROR));

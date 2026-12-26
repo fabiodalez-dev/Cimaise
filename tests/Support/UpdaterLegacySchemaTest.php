@@ -36,4 +36,21 @@ final class UpdaterLegacySchemaTest extends TestCase
         self::assertSame('^' . $minimum, $composer['require']['php']);
         self::assertSame($minimum . '.0', $release['php_minimum']);
     }
+
+    public function testHandCopiedOldSchemasAreNotTakenForCurrent(): void
+    {
+        $db = new Database(database: ':memory:', isSqlite: true);
+        $db->pdo()->exec((string) file_get_contents(dirname(__DIR__, 2) . '/database/schema.sqlite.sql'));
+        $schema = new App\Support\MigrationSchema($db);
+        self::assertSame('1.5.4', $schema->startVersion('1.5.4'));
+        foreach (['collection_images' => null, 'collections' => '1.3.0', 'social_networks' => '1.0.2'] as $table => $start) {
+            $db->pdo()->exec("DROP TABLE $table");
+            if ($start !== null) {
+                self::assertSame($start, $schema->startVersion('1.5.4'));
+            }
+        }
+        $result = (new Updater($db))->runMigrations('1.0.2', '1.5.4');
+        self::assertTrue($result['success'], (string) $result['error']);
+        $schema->assertCurrent('1.5.4');
+    }
 }

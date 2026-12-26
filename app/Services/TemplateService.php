@@ -22,7 +22,11 @@ class TemplateService
         ], true);
     }
 
-    /** Apply the same rules to page URLs, the legacy gallery and both fragment APIs. */
+    /**
+     * Apply the same rules to page URLs, the legacy gallery and both fragment APIs.
+     *
+     * @param array<string, mixed> $album
+     */
     public function canSwitch(array $album, ?int $target = null): bool
     {
         if (empty($album['allow_template_switch'])) {

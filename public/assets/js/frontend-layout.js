@@ -1548,7 +1548,7 @@ function initLightbox() {
                 // Hide any meta-panel (not used)
                 lb.pswp.ui.registerElement({ name: 'meta-panel', order: 99, appendTo: 'root', onInit: (el)=>{ el.style.display='none'; el.className='pswp__meta-panel'; } });
             
-                if (__cimaiseLayout.allowDownloads) {
+                if (__cimaiseLayout.allowDownloads && document.getElementById('images-gallery')?.dataset.apDownload !== 'off') {
                 // Download button - SVG structure matching PhotoSwipe
                 lb.pswp.ui.registerElement({
                     name: 'download-button', order: 8, isButton: true, appendTo: 'bar',

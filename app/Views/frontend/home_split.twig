@@ -100,9 +100,12 @@
   items.forEach(function(el){
     if(document.documentElement.dataset.apInteraction==='click'){
       el.addEventListener('click', event=>{
+        // Enter on a focused link and "open in a new tab" keep working.
+        if (event.detail === 0 || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
         if (!desktop.matches || !matchMedia('(hover:hover)').matches || el.classList.contains('is-active')) return;
         event.preventDefault(); setActive(el);
       });
+      el.addEventListener('focus', function(){ if (el.matches(':focus-visible')) setActive(el); });
       return;
     }
     el.addEventListener('mouseenter', function(){ setActive(el); });

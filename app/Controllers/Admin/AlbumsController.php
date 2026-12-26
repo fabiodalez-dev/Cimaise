@@ -399,10 +399,6 @@ class AlbumsController extends BaseController
         $customDevelopers = trim((string)($d['custom_developers'] ?? '')) ?: null;
         $customLabs = trim((string)($d['custom_labs'] ?? '')) ?: null;
 
-        if (!\App\Services\TemplateService::usesGalleryPicker($albumPageTemplate)) {
-            $allow_template_switch = 0;
-        }
-
         if ($title === '') {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.title_category_required')];
             return $response->withHeader('Location', $this->redirect('/admin/albums/create'))->withStatus(302);
@@ -860,10 +856,6 @@ class AlbumsController extends BaseController
         $customFilms = trim((string)($d['custom_films'] ?? '')) ?: null;
         $customDevelopers = trim((string)($d['custom_developers'] ?? '')) ?: null;
         $customLabs = trim((string)($d['custom_labs'] ?? '')) ?: null;
-
-        if (!\App\Services\TemplateService::usesGalleryPicker($albumPageTemplate)) {
-            $allow_template_switch = 0;
-        }
 
         if ($title === '') {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.title_category_required')];

@@ -153,4 +153,20 @@ final class SecurityHeadersMiddlewareTest extends TestCase
             }
         };
     }
+
+    public function testAnAlbumNamedAdminCanBePreviewed(): void
+    {
+        $session = $_SESSION ?? [];
+        $_SESSION = ['admin_id' => 1, 'admin_role' => 'admin', 'ap_previews' => ['t' => ['scope' => 'site', 'values' => [], 'expires' => time() + 60]]];
+        $_GET['ap_preview'] = 't';
+        try {
+            foreach (['/album/administration' => 'SAMEORIGIN', '/admin/albums' => 'DENY'] as $path => $frame) {
+                $response = (new SecurityHeadersMiddleware())->process($this->request($path), $this->handler(200));
+                self::assertSame($frame, $response->getHeaderLine('X-Frame-Options'), $path);
+            }
+        } finally {
+            $_SESSION = $session;
+            unset($_GET['ap_preview']);
+        }
+    }
 }

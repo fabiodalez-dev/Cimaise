@@ -604,8 +604,9 @@ class Updater
                 $status = (int)$matches[1];
             }
 
-            if ($withAuth && in_array($status, [401, 403], true)) {
-                $this->debugLog('WARNING', 'GitHub auth failed, retrying without token', [
+            // A renamed repository answers 301: follow it without the token.
+            if ($withAuth && in_array($status, [301, 302, 307, 308, 401, 403], true)) {
+                $this->debugLog('WARNING', 'GitHub refused or redirected the authenticated request, retrying without token', [
                     'url' => $url,
                     'status' => $status
                 ]);

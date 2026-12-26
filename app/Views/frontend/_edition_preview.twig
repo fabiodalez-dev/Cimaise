@@ -21,6 +21,11 @@
 </div>
   <div class="edition-controls" hidden>
     <span aria-live="polite" aria-atomic="true"><b></b> / {{ '%02d'|format(count) }}</span>
+    {% if album.allow_downloads %}
+      <button type="button" data-download="{{ base_path }}/download/image/" aria-label="{{ trans('image.download') }}">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+      </button>
+    {% endif %}
     {% for step in [-1,1] %}
       <button type="button" data-move="{{ step }}" aria-label="{{ trans(step < 0 ? 'general.previous' : 'general.next') }}">
         <svg width="30" height="20" viewBox="0 0 30 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">

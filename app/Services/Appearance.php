@@ -104,6 +104,7 @@ final class Appearance
         'sort'=>'default latest oldest name', 'profile'=>'legacy modern',
     ];
 
+    /** @return array<string, list<int|string>> Allowed values, or the two ends of a numeric range. */
     public static function fields(string $family, string $model): array
     {
         $base = ($family === 'site' ? 'profile hideNumbers hideCounters ' : '') . self::SHARED . ' ';
@@ -129,6 +130,9 @@ final class Appearance
         };
         if ($family === 'home') {
             if ($model === 'snap') $skip = array_merge($skip,['content','source','title','position','touch','more','kicker','heading','subtitle']);
+            if ($model === 'snap') $skip = array_merge($skip,['width','top','bottom','lead','gap','rowGap','legendGap','lines','arrow','effect']);
+            if ($model === 'slideshow') $skip = array_merge($skip,['width','top','bottom','lead','gap','rowGap','legendGap','position','arrow','effect']);
+            if ($model === 'gallery') $skip = array_merge($skip,['width','top','bottom','lead','rowGap','legendGap','lines','arrow','effect']);
             if ($model === 'split') $skip = array_merge($skip,['title','touch','position']);
             if (in_array($model,['editorial','filmstrip','all'],true)) $skip = array_diff($skip,['kicker']);
             if (in_array($model,['classic','all'],true)) $skip = array_diff($skip,['count']);
@@ -141,6 +145,9 @@ final class Appearance
         if ($family === 'archive' && in_array($model,['index-minimal','editorial-index','split-showcase'],true)) {
             $skip = array_merge($skip,['title','touch','position']);
         }
+        // Beside or over the photo there is no gap between photo and text.
+        if ($family === 'archive' && !in_array($model,['classic','contact-sheet','polaroid','all'],true)) $skip[] = 'legendGap';
+        if ($family === 'photo' && !in_array($model,['gallery-wall-scroll','all'],true)) $skip[] = 'counter';
         $out = [];
         foreach (array_diff($names,$skip) as $key) {
             if ($key === '') continue;
@@ -154,7 +161,14 @@ final class Appearance
         return $out;
     }
 
-    /** Absent fields are untouched. Only an explicit empty string removes an override. */
+    /**
+     * Absent fields are untouched. Only an explicit empty string removes an override.
+     *
+     * @param array<string, mixed> $current
+     * @param array<array-key, mixed> $input
+     * @param array<string, list<int|string>> $fields
+     * @return array<string, mixed>
+     */
     public static function patch(array $current, array $input, array $fields): array
     {
         foreach ($input as $key => $value) {
@@ -175,6 +189,7 @@ final class Appearance
         return $current;
     }
 
+    /** @return array{scope: string, values: array<string, mixed>, expires: int}|null */
     public static function preview(): ?array
     {
         $key = $_GET['ap_preview'] ?? '';
@@ -183,14 +198,17 @@ final class Appearance
             && AdminSession::isCurrent() ? $draft : null;
     }
 
+    /** @param array{scope: string, values: array<string, mixed>, expires: int}|null $preview */
     public function __construct(private SettingsService $settings, private ?array $preview = null) {}
 
+    /** @return array<string, mixed> */
     private function read(string $scope): array
     {
         $v = ($this->preview['scope'] ?? '') === $scope ? $this->preview['values'] : $this->settings->get('appearance.' . $scope, []);
         return is_array($v) ? $v : [];
     }
 
+    /** @return array<string, mixed> */
     public function resolve(string $family, string $model, int $album = 0): array
     {
         $site = $this->read('site');
@@ -201,7 +219,7 @@ final class Appearance
             if ($family === 'home' && in_array($model, ['masonry','editorial','justified','filmstrip','bento','gallery','parallax'], true)) $base['title'] = 'hover';
         } elseif ($family === 'home') {
             if (in_array($model, ['editorial','bento','justified','filmstrip','gallery','parallax'], true)) {
-                $base += ['title'=>'hover','position'=>'overlay','source'=>'photo'];
+                $base += ['title'=>'hover','position'=>'overlay'];
             }
             if ($model === 'filmstrip') $base += ['perforations'=>'on','restart'=>'on'];
             if (!in_array($model, ['filmstrip','split'], true)) $base['numbers'] = 'off';
@@ -229,6 +247,15 @@ final class Appearance
         if ($family === 'photo' && isset($values['caption'])) $values['title'] = $values['caption'];
         if (($values['title'] ?? '') === 'hover') $values += ['touch'=>'always'];
         return $values;
+    }
+
+    /** The order of an archive nobody has sorted yet. */
+    public static function archiveSort(SettingsService $settings, string $model): string
+    {
+        $look = (new self($settings, self::preview()))->resolve('archive', $model);
+        // Year headings only make sense in the order of the date they show.
+        if ($model === 'chronicle') return ($look['dateSource'] ?? '') === 'published' ? 'published_desc' : 'shoot_date_desc';
+        return $look['profile'] === 'modern' ? 'series' : 'published_desc';
     }
 
     public static function homeMode(SettingsService $settings, string $model): string

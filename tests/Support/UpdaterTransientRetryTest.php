@@ -83,4 +83,34 @@ final class UpdaterTransientRetryTest extends TestCase
         $const = $rc->getConstant('ERR_GITHUB_UNAVAILABLE');
         $this->assertSame(503, $const);
     }
+
+    public function testARenamedRepositoryIsFollowedWithoutSendingTheToken(): void
+    {
+        $router = tempnam(sys_get_temp_dir(), 'gh');
+        file_put_contents($router, <<<'PHP'
+            <?php
+            if ($_SERVER['REQUEST_URI'] === '/old') { http_response_code(301); header('Location: /new'); return; }
+            echo isset($_SERVER['HTTP_AUTHORIZATION']) ? 'token leaked' : 'release';
+            PHP);
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $address = stream_socket_get_name($socket, false);
+        fclose($socket);
+        $server = proc_open([PHP_BINARY, '-S', $address, $router], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        putenv('UPDATER_API_BASE=http://' . $address);
+        putenv('UPDATER_GITHUB_TOKEN=test-token');
+        try {
+            for ($try = 0; $try < 50 && !($up = @stream_socket_client('tcp://' . $address)); $try++) {
+                usleep(100000);
+            }
+            $updater = new Updater(new App\Support\Database(database: ':memory:', isSqlite: true));
+            $result = (new ReflectionMethod($updater, 'httpGet'))->invoke($updater, 'http://' . $address . '/old');
+            self::assertSame('release', $result['body']);
+        } finally {
+            putenv('UPDATER_API_BASE');
+            putenv('UPDATER_GITHUB_TOKEN');
+            proc_terminate($server);
+            proc_close($server);
+            unlink($router);
+        }
+    }
 }

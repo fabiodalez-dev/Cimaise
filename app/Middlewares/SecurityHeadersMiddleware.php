@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Middlewares;
 
 use App\Support\CookieHelper;
+use App\Support\RequestRoute;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Server\MiddlewareInterface;
@@ -36,7 +37,7 @@ class SecurityHeadersMiddleware implements MiddlewareInterface
 
         $layoutPreview = $response->getHeaderLine('X-Cimaise-Layout-Preview') === '1';
         $response = $response->withoutHeader('X-Cimaise-Layout-Preview');
-        if (isset($_GET['ap_preview']) && \App\Services\Appearance::preview() && !str_contains($request->getUri()->getPath(), '/admin') && $request->getMethod() === 'GET') {
+        if (isset($_GET['ap_preview']) && \App\Services\Appearance::preview() && !RequestRoute::isAdmin(RequestRoute::relativePath($request->getUri()->getPath(), (string) ($_SERVER['SCRIPT_NAME'] ?? ''))) && $request->getMethod() === 'GET') {
             $layoutPreview = true;
             $response = $response->withHeader('Cache-Control', 'private, no-store')->withHeader('X-Robots-Tag', 'noindex');
         }

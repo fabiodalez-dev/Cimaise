@@ -7,6 +7,7 @@ namespace App\Controllers\Frontend;
 use App\Controllers\BaseController;
 use App\Services\BaseUrlService;
 use App\Services\AlbumEnrichmentService;
+use App\Services\Appearance;
 use App\Support\Database;
 use App\Support\PagePermalinks;
 use App\Support\QueryParam;
@@ -25,8 +26,6 @@ class GalleriesController extends BaseController
      * Admin-selectable listing templates (setting `galleries.template`).
      * Slug => twig file. 'classic' keeps the historical galleries.twig.
      */
-    private const SORTS = ['series', 'published_desc', 'published_asc', 'title_asc', 'title_desc', 'shoot_date_desc', 'shoot_date_asc'];
-
     public const PAGE_TEMPLATES = [
         'classic'         => 'frontend/galleries.twig',
         'editorial-index' => 'frontend/galleries_editorial_index.twig',
@@ -69,7 +68,14 @@ class GalleriesController extends BaseController
 
         // Build filter parameters first to check if any are active
         $filterSettings = $this->getFilterSettings();
-        $filters = $this->buildFilters($params, $filterSettings);
+        // Admin-selected listing template; the cache key embeds the slug so a
+        // template switch can never serve a page cached for another template.
+        [$pageTemplateSlug, $pageTemplateFile] = $this->resolvePageTemplate();
+        $preview = $this->pageTemplatePreview($request, $isAdmin);
+        $defaultSort = Appearance::archiveSort(
+            new SettingsService($this->db), isset(self::PAGE_TEMPLATES[$preview]) ? $preview : $pageTemplateSlug
+        );
+        $filters = $this->buildFilters($params, $filterSettings, $defaultSort);
 
         // Check if any filter is active (excluding default sort)
         $hasActiveFilters = !empty($filters['category']) || !empty($filters['tags']) ||
@@ -77,7 +83,7 @@ class GalleriesController extends BaseController
             !empty($filters['films']) || !empty($filters['developers']) ||
             !empty($filters['labs']) || !empty($filters['locations']) ||
             !empty($filters['year']) || !empty($filters['search']) ||
-            ($filters['sort'] ?? 'series') !== 'series';
+            $filters['sort'] !== $defaultSort;
 
         $page = QueryParam::page($params['page'] ?? 1);
         // SEO context (request-accurate, never cached across hosts). A filtered
@@ -85,14 +91,11 @@ class GalleriesController extends BaseController
         // noindex,follow while the clean page stays indexable; the canonical
         // retains the page number on unfiltered archive pages.
         $seoCtx = $this->buildGalleriesSeo($request, $hasActiveFilters);
+        $seoCtx['default_sort'] = $defaultSort;
         if (!$hasActiveFilters && $page > 1) {
             $seoCtx['canonical_url'] .= '?page=' . $page;
         }
 
-        // Admin-selected listing template; the cache key embeds the slug so a
-        // template switch can never serve a page cached for another template.
-        [$pageTemplateSlug, $pageTemplateFile] = $this->resolvePageTemplate();
-        $preview = $this->pageTemplatePreview($request, $isAdmin);
         if (isset(self::PAGE_TEMPLATES[$preview])) {
             $pageTemplateFile = self::PAGE_TEMPLATES[$preview];
             $seoCtx['preview_page_template'] = $preview;
@@ -258,7 +261,10 @@ class GalleriesController extends BaseController
         $filterSettings = $this->getFilterSettings();
 
         // Build filters from request
-        $filters = $this->buildFilters($params, $filterSettings);
+        $archive = QueryParam::text($params['archive'] ?? '');
+        $filters = $this->buildFilters($params, $filterSettings, Appearance::archiveSort(
+            new SettingsService($this->db), isset(self::PAGE_TEMPLATES[$archive]) ? $archive : $this->resolvePageTemplate()[0]
+        ));
 
         // Optional result cap (validated int, 1..100). Used by callers that only
         // need a handful of results — e.g. the live-search suggestion box should
@@ -338,7 +344,6 @@ class GalleriesController extends BaseController
             'total' => $total ?? count($safeAlbums),
             'filters' => $filters
         ];
-        $archive = QueryParam::text($params['archive'] ?? '');
         if ($paged && isset(self::PAGE_TEMPLATES[$archive])) {
             $payload['html'] = $this->view->fetch('frontend/_archive_results.twig', [
                 'archive' => $archive,
@@ -410,7 +415,7 @@ class GalleriesController extends BaseController
         ];
     }
 
-    private function buildFilters(array $params, array $settings): array
+    private function buildFilters(array $params, array $settings, string $defaultSort): array
     {
         $filters = [];
         // Category filter
@@ -465,7 +470,7 @@ class GalleriesController extends BaseController
 
         // Sort filter
         $sort = QueryParam::text($params['sort'] ?? '');
-        $filters['sort'] = in_array($sort, self::SORTS, true) ? $sort : 'series';
+        $filters['sort'] = isset(PageCacheService::GALLERY_ORDERS[$sort]) ? $sort : $defaultSort;
 
         return $filters;
     }
@@ -572,28 +577,7 @@ class GalleriesController extends BaseController
         $sql = 'SELECT a.*, c.name AS category_name, c.slug AS category_slug ' . $sql;
 
         // Add sorting
-        switch ($filters['sort'] ?? 'series') {
-            case 'series':
-                $sql .= ' ORDER BY ' . PageCacheService::SERIES_ORDER;
-                break;
-            case 'published_asc':
-                $sql .= ' ORDER BY a.published_at ASC';
-                break;
-            case 'title_asc':
-                $sql .= ' ORDER BY a.title ASC';
-                break;
-            case 'title_desc':
-                $sql .= ' ORDER BY a.title DESC';
-                break;
-            case 'shoot_date_desc':
-                $sql .= ' ORDER BY a.shoot_date DESC';
-                break;
-            case 'shoot_date_asc':
-                $sql .= ' ORDER BY a.shoot_date ASC';
-                break;
-            default:
-                $sql .= ' ORDER BY a.published_at DESC';
-        }
+        $sql .= ' ORDER BY ' . PageCacheService::GALLERY_ORDERS[$filters['sort'] ?? 'published_desc'];
 
         // Apply optional cap in SQL so enrichment (covers/tags/counts) only
         // runs for the rows actually returned. $limit is a validated int.

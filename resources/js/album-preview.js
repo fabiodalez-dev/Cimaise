@@ -89,6 +89,8 @@ function viewer() {
     controls.addEventListener('click', event => {
         const button = event.target.closest('[data-move]');
         if (button) select(index + Number(button.dataset.move));
+        const download = event.target.closest('[data-download]');
+        if (download) window.downloadOriginal(download.dataset.download + ids[index], download);
     });
     // Let the browser handle vertical scroll and pinch zoom. A swipe must not
     // trigger a second action by opening the lightbox at the end of the drag.

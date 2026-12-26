@@ -173,10 +173,12 @@ function initializeCards() {
 if (archive.dataset.archive === 'split-showcase') {
     for (const event of ['pointerover','focusin']) {
         grid.addEventListener(event,e=>{
-            if(document.documentElement.dataset.apInteraction!=='click') preview(e.target.closest('.archive-entry'));
+            if(document.documentElement.dataset.apInteraction!=='click' || (event==='focusin' && e.target.matches(':focus-visible'))) preview(e.target.closest('.archive-entry'));
         });
     }
     grid.addEventListener('click',event=>{
+        // Enter on a focused link and "open in a new tab" keep working.
+        if (event.detail === 0 || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
         const item=event.target.closest('.archive-entry');
         if (wide.matches && item && document.documentElement.dataset.apInteraction==='click' && !item.hasAttribute('data-current') && matchMedia('(hover:hover)').matches) {
             event.preventDefault();

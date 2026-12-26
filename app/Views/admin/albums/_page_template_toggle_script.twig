@@ -5,7 +5,6 @@ document.addEventListener('DOMContentLoaded', function() {
   const galleryLabel = document.querySelector('[data-gallery-template-label]');
   const gallerySelect = document.querySelector('[data-gallery-template-select]');
   const galleryNote = document.querySelector('[data-gallery-template-note]');
-  const allowSwitchInput = document.querySelector('#allow_template_switch');
   if (!pageSelect || !galleryContainer || !gallerySelect || !galleryLabel) return;
 
   function updateVisibility() {
@@ -16,9 +15,6 @@ document.addEventListener('DOMContentLoaded', function() {
     galleryLabel.classList.toggle('hidden', !usesGallery);
     gallerySelect.classList.toggle('hidden', !usesGallery);
     if (galleryNote) galleryNote.classList.toggle('hidden', usesGallery);
-    if (allowSwitchInput) {
-      allowSwitchInput.disabled = !usesGallery;
-    }
   }
 
   pageSelect.addEventListener('change', updateVisibility);

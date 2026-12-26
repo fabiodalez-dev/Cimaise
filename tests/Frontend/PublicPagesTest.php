@@ -470,4 +470,16 @@ final class PublicPagesTest extends TestCase
         }
         self::assertSame([200, 200, 200, 200, 302, 200, 200, 200, 200, 200, 429], $statuses);
     }
+
+    public function testPhotoLabelsAreShownBelowThePhoto(): void
+    {
+        $pdo = self::$sandbox->database();
+        $pdo->exec("UPDATE images SET caption = 'Harbour' WHERE id = 6402");
+        $id = $pdo->query("SELECT id FROM templates WHERE slug = 'masonry-portfolio'")->fetchColumn();
+        self::clearCaches();
+        $html = self::get('/album/many-1?template=' . $id)['body'];
+        self::assertStringContainsString('data-photo-model="masonry-portfolio"', $html);
+        self::assertStringContainsString('class="series-legend"', $html);
+        self::assertStringNotContainsString('class="series-overlay"', $html);
+    }
 }

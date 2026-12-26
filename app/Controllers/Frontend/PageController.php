@@ -886,7 +886,7 @@ class PageController extends BaseController
             $newAlbumIds = []; // Not tracked in masonry mode
         } else {
             // Default mode: album-diverse progressive loading
-            $result = $homeImageService->getMoreImages($excludeImageIds, $excludeAlbumIds, $limit, $includeNsfw, $model);
+            $result = $homeImageService->getMoreImages($excludeImageIds, $excludeAlbumIds, $limit, $includeNsfw, $model, $options['sort'] ?? 'default');
             $newAlbumIds = $result['newAlbumIds'];
         }
 
