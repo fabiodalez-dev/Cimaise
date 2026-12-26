@@ -17,7 +17,8 @@ CREATE INDEX IF NOT EXISTS idx_social_networks_active ON social_networks(is_acti
 CREATE INDEX IF NOT EXISTS idx_social_networks_profile ON social_networks(is_profile_network);
 CREATE INDEX IF NOT EXISTS idx_social_networks_sort ON social_networks(sort_order);
 
--- Default social networks data
+-- Default social networks data. Xing's semicolons are built with CHAR(59): updaters
+-- before 1.4.0 split this file on every semicolon, even inside a string.
 INSERT OR IGNORE INTO social_networks (slug, name, icon, color, share_url, is_profile_network, is_active, sort_order) VALUES
 ('500px', '500px', 'fab fa-500px', '#0099e5', NULL, 1, 1, 1),
 ('addtofavorites', 'Add to Favorites', 'fa fa-star', '#F9A600', '#', 0, 1, 2),
@@ -82,7 +83,7 @@ INSERT OR IGNORE INTO social_networks (slug, name, icon, color, share_url, is_pr
 ('weibo', 'Weibo', 'fab fa-weibo', '#E6162D', 'https://service.weibo.com/share/share.php?url={url}&title={title}', 0, 1, 61),
 ('whatsapp', 'WhatsApp', 'fab fa-whatsapp', '#25d366', 'https://wa.me/?text={title} {url}', 0, 1, 62),
 ('x', 'X (Twitter)', 'fab fa-x-twitter', '#000', 'https://twitter.com/intent/tweet?text={title}&url={url}', 1, 1, 63),
-('xing', 'Xing', 'fab fa-xing', '#006567', 'https://www.xing.com/app/user?op=share;url={url};title={title}', 0, 1, 64),
+('xing', 'Xing', 'fab fa-xing', '#006567', 'https://www.xing.com/app/user?op=share' || char(59) || 'url={url}' || char(59) || 'title={title}', 0, 1, 64),
 ('yahoomail', 'Yahoo Mail', 'fab fa-yahoo', '#4A00A1', 'https://compose.mail.yahoo.com/?to=&subject={title}&body={url}', 0, 1, 65),
 ('youtube', 'YouTube', 'fab fa-youtube', '#ff0000', NULL, 1, 1, 66);
 

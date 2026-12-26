@@ -18,10 +18,13 @@ final class AppearanceTest extends TestCase
         $db = new Database(database: ':memory:', isSqlite: true);
         $db->pdo()->exec(file_get_contents(dirname(__DIR__, 2) . '/database/schema.sqlite.sql'));
         $this->settings = new SettingsService($db);
+        // The in-memory settings outlive a test: drop the ones an earlier test left.
+        $this->settings->clearCache();
     }
 
     protected function tearDown(): void
     {
+        $this->settings->clearCache();
         ($this->restoreCache)();
     }
 
