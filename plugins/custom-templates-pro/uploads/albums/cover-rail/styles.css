@@ -6,8 +6,8 @@
     gap:1.25rem clamp(32px,5vw,100px);
 }
 [data-edition="cover-rail"] .edition-frame { aspect-ratio:1.28; }
-[data-edition="cover-rail"] .edition-strip { --frames:4.25; scrollbar-width:none; }
-[data-edition="cover-rail"] .edition-strip button { aspect-ratio:4/5; }
+[data-edition="cover-rail"] .edition-strip { --frames:6; scrollbar-width:none; }
+[data-edition="cover-rail"] .edition-strip button { border-top:1px solid var(--folio-rule); }
 [data-edition="cover-rail"] .edition-controls { padding:0; border-top:none; }
 [data-edition="cover-rail"] .edition-controls span { display:flex; align-items:center; gap:.6rem; }
 [data-edition="cover-rail"] .edition-controls b { font-size:1.5rem; font-weight:400; }

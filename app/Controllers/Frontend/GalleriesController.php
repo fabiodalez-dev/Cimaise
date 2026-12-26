@@ -25,7 +25,7 @@ class GalleriesController extends BaseController
      * Admin-selectable listing templates (setting `galleries.template`).
      * Slug => twig file. 'classic' keeps the historical galleries.twig.
      */
-    private const SORTS = ['published_desc', 'published_asc', 'title_asc', 'title_desc', 'shoot_date_desc', 'shoot_date_asc'];
+    private const SORTS = ['series', 'published_desc', 'published_asc', 'title_asc', 'title_desc', 'shoot_date_desc', 'shoot_date_asc'];
 
     public const PAGE_TEMPLATES = [
         'classic'         => 'frontend/galleries.twig',
@@ -77,7 +77,7 @@ class GalleriesController extends BaseController
             !empty($filters['films']) || !empty($filters['developers']) ||
             !empty($filters['labs']) || !empty($filters['locations']) ||
             !empty($filters['year']) || !empty($filters['search']) ||
-            ($filters['sort'] ?? 'published_desc') !== 'published_desc';
+            ($filters['sort'] ?? 'series') !== 'series';
 
         $page = QueryParam::page($params['page'] ?? 1);
         // SEO context (request-accurate, never cached across hosts). A filtered
@@ -344,6 +344,7 @@ class GalleriesController extends BaseController
                 'archive' => $archive,
                 'albums' => (new AlbumEnrichmentService($this->db->pdo()))->withListingSources($albums),
                 'gallery_page' => 1,
+                'gallery_total' => $payload['total'],
                 'page_texts' => $this->getPageTexts(),
                 'filter_settings' => $filterSettings,
                 'nsfw_consent' => $nsfwConsent,
@@ -464,7 +465,7 @@ class GalleriesController extends BaseController
 
         // Sort filter
         $sort = QueryParam::text($params['sort'] ?? '');
-        $filters['sort'] = in_array($sort, self::SORTS, true) ? $sort : 'published_desc';
+        $filters['sort'] = in_array($sort, self::SORTS, true) ? $sort : 'series';
 
         return $filters;
     }
@@ -571,7 +572,10 @@ class GalleriesController extends BaseController
         $sql = 'SELECT a.*, c.name AS category_name, c.slug AS category_slug ' . $sql;
 
         // Add sorting
-        switch ($filters['sort'] ?? 'published_desc') {
+        switch ($filters['sort'] ?? 'series') {
+            case 'series':
+                $sql .= ' ORDER BY ' . PageCacheService::SERIES_ORDER;
+                break;
             case 'published_asc':
                 $sql .= ' ORDER BY a.published_at ASC';
                 break;

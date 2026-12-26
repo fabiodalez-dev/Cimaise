@@ -437,7 +437,8 @@ class Updater
                 'release' => null,
                 'package_asset' => false,
                 'asset_name' => null,
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
+                'rate_limited' => $e->getCode() === 429,
             ];
         }
     }
@@ -476,6 +477,11 @@ class Updater
             return self::DEFAULT_REPO;
         }
         return $repo;
+    }
+
+    public function hasEnvironmentToken(): bool
+    {
+        return $this->envValue('UPDATER_GITHUB_TOKEN') !== '';
     }
 
     /**
@@ -577,6 +583,8 @@ class Updater
                 'http' => [
                     'method' => 'GET',
                     'header' => $this->githubHeaders($accept, $withAuth),
+                    // Do not forward the bearer header on API redirects.
+                    'follow_location' => $withAuth ? 0 : 1,
                     'timeout' => self::API_TIMEOUT,
                     'ignore_errors' => true
                 ],
@@ -766,7 +774,8 @@ class Updater
             $errorData = json_decode($response, true);
             $errorMessage = $errorData['message'] ?? 'Unknown GitHub error';
 
-            throw new Exception("GitHub API error ({$statusCode}): {$errorMessage}");
+            $limited = $statusCode === 429 || ($statusCode === 403 && stripos((string) $errorMessage, 'rate limit') !== false);
+            throw new Exception("GitHub API error ({$statusCode}): {$errorMessage}", $limited ? 429 : 0);
         }
 
         $data = json_decode($response, true);
@@ -3522,10 +3531,10 @@ class Updater
         $allMet = true;
 
         $phpVersion = PHP_VERSION;
-        $phpMet = version_compare($phpVersion, '8.0.0', '>=');
+        $phpMet = version_compare($phpVersion, '8.2.0', '>=');
         $requirements[] = [
             'name' => 'PHP',
-            'required' => '8.0+',
+            'required' => '8.2+',
             'current' => $phpVersion,
             'met' => $phpMet
         ];

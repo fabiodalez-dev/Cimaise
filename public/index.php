@@ -452,6 +452,11 @@ $twig->getEnvironment()->addGlobal('image_generation_pending', \App\Services\Ima
 // TypographyService. Error pages for media requests render fine with defaults.
 if (!$isInstallerRoute && !$isMediaRequest && $container['db'] !== null) {
     try {
+        if (!$isAdminRoute) {
+            $draft = \App\Services\Appearance::preview();
+            $twig->getEnvironment()->addGlobal('appearance', new \App\Services\Appearance(new \App\Services\SettingsService($container['db']), $draft));
+            $twig->getEnvironment()->addGlobal('appearance_preview', $draft !== null);
+        }
         // Load cached globals (most settings come from here)
         $cachedGlobals = \App\Services\TwigGlobalsCache::getGlobals(
             $container['db'],

@@ -128,7 +128,7 @@
   <div class="masonry-item">
     <a class="relative block" href="{{ base_path }}/album/{{ image.album_slug|e('html_attr') }}">
       {{ photo.picture(image, base_path, card_sizes, offset + loop.index0, 5, '', 'aspect-ratio:' ~ image.width ~ '/' ~ image.height) }}
-      <span class="photo-label">{{ image.album_title }}</span>
+      <span class="photo-label">{% if ap.numbers|default('off')!='off' %}<span class="ap-index" aria-hidden="true">{{ '%02d'|format(offset + loop.index) }}{% if ap.numbers=='total' %} / {{ all_images|length }}{% endif %}</span> {% endif %}{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.album_title) }}</span>
     </a>
   </div>
   {% endfor %}

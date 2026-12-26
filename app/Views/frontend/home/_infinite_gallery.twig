@@ -1,5 +1,5 @@
 {% if all_images|length > 0 %}
-{% set scroll_direction = home_settings.gallery_scroll_direction|default('vertical') %}
+{% set scroll_direction = ap.direction ?? home_settings.gallery_scroll_direction|default('vertical') %}
 {% macro home_pic(image, base_path, site_title, eager=false) %}
     <picture class="block w-full h-full">
       {% if image.sources is defined and image.sources.avif is defined and image.sources.avif|length %}
@@ -27,14 +27,15 @@
     </picture>
   {% endmacro %}
 
-{% macro home_item(image, base_path, site_title, eager=false) %}
+{% macro home_item(image, base_path, site_title, eager=false, ap={}, index=1, total=1) %}
     {% set w = image.width|default(1600) %}
     {% set h = image.height|default(1067) %}
     <div class="home-item group overflow-hidden relative" style="aspect-ratio: {{ w }} / {{ h }};">
       <a href="{{ base_path }}/album/{{ image.album_slug }}" class="block w-full h-full relative z-10" title="{{ image.album_title|default('')|e('html_attr') }}">
         {{ _self.home_pic(image, base_path, site_title, eager) }}
         <div class="folio-caption">
-          <span class="folio-label">{{ image.album_title|e }}</span>
+          <span class="folio-label">{% if ap.numbers|default('off')!='off' %}<span class="ap-index">{{ '%02d'|format(index) }}{% if ap.numbers=='total' %} / {{ total }}{% endif %}</span> {% endif %}{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.album_title) }}</span>
+          {% if image.images_count is defined %}<small>{{ trans(image.images_count == 1 ? 'album.photo_count_one' : 'album.photo_count', {count:image.images_count}) }}</small>{% endif %}
         </div>
       </a>
     </div>
@@ -47,7 +48,7 @@
   <button type="button" class="folio-motion" hidden aria-controls="home-infinite-gallery" aria-label="{{ trans('home.pause_motion', {}, 'Pause scrolling') }}">Ⅱ</button>
   <div id="home-infinite-gallery">
     {% for image in all_images %}
-      <div class="home-cell">{{ H.home_item(image, base_path, site_title, not has_cover and loop.first) }}</div>
+      <div class="home-cell">{{ H.home_item(image, base_path, site_title, not has_cover and loop.first, ap, loop.index, total_images|default(all_images|length)) }}</div>
     {% endfor %}
   </div>
   {# Progressive loading config for JavaScript #}
@@ -57,11 +58,16 @@
       shownImageIds: {{ shown_image_ids|default([])|json_encode|raw }},
       shownAlbumIds: {{ shown_album_ids|default([])|json_encode|raw }},
       hasMore: true,
+      totalImages: {{ total_images|default(all_images|length) }},
+      albumsOnly: {{ home_settings.content_mode|default('') == 'albums' ? 'true' : 'false' }},
       basePath: {{ base_path|json_encode|raw }}
     };
   </script>
   {# Trigger element for IntersectionObserver - loads more when visible #}
   <div id="home-load-trigger" class="h-1 w-full pointer-events-none" aria-hidden="true"></div>
+  <button type="button" class="home-load-more" aria-controls="home-infinite-gallery" hidden>
+    {{ trans('general.load_more') }}
+  </button>
   {% endif %}
 </section>
 {% endif %}

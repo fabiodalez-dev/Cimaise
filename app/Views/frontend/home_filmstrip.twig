@@ -7,43 +7,44 @@
 {% include 'frontend/_lcp_preload.twig' %}
 {{ lqip.lqip_styles()|raw }}
 <style nonce="{{ csp_nonce() }}">
-  .film-wrap { padding-bottom:1rem; }
-  .film { background: #0c0c0d; padding: 14px 0; margin-bottom: 1.25rem; position: relative; }
-  /* sprocket holes top & bottom */
-  .film::before, .film::after { content: ""; position: absolute; left: 0; right: 0; height: 14px;
-    background: repeating-linear-gradient(to right, #0c0c0d 0 10px, #e6e7eb 10px 20px, #0c0c0d 20px 30px); opacity: .0; }
-  .film .holes { position: absolute; left: 0; right: 0; height: 9px; pointer-events: none;
-    background-image: radial-gradient(#3a3a3c 38%, transparent 40%); background-size: 26px 9px; background-repeat: repeat-x; }
-  .film .holes.top { top: 2px; } .film .holes.bot { bottom: 2px; }
-  .strip { display: flex; gap: 4px; overflow-x: auto; scroll-snap-type: x proximity; padding: 0 1.25rem;
-    scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
-  .strip::-webkit-scrollbar { height: 6px; } .strip::-webkit-scrollbar-thumb { background: #2a2a2c; border-radius: 6px; }
-  .frame { position: relative; flex: 0 0 auto; height: 170px; scroll-snap-align: start; background: #000; overflow: hidden;
-    outline: 1px solid rgba(255,255,255,.06); transition: transform .3s cubic-bezier(.16,1,.3,1); }
-  @media (min-width: 768px){ .frame { height: 240px; } }
-  .frame { width: calc(var(--ar) * 170px); }
-  @media (min-width: 768px){ .frame { width: calc(var(--ar) * 240px); } }
-  .frame:hover { transform: translateY(-4px); }
-  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .frame .num { position: absolute; top: 6px; left: 7px; z-index: 2; font-size: .6rem; letter-spacing: .12em;
-    color: #ffe4ba; background:#0009; padding:3px 6px; font-variant-numeric: tabular-nums; opacity: .85;  }
-  .frame .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: .9rem .6rem .5rem; color: #fff; font-size: .78rem; font-weight: 600;
-    background: rgba(0,0,0,.45); opacity: 0; transition: opacity .25s ease; }
-  .frame:hover .cap, .frame:focus-within .cap { opacity: 1; }
-  @media (prefers-reduced-motion: reduce){ .frame, .frame .cap { transition: none; } .frame:hover { transform: none; } }
-  @media (hover:none) {
-    .frame .cap {
-      inset:auto 0 0; padding:2rem .75rem .65rem; opacity:1; transform:none;
-      background:linear-gradient(transparent,rgba(0,0,0,.76)); overflow-wrap:anywhere;
-      font-size:.8rem; line-height:1.3;
-    }
+  .film-wrap { max-width:1920px; margin:auto; padding-bottom:clamp(3rem,6vw,7rem); }
+  .folio-index .film-head.home-intro { padding-block:clamp(2.75rem,5.5vw,7rem); }
+  .folio-index .film-wrap .film-head h1:not(.sr-only) { font-size:clamp(2.9rem,6.6vw,7rem); letter-spacing:-.04em; }
+  .film {
+    --print-height:clamp(285px,min(27vw,46svh),520px);
+    margin-inline:var(--folio-edge);
   }
-  .film-move { position:absolute; top:50%; transform:translateY(-50%); right:14px; border-radius:50%; width:44px; height:44px; background:#fff; color:#111; font-size:1.35rem; box-shadow:0 2px 20px #0003; }
-  .film-move[data-step="-1"] { left:14px; right:auto; }
-  .film-move:disabled { visibility:hidden; }
-  @media(hover:none) { .film-move { display:none; } }
-  .film .strip { scroll-padding-inline:1.25rem; }
-  .film .frame { max-width:82vw; }
+  .film + .film { margin-top:clamp(3.5rem,6vw,7rem); }
+  .film .strip {
+    display:flex; gap:clamp(18px,2.4vw,48px); overflow-x:auto;
+    scroll-snap-type:x mandatory; scrollbar-width:none;
+  }
+  .film .strip::-webkit-scrollbar { display:none; }
+  .film .frame {
+    flex:none; width:clamp(170px,calc(var(--ar) * var(--print-height)),76vw);
+    scroll-snap-align:start; color:inherit; text-decoration:none;
+  }
+  .film .frame:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+  .film picture { width:100%; height:var(--print-height); overflow:hidden; display:block; background:var(--folio-rule); }
+  .film img { width:100%; height:100%; object-fit:cover; display:block; }
+  .film .cap { display:flex; align-items:baseline; gap:1rem; padding-top:clamp(1rem,1.6vw,2rem); }
+  .film .num { font-variant-numeric:tabular-nums; font-size:.78rem; opacity:.68; }
+  .film .caption-title { font-family:var(--font-headings,serif); font-size:clamp(1.45rem,2vw,2.35rem); line-height:1.16; letter-spacing:-.025em; overflow-wrap:anywhere; }
+  .film .frame[data-partial]:not(:focus-visible) .cap { opacity:0; }
+  .film .cap svg { margin-left:auto; flex:none; }
+  .film-nav:not([hidden]) { display:flex; align-items:center; gap:.5rem; margin-top:clamp(1rem,2vw,2.5rem); }
+  .film-progress { flex:1; height:1px; background:var(--folio-rule); margin-right:1rem; }
+  .film-progress::before { content:""; display:block; background:currentColor; height:100%; transform-origin:left; transform:scaleX(var(--progress,0)); }
+  .film-move:disabled { opacity:.32; cursor:default; }
+  @media(max-width:700px) {
+    .film { --print-height:min(67vw,21rem); }
+    .film .frame { max-width:78vw; }
+    .film .cap { gap:.7rem; }
+  }
+  @media(hover:hover) and (prefers-reduced-motion:no-preference) {
+    .film img { transition:transform .4s ease; }
+    .film .frame:hover img { transform:scale(1.025); }
+  }
 </style>
 {% endblock %}
 
@@ -55,25 +56,31 @@
 {% if all_images|length > 0 %}
 <div class="film-wrap">
   {% include 'frontend/home/_index_intro.twig' with {variant:'film-head'} %}
-  {% for strip in all_images|batch(10) %}
+  {% set batch = ap.batch|default(10) %}
+  {% for strip in all_images|batch(batch) %}
   <div class="film">
-    <span class="holes top" aria-hidden="true"></span>
     <div class="strip" tabindex="0" data-lenis-prevent-horizontal>
       {% for image in strip %}
       {% set ar = (image.width|default(800) / max(1, image.height|default(600)))|round(3) %}
-      {% set gidx = loop.parent.loop.index0 * 10 + loop.index0 %}
+      {% set gidx = loop.parent.loop.index0 * batch + loop.index0 %}
       <a class="frame" style="--ar: {{ ar }};" href="{{ base_path }}/album/{{ image.album_slug|e('html_attr') }}">
-        <span class="num" aria-hidden="true">{{ '%03d'|format(gidx + 1) }}</span>
-        {{ photo.picture(image, base_path, '40vw', gidx, 6, '', '') }}
-        <span class="cap">{{ image.title|default(image.album_title|default(''))|e }}</span>
+        {{ photo.picture(image, base_path, '(max-width:700px) 78vw, (max-width:1024px) 46vw, min(76vw, ' ~ (27 * ar)|round ~ 'vw)', gidx, 3, '', '') }}
+        <span class="cap">
+          {% if ap.numbers|default('index')!='off' %}
+          <span class="num" aria-hidden="true">{{ '%02d'|format(ap.restart|default('')=='on'?loop.index:gidx+1) }}{% if ap.numbers=='total' %} / {{ ap.restart|default('')=='on'?loop.length:all_images|length }}{% endif %}</span>
+          {% endif %}
+          <span class="caption-title">{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.album_title|default(image.title|default(''))) }}</span>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 14 14 2M3 2h11v11"/></svg>
+        </span>
       </a>
       {% endfor %}
     </div>
     {% if strip|length > 1 %}
-    <button class="film-move" type="button" data-step="-1" aria-label="{{ trans('general.previous') }}" disabled>←</button>
-    <button class="film-move" type="button" data-step="1" aria-label="{{ trans('general.next') }}">→</button>
+    <div class="film-nav" hidden>
+      <span class="film-progress" aria-hidden="true"></span>
+      {% include 'frontend/_film_controls.twig' %}
+    </div>
     {% endif %}
-    <span class="holes bot"  aria-hidden="true"></span>
   </div>
   {% endfor %}
   {% include 'frontend/home/_more_cta.twig' %}
@@ -88,21 +95,40 @@
 
 {% block scripts %}
 <script nonce="{{ csp_nonce() }}">
-for (const film of document.querySelectorAll('.film')) {
-  const strip = film.querySelector('.strip');
-  const buttons = film.querySelectorAll('.film-move');
-  if (!buttons.length) continue;
-  function refresh() {
-    buttons[0].disabled = strip.scrollLeft < 2;
-    buttons[1].disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2;
+{
+  function refresh(strip) {
+    const nav = strip.nextElementSibling;
+    const max = strip.scrollWidth - strip.clientWidth;
+    nav.hidden = max < 2;
+    if (nav.hidden) return;
+    nav.querySelector('[data-step="-1"]').disabled = strip.scrollLeft < 2;
+    nav.querySelector('[data-step="1"]').disabled = strip.scrollLeft >= max - 2;
+    nav.style.setProperty('--progress', Math.min(1, (strip.scrollLeft + strip.clientWidth) / strip.scrollWidth));
   }
-  buttons.forEach(button => button.addEventListener('click', () => {
-    strip.scrollBy({left: Number(button.dataset.step) * strip.clientWidth * .78,
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
-  }));
-  strip.addEventListener('scroll', refresh, {passive:true});
-  new ResizeObserver(refresh).observe(strip);
-  refresh();
+  const captions = new IntersectionObserver(entries => {
+    for (const entry of entries) entry.target.toggleAttribute('data-partial', entry.intersectionRatio < .98);
+  }, {rootMargin:'100% 0px', threshold:.98});
+  const resize = new ResizeObserver(entries => entries.forEach(entry => refresh(entry.target)));
+  for (const nav of document.querySelectorAll('.film-nav')) {
+    const strip = nav.previousElementSibling;
+    nav.addEventListener('click', event => {
+      const button = event.target.closest('button[data-step]');
+      if (!button) return;
+      const step = Number(button.dataset.step);
+      const left = strip.getBoundingClientRect().left;
+      const frames = Array.from(strip.children);
+      if (step < 0) frames.reverse();
+      const next = frames.find(frame => (frame.getBoundingClientRect().left - left) * step > 2);
+      strip.scrollBy({
+        left: next ? next.getBoundingClientRect().left - left : step * strip.clientWidth,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+      });
+    });
+    strip.addEventListener('scroll', () => refresh(strip), {passive:true});
+    for (const frame of strip.children) captions.observe(frame);
+    resize.observe(strip);
+    refresh(strip);
+  }
 }
 </script>
 <script nonce="{{ csp_nonce() }}">{{ lqip.lqip_script()|raw }}</script>

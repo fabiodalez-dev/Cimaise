@@ -399,7 +399,7 @@ class AlbumsController extends BaseController
         $customDevelopers = trim((string)($d['custom_developers'] ?? '')) ?: null;
         $customLabs = trim((string)($d['custom_labs'] ?? '')) ?: null;
 
-        if (is_string($albumPageTemplate) && str_starts_with($albumPageTemplate, 'custom_')) {
+        if (!\App\Services\TemplateService::usesGalleryPicker($albumPageTemplate)) {
             $allow_template_switch = 0;
         }
 
@@ -861,7 +861,7 @@ class AlbumsController extends BaseController
         $customDevelopers = trim((string)($d['custom_developers'] ?? '')) ?: null;
         $customLabs = trim((string)($d['custom_labs'] ?? '')) ?: null;
 
-        if (is_string($albumPageTemplate) && str_starts_with($albumPageTemplate, 'custom_')) {
+        if (!\App\Services\TemplateService::usesGalleryPicker($albumPageTemplate)) {
             $allow_template_switch = 0;
         }
 
@@ -1165,6 +1165,9 @@ class AlbumsController extends BaseController
             $pdo->beginTransaction();
             try {
                 $this->db->execute('DELETE FROM albums WHERE id=:id', [':id' => $id]);
+                $removedPreferences = $this->db->execute('DELETE FROM settings WHERE `key` LIKE ? OR `key` LIKE ?', [
+                    "appearance.album.$id.%", "appearance.previous.album.$id.%",
+                ]);
                 (new HomeAlbumVisibility($this->db))->save($id, false);
                 $pdo->commit();
             } catch (\Throwable $e) {
@@ -1172,6 +1175,9 @@ class AlbumsController extends BaseController
                     $pdo->rollBack();
                 }
                 throw $e;
+            }
+            if ($removedPreferences > 0) {
+                (new \App\Services\SettingsService($this->db))->clearCache();
             }
             $this->invalidatePageCaches($albumSlug, $id, $cacheTags);
 
@@ -1770,7 +1776,12 @@ class AlbumsController extends BaseController
     private function getAlbumPageTemplates(): array
     {
         try {
-            return Hooks::applyFilter('available_album_page_templates', []);
+            $pages = Hooks::applyFilter('available_album_page_templates', []);
+            foreach ($pages as &$page) {
+                $page['settings']['uses_gallery_template'] = \App\Services\TemplateService::usesGalleryPicker($page['value'] ?? null);
+            }
+            unset($page);
+            return $pages;
         } catch (\Throwable) {
             return [];
         }

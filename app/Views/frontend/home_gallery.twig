@@ -42,7 +42,8 @@ body > footer.border-t { margin-top:0; }
 <h1 class="sr-only">{{ home_settings.hero_title|default(site_title|default('Portfolio'))|e }}</h1>
 
 {% if all_images|length > 0 %}
-<section class="gallery-wall-section" id="galleryWallSection">
+{% if ap.intro|default('')=='on' %}{% include 'frontend/home/_gallery_text.twig' %}{% endif %}
+<section class="gallery-wall-section"  id="galleryWallSection">
   <div class="gallery-wall-container">
     <div class="gallery-wall-track" id="galleryWallTrack">
       {% for image in all_images %}
@@ -50,8 +51,8 @@ body > footer.border-t { margin-top:0; }
          style="--ratio:{{ ((image.width|default(1600)) / max(1,image.height|default(1000)))|round(3) }}">
         {{ photo.picture(image,base_path,'100vw',loop.index0,2,'','') }}
         <span class="wall-caption">
-          <small>{{ '%02d'|format(loop.index) }} / {{ '%02d'|format(loop.length) }}</small>
-          <strong>{{ image.album_title }}</strong>
+          {% if ap.numbers|default('index')!='off' %}<small>{{ '%02d'|format(loop.index) }}{% if ap.numbers|default('index')=='total' %} / {{ loop.length }}{% endif %}</small>{% endif %}
+          <strong>{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.album_title) }}</strong>
         </span>
       </a>
       {% endfor %}

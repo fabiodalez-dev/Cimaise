@@ -33,7 +33,7 @@
   {% set items = items|merge([{ label: page_title, url: canonical_url|default(current_url)|default('') }]) %}
 {% endif %}
 
-<nav aria-label="{{ trans('nav.breadcrumb') }}" class="text-sm text-neutral-600 pb-5 md:pb-0 mb-5 md:mb-0 leading-normal">
+<nav data-breadcrumbs aria-label="{{ trans('nav.breadcrumb') }}" class="text-sm text-neutral-600 pb-5 md:pb-0 mb-5 md:mb-0 leading-normal">
   <ol class="flex flex-wrap items-center gap-x-4 gap-y-2">
     {% for it in items %}
       <li class="flex items-center">

@@ -10,6 +10,7 @@
 declare(strict_types=1);
 
 use App\Support\Hooks;
+use App\Support\HomeTemplates;
 
 // Prevent direct access
 if (!defined('CIMAISE_VERSION')) {
@@ -21,8 +22,7 @@ if (!defined('CIMAISE_VERSION')) {
  *
  * Features:
  * - Template switcher dropdown in frontend navigation
- * - Login link in frontend navigation (desktop, mobile, mega-menu)
- * - Demo banner in admin panel with credentials
+ * - Demo banner in admin panel
  * - Login page credentials box
  * - Password change protection for demo user
  * - Demo mode footer indicator
@@ -36,16 +36,6 @@ class DemoModePlugin
     // Demo user credentials
     private const DEMO_EMAIL = 'demo@cimaise.local';
     private const DEMO_PASSWORD = 'password123';
-
-    // Available home templates for switcher
-    private const TEMPLATES = [
-        'classic' => 'Classic',
-        'modern' => 'Modern',
-        'parallax' => 'Parallax',
-        'masonry' => 'Masonry',
-        'snap' => 'Snap',
-        'gallery' => 'Gallery',
-    ];
 
     // Blocked admin endpoints for demo user (security protection). Blocked for
     // ANY HTTP method — these are never safe for a public demo account, not
@@ -103,20 +93,6 @@ class DemoModePlugin
 
         // Admin settings - seed database button
         Hooks::addAction('admin_settings_after_form', [$this, 'renderSettingsSeedCard'], 10, self::PLUGIN_NAME);
-
-        // Also try to create demo user immediately if database is available
-        $this->tryCreateDemoUser();
-    }
-
-    /**
-     * Try to create demo user immediately (fallback if cimaise_init doesn't fire)
-     */
-    private function tryCreateDemoUser(): void
-    {
-        $container = $GLOBALS['container'] ?? null;
-        if ($container && isset($container['db'])) {
-            $this->createDemoUserIfNotExists($container['db']);
-        }
     }
 
     /**
@@ -260,20 +236,10 @@ HTML;
             $pdo = $db->pdo();
 
             // Check if demo user already exists
-            $stmt = $pdo->prepare('SELECT id, password_hash FROM users WHERE email = :email');
+            $stmt = $pdo->prepare('SELECT id FROM users WHERE email = :email');
             $stmt->execute([':email' => self::DEMO_EMAIL]);
-            $existing = $stmt->fetch();
-
-            if ($existing) {
-                // User exists, verify password and update only if needed
-                if (!password_verify(self::DEMO_PASSWORD, $existing['password_hash'])) {
-                    $hashedPassword = password_hash(self::DEMO_PASSWORD, PASSWORD_ARGON2ID);
-                    $stmt = $pdo->prepare('UPDATE users SET password_hash = :password WHERE email = :email');
-                    $stmt->execute([
-                        ':password' => $hashedPassword,
-                        ':email' => self::DEMO_EMAIL
-                    ]);
-                }
+            // Provision once. Ordinary page views must never reset an existing password.
+            if ($stmt->fetchColumn() !== false) {
                 return;
             }
 
@@ -307,70 +273,33 @@ HTML;
         $location = $context['location'] ?? 'desktop';
         $cspNonce = $context['csp_nonce'] ?? '';
 
-        // Get current template from URL or default, with validation
-        $currentTemplate = isset($_GET['template']) && is_string($_GET['template'])
-            ? $_GET['template']
-            : 'classic';
-        if (!array_key_exists($currentTemplate, self::TEMPLATES)) {
-            $currentTemplate = 'classic';
+        // On album pages the native picker enables this button only when switching is allowed.
+        if (!empty($context['album_page'])) {
+            $label = htmlspecialchars($context['layout_label'] ?? 'Choose layout', ENT_QUOTES, 'UTF-8');
+            $padding = $location === 'mobile' ? 'p-3' : 'py-2 px-1';
+            echo <<<HTML
+            <button type="button" class="text-sm font-medium {$padding}" data-album-picker hidden
+                    aria-haspopup="dialog" aria-controls="template-switcher" aria-expanded="false">
+                <i class="fas fa-palette mr-1" aria-hidden="true"></i> {$label}
+            </button>
+HTML;
+            return;
+        }
+
+        $currentTemplate = $context['home_template'] ?? '';
+        if (!in_array($currentTemplate, HomeTemplates::BUILT_IN, true)) {
+            $currentTemplate = '';
         }
 
         if ($location === 'desktop') {
             $this->renderDesktopTemplateSwitcher($basePath, $currentTemplate, $cspNonce);
-            $this->renderDesktopLoginLink($basePath);
         } elseif ($location === 'mobile') {
             $this->renderMobileTemplateSwitcher($basePath, $currentTemplate);
-            $this->renderMobileLoginLink($basePath);
         } elseif ($location === 'mega-menu') {
             $this->renderMegaMenuTemplateSwitcher($basePath, $currentTemplate);
-            $this->renderMegaMenuLoginLink($basePath);
         }
     }
 
-    /**
-     * Render desktop login link
-     */
-    private function renderDesktopLoginLink(string $basePath): void
-    {
-        $safeBasePath = htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8');
-        echo <<<HTML
-        <a href="{$safeBasePath}/admin/login" class="text-sm font-medium inline-flex items-center gap-2 hover:text-gray-600 transition-all duration-200 py-2 px-1 rounded-md">
-            <i class="fas fa-sign-in-alt text-xs"></i>
-            Login
-        </a>
-HTML;
-    }
-
-    /**
-     * Render mobile login link
-     */
-    private function renderMobileLoginLink(string $basePath): void
-    {
-        $safeBasePath = htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8');
-        echo <<<HTML
-        <div class="border-t border-gray-200 pt-2 mt-2">
-            <a href="{$safeBasePath}/admin/login" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">
-                <i class="fas fa-sign-in-alt mr-2"></i>
-                Admin Login
-            </a>
-        </div>
-HTML;
-    }
-
-    /**
-     * Render mega menu login link (for modern template)
-     */
-    private function renderMegaMenuLoginLink(string $basePath): void
-    {
-        $safeBasePath = htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8');
-        echo <<<HTML
-        <a href="{$safeBasePath}/admin/login" class="mega-menu_link">Login</a>
-HTML;
-    }
-
-    /**
-     * Render desktop template switcher
-     */
     private function renderDesktopTemplateSwitcher(string $basePath, string $currentTemplate, string $cspNonce = ''): void
     {
         $safeNonce = htmlspecialchars($cspNonce, ENT_QUOTES, 'UTF-8');
@@ -379,7 +308,8 @@ HTML;
 
         // Build menu items
         $menuItems = '';
-        foreach (self::TEMPLATES as $slug => $label) {
+        foreach (HomeTemplates::BUILT_IN as $slug) {
+            $label = ucfirst($slug);
             $safeSlug = htmlspecialchars($slug, ENT_QUOTES, 'UTF-8');
             $safeLabel = htmlspecialchars($label, ENT_QUOTES, 'UTF-8');
             $isActive = $slug === $currentTemplate ? ' bg-gray-100 font-semibold' : '';
@@ -393,12 +323,12 @@ HTML;
 
         echo <<<HTML
         <div class="relative" id="template-switcher-wrapper">
-            <button id="template-switcher-toggle" class="text-sm font-medium inline-flex items-center gap-2 hover:text-gray-600 transition-all duration-200 py-2 px-1 rounded-md">
+            <button id="template-switcher-toggle" type="button" aria-controls="template-switcher-menu" aria-expanded="false" class="text-sm font-medium inline-flex items-center gap-2 hover:text-gray-600 transition-all duration-200 py-2 px-1 rounded-md">
                 <i class="fas fa-palette text-xs"></i>
                 Templates
                 <i class="fas fa-chevron-down text-xs transition-transform duration-200" id="template-switcher-icon"></i>
             </button>
-            <div id="template-switcher-menu" class="absolute left-0 top-full mt-2 w-48 bg-white border border-gray-200 shadow-xl rounded-xl z-50 overflow-hidden opacity-0 invisible transform translate-y-2 transition-all duration-300 ease-out">
+            <div id="template-switcher-menu" style="max-height:70vh;overflow-y:auto" class="absolute left-0 top-full mt-2 w-48 bg-white border border-gray-200 shadow-xl rounded-xl z-50 overflow-hidden opacity-0 invisible transform translate-y-2 transition-all duration-300 ease-out">
                 <div class="py-2">
                     {$menuItems}
                 </div>
@@ -418,6 +348,7 @@ HTML;
             function openMenu() {
                 clearTimeout(hoverTimeout);
                 isOpen = true;
+                toggle.setAttribute('aria-expanded', 'true');
                 menu.classList.remove('opacity-0', 'invisible', 'translate-y-2');
                 menu.classList.add('opacity-100', 'visible', 'translate-y-0');
                 if (icon) icon.classList.add('rotate-180');
@@ -425,6 +356,7 @@ HTML;
 
             function closeMenu() {
                 isOpen = false;
+                toggle.setAttribute('aria-expanded', 'false');
                 menu.classList.add('opacity-0', 'invisible', 'translate-y-2');
                 menu.classList.remove('opacity-100', 'visible', 'translate-y-0');
                 if (icon) icon.classList.remove('rotate-180');
@@ -444,7 +376,18 @@ HTML;
                 isOpen ? closeMenu() : openMenu();
             });
 
-            wrapper.addEventListener('mouseenter', openMenu);
+            wrapper.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape') {
+                    closeMenu();
+                    toggle.focus();
+                }
+            });
+            wrapper.addEventListener('focusout', function(e) {
+                if (!wrapper.contains(e.relatedTarget)) closeMenu();
+            });
+            wrapper.addEventListener('pointerenter', function(e) {
+                if (e.pointerType === 'mouse') openMenu();
+            });
             wrapper.addEventListener('mouseleave', scheduleClose);
             menu.addEventListener('mouseenter', clearClose);
             menu.addEventListener('mouseleave', scheduleClose);
@@ -468,7 +411,8 @@ HTML;
             <p class="text-xs uppercase tracking-wider text-gray-500 font-semibold mb-2 px-3">Home Templates</p>
             <div class="space-y-1 px-2">
 HTML;
-        foreach (self::TEMPLATES as $slug => $label) {
+        foreach (HomeTemplates::BUILT_IN as $slug) {
+            $label = ucfirst($slug);
             $safeSlug = htmlspecialchars($slug, ENT_QUOTES, 'UTF-8');
             $safeLabel = htmlspecialchars($label, ENT_QUOTES, 'UTF-8');
             $isActive = $slug === $currentTemplate ? ' bg-gray-100 font-semibold' : '';
@@ -491,7 +435,8 @@ HTML;
     private function renderMegaMenuTemplateSwitcher(string $basePath, string $currentTemplate): void
     {
         $safeBasePath = htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8');
-        foreach (self::TEMPLATES as $slug => $label) {
+        foreach (HomeTemplates::BUILT_IN as $slug) {
+            $label = ucfirst($slug);
             $safeSlug = htmlspecialchars($slug, ENT_QUOTES, 'UTF-8');
             $safeLabel = htmlspecialchars($label, ENT_QUOTES, 'UTF-8');
             $isActive = $slug === $currentTemplate ? ' is-active' : '';
@@ -506,28 +451,12 @@ HTML;
      */
     public function renderAdminBanner(array $_context): void
     {
-        // Get CSP nonce if available
-        $nonce = '';
-        if (class_exists('App\\Middlewares\\SecurityHeadersMiddleware')) {
-            $nonce = \App\Middlewares\SecurityHeadersMiddleware::getNonce();
-        }
-        $nonceAttr = $nonce ? ' nonce="' . htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8') . '"' : '';
-
+        $label = ($_SESSION['admin_email'] ?? '') === self::DEMO_EMAIL
+            ? 'Demo Mode · Read only' : 'Demo Mode';
         echo <<<HTML
-    <div id="demo-mode-banner" style="background: #111827; color: #fff; padding: 0.5rem 1rem; text-align: center; font-size: 0.75rem; position: fixed; top: 0; left: 0; right: 0; z-index: 9999;">
-        <span><strong>Demo Mode</strong> — demo@cimaise.local / password123</span>
+    <div id="demo-mode-banner" style="position:relative;top:4rem;background:#111827;color:white;padding:.5rem 1rem;text-align:center;font-size:.8rem">
+        <strong>{$label}</strong>
     </div>
-    <script{$nonceAttr}>
-    (function(){
-        // Apply body padding immediately (body exists at this point)
-        document.body.style.paddingTop = '36px';
-        // Wait for DOM to be ready before targeting the header (rendered after this hook)
-        document.addEventListener('DOMContentLoaded', function() {
-            var header = document.getElementById('admin-header');
-            if (header) header.style.top = '36px';
-        });
-    })();
-    </script>
 HTML;
     }
 
@@ -619,7 +548,7 @@ HTML;
     public function renderFooterNotice(array $_context): void
     {
         echo <<<HTML
-        <div id="demo-footer" style="position: fixed; bottom: 0; left: 0; right: 0; padding: 0.5rem 1rem; text-align: center; background: rgba(255,255,255,0.95); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 40; border-top: 1px solid #e5e5e5;">
+        <div id="demo-footer" style="padding: .5rem 1rem; text-align: center;">
             <div style="display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: #737373;">
                 <i class="fas fa-flask"></i>
                 <span>Demo Mode Active</span>
@@ -644,8 +573,7 @@ HTML;
      */
     public function renderSettingsSeedCard(array $context): void
     {
-        // Only show for logged-in admin users
-        if (!isset($_SESSION['admin_id'])) {
+        if (!isset($_SESSION['admin_id']) || ($_SESSION['admin_email'] ?? '') === self::DEMO_EMAIL) {
             return;
         }
 

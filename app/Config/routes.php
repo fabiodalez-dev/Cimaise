@@ -948,6 +948,9 @@ return function (App $app, array $container) {
         return $resp;
     });
     // Home page edit
+    $app->map(['GET','POST'], '/admin/appearance', function (Request $request, Response $response) use ($container) {
+        return (new \App\Controllers\Admin\AppearanceController($container['db'], Twig::fromRequest($request)))->editor($request,$response);
+    })->add($container['db'] ? new AuthMiddleware($container['db']) : static fn() => new \Slim\Psr7\Response(503));
     $app->get('/admin/pages/home', function (Request $request, Response $response) use ($container) {
         $controller = new \App\Controllers\Admin\PagesController($container['db'], Twig::fromRequest($request));
         return $controller->homeForm($request, $response);

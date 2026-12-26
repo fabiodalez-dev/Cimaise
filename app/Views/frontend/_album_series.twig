@@ -4,8 +4,15 @@
 {% set kind = {'masonry-portfolio':'masonry_portfolio','grid-ampia':'creative_layout','gallery-wall-scroll':'gallery_wall','magazine-split':'magazine'}[slug] ?? kind %}
 {% if kind == 'masonry_fit' %}{% set kind = 'masonry' %}{% endif %}
 {% if template_custom_twig|default('') %}{% set kind = 'custom' %}{% endif %}
+{% set photoModel = slug|default(template_slug|default(kind)) %}
+{% set pic = appearance is defined ? appearance.resolve('photo',photoModel,album.id|default(0)) : {} %}
+{% if kind == 'signal' %}
+  {% set pic = pic|merge(ap|filter((value,key) => key in ['numbers','title','gap','rowGap','legendGap','touch'])) %}
+  {% if ap.title is defined %}{% set pic = pic|merge({caption:ap.title}) %}{% endif %}
+{% endif %}
+{% if pic.lightboxCounter is defined %}{% set cfg = cfg|merge({photoswipe:cfg.photoswipe|default({})|merge({counter:pic.lightboxCounter == 'on'})}) %}{% endif %}
 {% set style = cfg.style|default({}) %}
-<div id="images-gallery" class="pswp-gallery album-series" data-layout="{{ kind }}"
+<div id="images-gallery" class="pswp-gallery album-series" data-layout="{{ kind }}" data-photo-model="{{ photoModel }}" {% include "frontend/_appearance_attrs.twig" with {options:pic} only %}
      data-hover-fade="{{ (style.hover_fade ?? true) ? '1' : '0' }}"
      data-scale="{{ (style.hover_scale ?? true) ? '1' : '0' }}"
      data-rounded="{{ style.rounded ? '1' : '0' }}" data-shadow="{{ style.shadow ? '1' : '0' }}"
@@ -33,8 +40,8 @@
     {% if kind == 'magazine' and images|length > 1 %}
       <button type="button" class="series-pause" aria-label="{{ trans('home.pause_motion') }}" aria-pressed="false" hidden>Ⅱ</button>
     {% endif %}
-    <div class="series-sheet" data-view="{{ kind }}" data-boxed="{{ mp.layout_mode|default('') == 'boxed' ? '1' : '0' }}"
-         data-adaptive="{{ (dense.adaptiveSizing ?? true) ? '1' : '0' }}" data-tooltip="{{ (creative.hover_tooltip ?? true) ? '1' : '0' }}"
+    <div class="series-sheet" data-view="{{ kind }}" data-boxed="{{ (pic.boxed is defined ? pic.boxed=='on' : mp.layout_mode|default('') == 'boxed') ? '1' : '0' }}"
+         data-adaptive="{{ (pic.adaptive is defined ? pic.adaptive=='on' : dense.adaptiveSizing ?? true) ? '1' : '0' }}" data-tooltip="{{ (pic.tooltip is defined ? pic.tooltip=='on' : creative.hover_tooltip ?? true) ? '1' : '0' }}"
          style="--desktop:{{ desktop }};--tablet:{{ tablet }};--mobile:{{ mobile }};
                 --gap-x:{{ (gap ?? mp.gap_h ?? cfg.gap.horizontal ?? 16)|round }}px;--gap-y:{{ (gap ?? mp.gap_v ?? cfg.gap.vertical ?? 16)|round }}px;
                 --crop:{{ ratio in ['1:1','4:3','3:2','16:9','2:3','3:4'] ? ratio|replace({':':'/'}) : '1/1' }};
@@ -52,7 +59,7 @@
     </div>
     {% if kind == 'gallery_wall' and images|length > 1 %}
       <div class="series-wall-controls" hidden>
-        <span class="series-position">01 / {{ '%02d'|format(images|length) }}</span>
+        {% if pic.counter|default('on')!='off' %}<span class="series-position">01 / {{ '%02d'|format(images|length) }}</span>{% endif %}
         <button type="button" data-step="-1" aria-label="{{ trans('general.previous') }}">←</button>
         <button type="button" data-step="1" aria-label="{{ trans('general.next') }}">→</button>
       </div>

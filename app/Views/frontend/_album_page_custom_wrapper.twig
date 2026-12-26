@@ -1,4 +1,5 @@
 {% extends "frontend/_layout.twig" %}
+{% set ap_page=custom_page_template|split('/')|first %}
 {% set bundled = custom_page_template in ['atlas-editorial/page.twig', 'cover-rail/page.twig', 'minimal-album-page/page.twig', 'panel-notes/page.twig', 'quiet-stack/page.twig', 'signal-stack/page.twig', 'split-story/page.twig'] %}
 {% set needs_swiper = not bundled %}
 {% set needs_masonry = not bundled %}

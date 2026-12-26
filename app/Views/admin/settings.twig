@@ -732,7 +732,7 @@
     </div>
     </section>
     {# Build sanitized settings for plugin hooks - exclude sensitive keys #}
-    {% set sensitive_keys = ['recaptcha.secret_key', 'recaptcha.site_key', 'api.key', 'api.secret', 'smtp.password', 'mail.password'] %}
+    {% set sensitive_keys = ['updater.github_token', 'recaptcha.secret_key', 'recaptcha.site_key', 'api.key', 'api.secret', 'smtp.password', 'mail.password'] %}
     {% set public_settings = {} %}
     {% for key, value in settings %}
       {% if key not in sensitive_keys and not (key starts with 'secret') and not (key ends with '_secret') and not (key ends with '_key') %}

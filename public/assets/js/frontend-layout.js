@@ -23,13 +23,28 @@ function __cimaiseHtml(s) {
     
     if (!toggle || !menu) return;
     
+    // Keep the right edge under the button unless the panel needs more room.
+    function alignCategories() {
+        if (!isOpen) return;
+        const edge = toggle.getBoundingClientRect().right;
+        const right = Math.max(menu.offsetWidth + 12, Math.min(edge, document.documentElement.clientWidth - 12));
+        menu.style.right = (edge - right) + 'px';
+    }
+    window.addEventListener('resize', alignCategories);
+    document.addEventListener('keydown', (event) => {
+        if (isOpen && event.key === 'Escape') {
+            toggle.focus({ preventScroll: true });
+            closeMenu();
+        }
+    });
+
     function closeMenu() {
         clearTimeout(hoverTimeout);
         if (!isOpen) return;
 
         menu.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
         menu.style.opacity = '0';
-        menu.style.transform = 'translateX(-50%) translateY(-10px)';
+        menu.style.transform = 'translateY(-8px)';
 
         hideTimeout = setTimeout(() => {
             if (isOpen) return;
@@ -50,6 +65,7 @@ function __cimaiseHtml(s) {
         clearTimeout(hideTimeout);
         if (isOpen) return;
         isOpen = true;
+        alignCategories();
 
         menu.classList.remove('opacity-0', 'invisible');
         menu.classList.add('opacity-100', 'visible');
@@ -58,7 +74,7 @@ function __cimaiseHtml(s) {
             if (!isOpen) return;
             menu.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
             menu.style.opacity = '1';
-            menu.style.transform = 'translateX(-50%) translateY(0)';
+            menu.style.transform = 'translateY(0)';
         });
 
         if (icon) {
@@ -774,7 +790,8 @@ function buildItemsFromAnchors(){
       element: x, // Preserve anchor reference for data attributes (EXIF, equipment)
       caption_html: (function(){
         // Build caption from photo title and equipment data attributes
-        const title = x.getAttribute('data-title') || '';
+        const prefs = x.closest('#images-gallery')?.dataset || {};
+        const title = prefs.apLightboxcaption === 'off' ? '' : x.getAttribute('data-title') || '';
         const camera = x.getAttribute('data-camera') || '';
         const lens = x.getAttribute('data-lens') || '';
         const film = x.getAttribute('data-film') || '';
@@ -819,7 +836,7 @@ function buildItemsFromAnchors(){
         if (lab.trim()) items.push('<span class="cc-item"><i class="fas fa-store mr-1"></i>' + esc(lab) + '</span>');
         if (location.trim()) items.push('<span class="cc-item"><i class="fas fa-map-marker-alt mr-1"></i>' + esc(location) + '</span>');
 
-        if (items.length > 0) {
+        if (items.length > 0 && prefs.apLightboxequipment !== 'off') {
           html += '<div class="flex flex-wrap gap-2 justify-center text-sm opacity-90">' + items.join('') + '</div>';
         }
 
@@ -830,7 +847,7 @@ function buildItemsFromAnchors(){
         if (shutter.trim()) exifItems.push('<span class="cc-item"><i class="far fa-clock mr-1"></i>' + esc(shutter) + '</span>');
         if (iso.trim()) exifItems.push('<span class="cc-item"><i class="fas fa-signal mr-1"></i>ISO ' + esc(iso) + '</span>');
 
-        if (exifItems.length > 0) {
+        if (exifItems.length > 0 && prefs.apExif !== 'off') {
           html += '<div class="flex flex-wrap gap-2 justify-center text-xs opacity-75 mt-1">' + exifItems.join('') + '</div>';
         }
 
@@ -1223,7 +1240,7 @@ function initLightbox() {
             // Enhanced Caption UI with metadata
             lb.on('uiRegister', () => {
                 // EXIF Panel - slides in from right with real EXIF data
-                if (window.__showExifInLightbox) {
+                if (window.__showExifInLightbox && !document.querySelector('#images-gallery[data-ap-exif="off"]')) {
                     // State for EXIF panel
                     let exifCache = {}; // Cache fetched EXIF data by image ID
                     let currentExifRequest = null; // Track current AJAX request
@@ -1426,9 +1443,10 @@ function initLightbox() {
                           const ds = curr.dataset || {};
                           const esc = (s)=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
                           // Title: use alt text as the image title
-                          const title = esc(ds.alt || '');
+                          const prefs = document.getElementById('images-gallery')?.dataset || {};
+                          const title = prefs.apLightboxtitle === 'off' ? '' : esc(ds.alt || '');
                           // Caption: use data-title which maps to image.caption
-                          const caption = esc(ds.title || '');
+                          const caption = prefs.apLightboxcaption === 'off' ? '' : esc(ds.title || '');
                           const piece = (icon, val) => {
                             if (!val) return '';
                             // Whitelist: FontAwesome safe classes (alphanumeric, spaces, hyphen, underscore)
@@ -1471,7 +1489,8 @@ function initLightbox() {
                           const allItems = [];
                           if (title) allItems.push(`<span class="caption-title font-semibold">${title}</span>`);
                           if (caption && caption !== title) allItems.push(`<span class="caption-text opacity-80">${caption}</span>`);
-                          allItems.push(...equipment, ...customFieldsHtml);
+                          if (prefs.apLightboxequipment !== 'off') allItems.push(...equipment);
+                          allItems.push(...customFieldsHtml);
                           const html = allItems.length ? `<div class="caption-content flex flex-wrap gap-x-3 gap-y-1 items-center justify-center text-sm mt-2">${allItems.join(' ')}</div>` : '';
                           el.innerHTML = html;
                           // If no content, reset visibility state

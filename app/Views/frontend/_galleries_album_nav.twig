@@ -1,27 +1,14 @@
 {# Delegated album access and consent for the archive, including AJAX results. #}
-<dialog id="nsfw-modal" aria-labelledby="nsfw-modal-title" aria-describedby="nsfw-modal-message" class="m-auto max-w-md w-[calc(100%-2rem)] bg-transparent p-0 backdrop:bg-black/70">
-  <div class="modal-content bg-white dark:bg-neutral-900 rounded-2xl p-8 text-center shadow-2xl">
-    <div class="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-6">
-      <i aria-hidden="true" class="fas fa-exclamation-triangle text-amber-600 text-3xl"></i>
-    </div>
-    <h2 id="nsfw-modal-title" class="text-2xl font-semibold text-gray-900 dark:text-white mb-4">{{ trans('album.nsfw_title') }}</h2>
-    <p id="nsfw-modal-message" class="text-gray-600 dark:text-gray-300 mb-6 leading-relaxed">
-      {{ trans('album.nsfw_message') }}
-    </p>
-    <div class="flex flex-col sm:flex-row gap-3 justify-center">
-      <button type="button" data-action="confirm-nsfw" class="px-6 py-3 bg-black text-white rounded-xl hover:bg-gray-800 transition-colors font-medium">
-        {{ trans('album.nsfw_confirm') }}
-      </button>
-      <button type="button" data-action="cancel-nsfw" class="px-6 py-3 bg-gray-100 text-gray-700 rounded-xl hover:bg-gray-200 transition-colors font-medium">
-        {{ trans('album.nsfw_cancel') }}
-      </button>
-    </div>
-    <p id="nsfw-error" role="alert" class="text-sm text-red-600 mt-4 hidden">
-      {{ trans('album.nsfw_error') }}
-    </p>
-    <p class="text-xs text-gray-400 mt-6">
-      {{ trans('album.nsfw_remember') }}
-    </p>
+<dialog id="nsfw-modal" aria-labelledby="nsfw-modal-title" aria-describedby="nsfw-modal-message">
+  <div class="album-access">
+    <div class="access-label"><span>18+</span>{{ trans('album.nsfw_label') }}</div>
+    <h2 id="nsfw-modal-title">{{ trans('album.nsfw_title') }}</h2>
+    <p id="nsfw-modal-message">{{ trans('album.nsfw_description') }}</p>
+    <button type="button" class="access-submit" data-action="confirm-nsfw">
+      {{ trans('album.nsfw_confirm') }} <span aria-hidden="true">→</span>
+    </button>
+    <button type="button" class="access-back" data-action="cancel-nsfw">{{ trans('album.nsfw_cancel') }}</button>
+    <p id="nsfw-error" role="alert" class="text-sm text-red-600 hidden">{{ trans('album.nsfw_error') }}</p>
   </div>
 </dialog>
 
@@ -36,30 +23,20 @@
   var NAV_BASE_PATH = window.basePath || '{{ base_path|e('js') }}';
   var NAV_CSRF = '{{ csrf|e('js') }}';
 
-  function safeLsGet(key) {
-    try { return window.localStorage ? window.localStorage.getItem(key) : null; } catch (e) { return null; }
-  }
-  function safeLsSet(key, value) {
-    try { if (window.localStorage) window.localStorage.setItem(key, value); } catch (e) {}
-  }
-
-  if (window.nsfwConsent !== true) {
-    window.nsfwConsent = {{ nsfw_consent|default(false) ? 'true' : 'false' }};
-  }
-  // Exposed so the filter partial delegates NSFW consent checks to the page
-  window.hasConfirmedNsfw = function() {
-    if (window.nsfwConsent === true) return true;
-    return safeLsGet('nsfw_confirmed') === 'true';
-  };
+  // The server-rendered flag belongs to the current session. A saved browser
+  // preference can outlive that session and would skip the album dialog.
+  window.hasConfirmedNsfw = function() { return window.nsfwConsent === true; };
 
   // --- Card clicks + NSFW modal -------------------------------------------
   var pendingNsfwUrl = null;
 
   var nsfwModal = document.getElementById('nsfw-modal');
 
-  function showNsfwModal() {
+  function showNsfwModal(card) {
     if (!nsfwModal || nsfwModal.open) return;
     document.getElementById('nsfw-error').classList.add('hidden');
+    const title = document.getElementById('nsfw-modal-title');
+    title.textContent = card.dataset.albumTitle || card.querySelector('h3')?.textContent || '{{ trans('album.nsfw_title')|e('js') }}';
     nsfwModal.showModal();
     document.body.style.overflow = 'hidden';
   }
@@ -81,7 +58,6 @@
       body: 'csrf=' + encodeURIComponent(NAV_CSRF) + '&nsfw_confirmed=1'
     }).then(function(resp) {
       if (!resp.ok) throw new Error('NSFW confirm failed');
-      safeLsSet('nsfw_confirmed', 'true');
       window.nsfwConsent = true;
       window.applyNsfwConsentState();
       var target = pendingNsfwUrl;
@@ -106,7 +82,7 @@
     if (!albumUrl) return;
     if (isNsfw && !isPasswordProtected && !window.hasConfirmedNsfw()) {
       pendingNsfwUrl = albumUrl;
-      showNsfwModal();
+      showNsfwModal(card);
     } else {
       window.location.href = albumUrl;
     }
@@ -152,6 +128,5 @@
     });
   }
 
-  if (window.hasConfirmedNsfw()) safeLsSet('nsfw_confirmed', 'true');
 })();
 </script>

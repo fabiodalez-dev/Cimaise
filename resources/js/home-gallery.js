@@ -13,7 +13,7 @@ import { createFetchPriorityObserver } from './utils/fetch-priority-observer.js'
 
   if (!gallerySection || !track) return;
 
-  let isMobile = staticLayout.matches;
+  let isMobile = staticLayout.matches || document.documentElement.dataset.apDirection==='vertical';
   let rafId = null;
   // Cached measurements (recomputed only on init/resize, not per frame)
   let cachedMaxScroll = 0;
@@ -75,7 +75,7 @@ import { createFetchPriorityObserver } from './utils/fetch-priority-observer.js'
   }
 
   function init() {
-    isMobile = staticLayout.matches;
+    isMobile = staticLayout.matches || document.documentElement.dataset.apDirection==='vertical';
 
     if (isMobile) {
       initMobileGallery();
@@ -99,7 +99,7 @@ import { createFetchPriorityObserver } from './utils/fetch-priority-observer.js'
     clearTimeout(resizeTimeout);
     resizeTimeout = setTimeout(function() {
       const wasMobile = isMobile;
-      isMobile = staticLayout.matches;
+      isMobile = staticLayout.matches || document.documentElement.dataset.apDirection==='vertical';
 
       if (wasMobile !== isMobile) {
         init();

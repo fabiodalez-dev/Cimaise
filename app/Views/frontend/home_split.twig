@@ -55,9 +55,9 @@
     <a class="split-item" href="{{ base_path }}/album/{{ image.album_slug|url_encode }}">
       <span class="thumb">{{ photo.picture(image, base_path, '(min-width:1024px) 50vw, 100vw', loop.index0, 1, '', '') }}</span>
       <span class="row">
-        <span class="idx">{{ '%02d'|format(loop.index) }}</span>
+        {% if ap.numbers|default('index')!='off' %}<span class="idx">{{ '%02d'|format(loop.index) }}{% if ap.numbers|default('index')=='total' %} / {{ loop.length }}{% endif %}</span>{% endif %}
         <span>
-          <span class="ttl block">{{ image.title|default(image.album_title|default(''))|e }}</span>
+          <span class="ttl block">{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.title|default(image.album_title|default(''))) }}</span>
           {% if image.title and image.title != image.album_title %}<span class="sub">{{ image.album_title|e }}</span>{% endif %}
         </span>
       </span>
@@ -98,6 +98,13 @@
     items.forEach(function(i){ i.classList.toggle('is-active', i===el); });
   }
   items.forEach(function(el){
+    if(document.documentElement.dataset.apInteraction==='click'){
+      el.addEventListener('click', event=>{
+        if (!desktop.matches || !matchMedia('(hover:hover)').matches || el.classList.contains('is-active')) return;
+        event.preventDefault(); setActive(el);
+      });
+      return;
+    }
     el.addEventListener('mouseenter', function(){ setActive(el); });
     el.addEventListener('focus', function(){ setActive(el); });
   });
@@ -106,7 +113,7 @@
     if (desktop.matches && items.length) setActive(items.find(item => item.matches(':hover')) || items[0]);
   });
   // Update the sticky preview to whichever item is centred while scrolling.
-  if ('IntersectionObserver' in window){
+  if (document.documentElement.dataset.apInteraction!=='click' && 'IntersectionObserver' in window){
     var io = new IntersectionObserver(function(entries){
       if (!desktop.matches || document.querySelector('.split-item:hover,.split-item:focus-visible')) return;
       const active = entries.find(entry => entry.isIntersecting);

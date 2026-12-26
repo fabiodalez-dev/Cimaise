@@ -10,7 +10,7 @@
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6l5 5 5-5"/></svg>
   </button>
 </div>
-<p class="layout-feedback" role="status" data-error="{{ trans('album.layout_error') }}"></p>
+<p class="layout-feedback" role="status" data-loading="{{ trans('general.loading') }}" data-error="{{ trans('album.layout_error') }}"></p>
 <dialog id="template-switcher" aria-labelledby="picker-heading" data-lenis-prevent>
   <div class="picker-head">
     <h2 id="picker-heading">{{ trans('album.choose_layout') }}</h2>
@@ -35,15 +35,20 @@
     const grid = dialog.querySelector('.picker-options');
     const choices = Array.from(grid.children);
     const selected = () => choices.find(button => button.getAttribute('aria-pressed') === 'true');
-    trigger.addEventListener('click', () => {
-        dialog.showModal();
-        trigger.setAttribute('aria-expanded', 'true');
-        (selected() || choices[0]).focus();
-    });
-    dialog.addEventListener('close', () => {
-        trigger.setAttribute('aria-expanded', 'false');
-        trigger.focus({preventScroll:true});
-    });
+    let opener = trigger;
+    for (const button of [trigger, ...document.querySelectorAll('[data-album-picker]')]) {
+        button.hidden = false;
+        button.addEventListener('click', () => {
+            const mobile = button.closest('#mobile-menu');
+            if (mobile) document.getElementById('mobile-menu-toggle')?.click();
+            opener = mobile ? document.getElementById('mobile-menu-toggle') : button;
+            dialog.showModal();
+            button.setAttribute('aria-expanded', 'true');
+            (selected() || choices[0]).focus();
+        });
+        dialog.addEventListener('close', () => button.setAttribute('aria-expanded', 'false'));
+    }
+    dialog.addEventListener('close', () => opener?.focus({preventScroll:true}));
     dialog.querySelector('.picker-head button').addEventListener('click', () => dialog.close());
     dialog.addEventListener('click', event => {
         if (event.target === dialog) dialog.close();
@@ -66,8 +71,11 @@
             event.stopPropagation();
             return;
         }
-        feedback.textContent = '';
+        feedback.textContent = feedback.dataset.loading + ' ' + choice.querySelector('span').textContent;
         trigger.setAttribute('aria-busy', 'true');
+        if (opener !== trigger) {
+            trigger.scrollIntoView({block:'center', behavior:'instant'});
+        }
     });
     dialog.addEventListener('layout-result', ({detail: choice}) => {
         trigger.removeAttribute('aria-busy');
@@ -75,6 +83,7 @@
             feedback.textContent = feedback.dataset.error;
             return;
         }
+        feedback.textContent = '';
         choices.forEach(button => button.setAttribute('aria-pressed', String(button === choice)));
         trigger.querySelector('strong').textContent = choice.querySelector('span').textContent;
         const url = new URL(location.href);

@@ -23,6 +23,9 @@ use App\Support\Logger;
  */
 class PageCacheService
 {
+    // Keep multi-photo series first in both the live archive and its warmed pages.
+    public const SERIES_ORDER = '(SELECT COUNT(*) FROM images series_image WHERE series_image.album_id = a.id) DESC, a.published_at DESC';
+
     public const GALLERIES_PER_PAGE = 24;
 
     private const CACHE_VERSION = 1;

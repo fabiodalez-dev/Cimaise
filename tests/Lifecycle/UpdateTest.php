@@ -154,6 +154,14 @@ PHP);
             unlink($root . "/database/migrations/migrate_{$pending}_sqlite.sql");
         }
         $db = $this->site->database();
+        if (version_compare($this->targetVersion, '1.5.3', '>=')) {
+            unlink($root . '/database/migrations/migrate_1.5.3_sqlite.sql');
+            $db->exec("DELETE FROM settings WHERE key = 'updater.github_token'");
+        }
+        if (version_compare($this->targetVersion, '1.5.4', '>=')) {
+            unlink($root . '/database/migrations/migrate_1.5.4_sqlite.sql');
+            $db->exec("DELETE FROM settings WHERE key = 'appearance.profile'");
+        }
         $db->exec('ALTER TABLE albums DROP COLUMN show_equipment');
         $db->exec('DROP TABLE album_layouts');
         $db->exec('ALTER TABLE analytics_pageviews DROP COLUMN view_id');
@@ -225,6 +233,14 @@ PHP, ['UPDATER_API_BASE' => $this->githubUrl, 'UPDATER_REPO' => 'test/cimaise', 
         self::assertContains('view_id', array_column($db->query('PRAGMA table_info(analytics_pageviews)')->fetchAll(PDO::FETCH_ASSOC), 'name'));
         self::assertSame(['1970:01:01 01:00:00', '2024'], $db->query('SELECT date_original FROM images WHERE album_id = 9001 ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
         self::assertSame(['1.4.24', '1.5.0', '1.5.2'], $db->query("SELECT version FROM migrations WHERE version IN ('1.4.24','1.5.0','1.5.2') ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+        if (version_compare($this->targetVersion, '1.5.3', '>=')) {
+            self::assertSame('""', $db->query("SELECT value FROM settings WHERE key = 'updater.github_token'")->fetchColumn());
+            self::assertSame('migrate_1.5.3_sqlite.sql', $db->query("SELECT filename FROM migrations WHERE version = '1.5.3'")->fetchColumn());
+        }
+        if (version_compare($this->targetVersion, '1.5.4', '>=')) {
+            self::assertSame('"legacy"', $db->query("SELECT value FROM settings WHERE key = 'appearance.profile'")->fetchColumn());
+            self::assertSame('migrate_1.5.4_sqlite.sql', $db->query("SELECT filename FROM migrations WHERE version = '1.5.4'")->fetchColumn());
+        }
         self::assertFileDoesNotExist($root . '/storage/.maintenance', 'maintenance mode released');
 
         // The site's own content and configuration are untouched.

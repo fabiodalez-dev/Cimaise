@@ -36,6 +36,10 @@ class SecurityHeadersMiddleware implements MiddlewareInterface
 
         $layoutPreview = $response->getHeaderLine('X-Cimaise-Layout-Preview') === '1';
         $response = $response->withoutHeader('X-Cimaise-Layout-Preview');
+        if (isset($_GET['ap_preview']) && \App\Services\Appearance::preview() && !str_contains($request->getUri()->getPath(), '/admin') && $request->getMethod() === 'GET') {
+            $layoutPreview = true;
+            $response = $response->withHeader('Cache-Control', 'private, no-store')->withHeader('X-Robots-Tag', 'noindex');
+        }
 
         // Check if this is an admin route
         $path = $request->getUri()->getPath();

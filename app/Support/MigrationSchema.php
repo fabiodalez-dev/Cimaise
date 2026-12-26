@@ -66,6 +66,14 @@ final class MigrationSchema
                 }
             }
         }
+        if (version_compare($target, '1.5.3', '>=')
+            && !$this->db->query("SELECT 1 FROM settings WHERE `key` = 'updater.github_token'")->fetchColumn()) {
+            $missing['1.5.3'] = '1.5.2';
+        }
+        if (version_compare($target, '1.5.4', '>=')
+            && !$this->db->query("SELECT 1 FROM settings WHERE `key` = 'appearance.profile'")->fetchColumn()) {
+            $missing['1.5.4'] = '1.5.3';
+        }
         return $missing;
     }
 

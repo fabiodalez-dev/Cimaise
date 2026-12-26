@@ -139,6 +139,8 @@ tests/
 !/tests/Support/TwigCacheTest.php
 !/tests/Support/TestFilesystem.php
 !/tests/Support/UpdaterPrereleaseMigrationTest.php
+!/tests/Support/UpdaterLegacySchemaTest.php
+!/tests/Support/UpdaterGithubTokenTest.php
 !/tests/Support/UpdaterSqliteBackupTest.php
 !/tests/Support/AppSandbox.php
 !/tests/Support/LazySessionTest.php
@@ -185,6 +187,7 @@ tests/
 !/tests/e2e/parallel-gate.setup.js
 !/tests/e2e/album-layout.spec.js
 !/tests/e2e/album-picker.spec.js
+!/tests/e2e/appearance.spec.js
 !/tests/e2e/mobile-navigation.spec.js
 !/tests/e2e/fixtures/
 /tests/e2e/fixtures/*
@@ -306,6 +309,7 @@ m8-after/
 !/tests/Middlewares/CachePrivacyTest.php
 !/tests/Support/PagePermalinksTest.php
 !/tests/Services/HomeImageDiversityTest.php
+!/tests/Services/AppearanceTest.php
 !/tests/Frontend/
 /tests/Frontend/*
 !/tests/Frontend/PublicPagesTest.php

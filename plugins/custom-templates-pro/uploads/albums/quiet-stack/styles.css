@@ -2,17 +2,3 @@
 [data-edition="quiet-stack"] .edition-kicker,[data-edition="quiet-stack"] .edition-place { justify-content:center; }
 [data-edition="quiet-stack"] .folio-title { font-size:clamp(2.8rem,5vw,6rem); }
 [data-edition="quiet-stack"] .edition-summary { font-size:clamp(1rem,1.28vw,1.6rem); }
-[data-edition="quiet-stack"] .edition-plates {
-    order:1; display:flex; align-items:center; justify-content:center; gap:clamp(8px,2vw,48px);
-    width:100%; margin-top:clamp(1rem,2.2vw,3rem);
-}
-[data-edition="quiet-stack"] .edition-frame { width:21%; aspect-ratio:4/5; }
-[data-edition="quiet-stack"] .edition-frame:first-child { width:51%; aspect-ratio:1.43; }
-[data-edition="quiet-stack"] .edition-frame:first-child:only-child { width:70%; }
-[data-edition="quiet-stack"] .edition-frame:nth-child(2) { order:-1; }
-@media(max-width:660px) {
-    [data-edition="quiet-stack"] .edition-plates { flex-wrap:wrap; }
-    [data-edition="quiet-stack"] .edition-frame:nth-child(2) { order:0; }
-    [data-edition="quiet-stack"] .edition-frame { flex:1 1 43%; aspect-ratio:1; }
-    [data-edition="quiet-stack"] .edition-frame:first-child { flex-basis:100%; }
-}

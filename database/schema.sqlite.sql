@@ -955,6 +955,8 @@ INSERT INTO templates (id, name, slug, description, settings, libs) VALUES
 
 -- Default settings
 INSERT INTO settings (key, value, type) VALUES
+('updater.github_token', '""', 'string'),
+('appearance.profile', '"modern"', 'string'),
 ('image.formats', '{"avif":true,"webp":true,"jpg":true}', 'string'),
 ('image.quality', '{"avif":50,"webp":75,"jpg":85}', 'string'),
 ('image.preview', '{"width":480,"height":null}', 'string'),

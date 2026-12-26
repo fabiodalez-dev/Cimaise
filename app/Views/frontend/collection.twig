@@ -1,4 +1,5 @@
 {% extends 'frontend/_layout.twig' %}
+{% set ap_section="collection" %}
 
 {% block content %}
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -16,15 +17,16 @@
     </div>
   {% else %}
     {# #images-gallery + a.pswp-link is auto-bound by the PhotoSwipe init in _layout.twig #}
-    <div id="images-gallery" class="pswp-gallery grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" data-layout="custom">
+    <div id="images-gallery" class="pswp-gallery grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" data-layout="custom" {% include "frontend/_appearance_attrs.twig" with {options:ap} only %}>
       {% for image in images %}
         <a class="pswp-link block rounded-md overflow-hidden bg-gray-100 aspect-square group"
            href="{{ image.lightbox_url }}"
            data-pswp-width="{{ image.width }}"
            data-pswp-height="{{ image.height }}"
-           data-pswp-caption="{{ image.caption|default('')|e('html_attr') }}">
+           data-alt="{{ image.alt|default('')|e('html_attr') }}" data-title="{{ image.caption|default('')|e('html_attr') }}" data-pswp-caption="{{ image.caption|default('')|e('html_attr') }}">
           <img src="{{ image.url }}" alt="{{ image.alt|default('') }}" loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}"
                class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105">
+          {% if ap.caption|default('off')!='off' and image.caption %}<span class="collection-caption">{{ image.caption }}</span>{% endif %}
         </a>
       {% endfor %}
     </div>

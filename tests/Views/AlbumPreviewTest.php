@@ -22,15 +22,12 @@ final class AlbumPreviewTest extends TestCase
                 'variants' => [['variant' => 'md', 'format' => 'jpg', 'width' => 800, 'path' => "/media/{$id}_md.jpg"]],
             ];
         }
-        $viewer = in_array($edition, ['panel-notes', 'cover-rail', 'hero', 'minimal-album-page'], true);
         return $twig->render('frontend/_edition_preview.twig', [
             'album' => ['cover' => ['id' => $coverId], 'title' => 'Gallery'],
             'base_path' => '/site',
             'images' => $photos,
             'count' => count($photos),
             'edition' => $edition,
-            'browse' => $viewer,
-            'spread' => !$viewer,
         ]);
     }
 
@@ -48,13 +45,9 @@ final class AlbumPreviewTest extends TestCase
         }
     }
 
-    public function testSpreadsAreDistinctAndFallbackToTheFirstAvailablePhoto(): void
+    public function testViewerFallsBackToTheFirstAvailablePhoto(): void
     {
-        foreach (['classic' => [13, 11, 12, 14], 'atlas-editorial' => [13, 11], 'quiet-stack' => [13, 11, 12]] as $edition => $ids) {
-            $html = $this->render($edition, 13);
-            preg_match_all('/data-frame="(\d+)"/', $html, $matches);
-            self::assertSame($ids, array_map('intval', $matches[1]));
-            self::assertStringNotContainsString('edition-strip', $html);
+        foreach (['panel-notes', 'cover-rail', 'hero', 'minimal-album-page'] as $edition) {
             self::assertStringContainsString('data-frame="11"', $this->render($edition, 999));
         }
     }

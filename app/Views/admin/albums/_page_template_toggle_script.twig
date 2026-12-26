@@ -1,5 +1,5 @@
 <script nonce="{{ csp_nonce() }}">
-(function() {
+document.addEventListener('DOMContentLoaded', function() {
   const pageSelect = document.querySelector('[data-album-page-template-select]');
   const galleryContainer = document.querySelector('[data-gallery-template-container]');
   const galleryLabel = document.querySelector('[data-gallery-template-label]');
@@ -9,22 +9,19 @@
   if (!pageSelect || !galleryContainer || !gallerySelect || !galleryLabel) return;
 
   function updateVisibility() {
-    const option = pageSelect.options[pageSelect.selectedIndex];
-    const usesGallery = option ? option.dataset.usesGallery !== '0' : true;
+    const selected = pageSelect.options[pageSelect.selectedIndex];
+    const option = pageSelect.value ? selected : Array.from(pageSelect.options)
+      .find(item => item.value === pageSelect.dataset.defaultPageTemplate);
+    const usesGallery = !galleryContainer.hasAttribute('data-fixed-layout') && option?.dataset.usesGallery !== '0';
     galleryLabel.classList.toggle('hidden', !usesGallery);
     gallerySelect.classList.toggle('hidden', !usesGallery);
     if (galleryNote) galleryNote.classList.toggle('hidden', usesGallery);
     if (allowSwitchInput) {
-      if (!usesGallery) {
-        allowSwitchInput.checked = false;
-        allowSwitchInput.disabled = true;
-      } else {
-        allowSwitchInput.disabled = false;
-      }
+      allowSwitchInput.disabled = !usesGallery;
     }
   }
 
   pageSelect.addEventListener('change', updateVisibility);
   updateVisibility();
-})();
+}, {once:true});
 </script>

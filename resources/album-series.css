@@ -1,6 +1,7 @@
 /* Photographs share geometry, sources and controls. Layout-specific styling
    is scoped to the sheet so an AJAX swap cannot restyle the rest of the site. */
 .album-series { position:relative; isolation:isolate; min-width:0; }
+.album-series .series-tile[hidden] { display:none; }
 .series-sheet {
     --cols:var(--desktop,3);
     --spacing:clamp(12px,1.8vw,32px);

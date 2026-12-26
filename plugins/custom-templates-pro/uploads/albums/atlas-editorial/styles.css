@@ -2,14 +2,7 @@
 [data-edition="atlas-editorial"] .edition-copy:only-child { grid-column:1/-1; }
 [data-edition="atlas-editorial"] .folio-title { font-size:clamp(3rem,7.2vw,10rem); letter-spacing:-.055em; }
 [data-edition="atlas-editorial"] .edition-summary { padding-bottom:.4rem; font-size:clamp(1rem,1.55vw,2rem); text-wrap:balance; }
-[data-edition="atlas-editorial"] .edition-plates {
-    grid-area:2/1/3/-1; border-top:1px solid; padding-top:clamp(14px,1.8vw,40px);
-    display:grid; grid-template-columns:minmax(0,1.94fr) minmax(0,1fr); gap:clamp(10px,1.5vw,32px);
-}
-[data-edition="atlas-editorial"] .edition-frame { height:clamp(300px,38vw,720px); }
-[data-edition="atlas-editorial"] .edition-frame:only-child { grid-column:1/-1; }
+[data-edition="atlas-editorial"] .edition-opener { border-bottom:1px solid; padding-bottom:clamp(14px,1.8vw,40px); }
 @media(max-width:740px) {
     [data-edition="atlas-editorial"] .edition-opener { grid-template-columns:1fr; gap:1rem; }
-    [data-edition="atlas-editorial"] .edition-plates { grid-row:3; grid-template-columns:1.6fr 1fr; }
-    [data-edition="atlas-editorial"] .edition-frame { height:60vw; }
 }

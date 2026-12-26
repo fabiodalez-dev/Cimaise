@@ -4,6 +4,7 @@
 <header class="preferences-header">
   <h1>{{ trans('admin.workspace.galleries') }}</h1>
   <div class="catalog-controls">
+{% if session.admin_role|default('admin') == 'admin' %}<a class="btn-secondary" href="{{ base_path }}/admin/appearance?family=archive">{{ trans('admin.appearance.appearance') }}</a>{% endif %}
     <a href="{{ base_path }}/admin/filter-settings" class="btn-secondary">{{ trans('admin.filter_settings.title') }}</a>
     <a href="{{ base_path }}/{{ settings['galleries.slug']|e('url') }}" target="_blank" rel="noopener" class="btn-secondary">{{ trans('admin.pages.view_page') }} ↗</a>
   </div>

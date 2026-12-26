@@ -7,6 +7,7 @@
     <p class="text-sm text-gray-600 mt-1">{{ trans('admin.templates.switcher_description') }}</p>
   </div>
   <a class="btn-secondary" href="{{ base_path }}/admin/pages/home">{{ trans('admin.workspace.home') }} →</a>
+{% if session.admin_role|default('admin') == 'admin' %}<a class="btn-secondary" href="{{ base_path }}/admin/appearance?family=photo">{{ trans('admin.appearance.appearance') }}</a>{% endif %}
 </header>
 <section id="template-library">
   <div class="catalog-tools">

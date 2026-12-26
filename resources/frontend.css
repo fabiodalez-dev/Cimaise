@@ -1269,9 +1269,6 @@ html:not(.dark) #main-header { background:#fff; }
 .folio-taxonomy a span { display:none; }
 .folio-taxonomy a:hover { text-decoration:underline; text-underline-offset:.35em; }
 .folio-intro .folio-info { grid-row:3; }
-.folio-kit { border-top:1px solid var(--folio-rule); padding:.3rem 0; }
-.folio-kit summary { padding:.65rem 0; font-size:.875rem; font-weight:550; cursor:pointer; }
-.folio-kit > div { margin-block:.3rem 1rem; }
 .folio-toolbar { display:flex; align-items:center; gap:1rem; justify-content:space-between; padding:.64rem 0; border-top:1px solid var(--folio-rule); }
 .folio-toolbar > span { flex:none; font-size:.84rem; font-variant-numeric:tabular-nums; }
 .folio-album #images-gallery[data-layout="custom"] { overflow-x:clip; }
@@ -1283,7 +1280,7 @@ html:not(.dark) #main-header { background:#fff; }
 /* Shared opening typography. Each photographic series keeps its own composition. */
 .folio-index .home-intro {
     display:flex; flex-wrap:wrap; align-items:baseline; gap:1rem clamp(2rem,7vw,10rem);
-    padding:clamp(1.7rem,3.8vw,5rem) var(--folio-edge); margin:auto; max-width:1920px;
+    padding:clamp(2.5rem,5vw,6rem) var(--folio-edge); margin:auto; max-width:1920px;
 }
 .folio-index .home-intro h1:not(.sr-only) { font-size:var(--folio-size); line-height:1; letter-spacing:-.05em; margin:0; overflow-wrap:anywhere; }
 .folio-index .home-intro p { margin:0; max-width:44ch; line-height:1.55; font-size:clamp(1rem,1.18vw,1.25rem); opacity:.78; text-wrap:pretty; }
@@ -1324,4 +1321,31 @@ html:not(.dark) #main-header { background:#fff; }
 }
 @media(prefers-reduced-motion:reduce) {
     .folio-index *, .folio-archive *, .folio-detail *, .folio-stories * { scroll-behavior:auto!important; transition-duration:0s!important; animation-duration:.01ms!important; animation-iteration-count:1!important; }
+}
+
+/* The access page and the archive dialog identify the album before consent. */
+.album-access {
+    --ink:#191a18; --paper:#fff; --rule:#d8d9d4;
+    width:min(calc(100% - 40px),32rem); margin:clamp(36px,10svh,124px) auto;
+    color:var(--ink); overflow-wrap:anywhere; text-align:left;
+}
+.dark .album-access { --ink:#faf9f5; --paper:#171717; --rule:#484848; }
+.access-label { display:flex; gap:12px; align-items:center; font-size:.73rem; font-weight:600; letter-spacing:.09em; text-transform:uppercase; }
+.access-label span { font-size:.9rem; letter-spacing:0; border:1px solid currentColor; border-radius:50%; width:44px; height:44px; display:grid; place-items:center; flex:none; }
+.album-access :is(h1,h2) { margin:24px 0 14px; font:500 clamp(2.35rem,6vw,4.25rem)/1.02 var(--font-heading,Georgia),serif; letter-spacing:-.046em; text-wrap:balance; }
+.album-access p { font-size:1rem; line-height:1.55; margin:0 0 24px; }
+.access-check { display:flex; gap:14px; align-items:flex-start; cursor:pointer; padding:22px 0; border-top:1px solid var(--rule); font-size:.94rem; line-height:1.45; }
+.access-check input { flex:none; width:21px; height:21px; margin:1px 0 0; accent-color:var(--ink); }
+.album-access .access-submit { display:flex; width:100%; align-items:center; justify-content:space-between; padding:12px 20px; min-height:54px; background:var(--ink); color:var(--paper); border-radius:3px; font-weight:550; }
+.access-submit span { font-size:1.3rem; }
+.album-access .access-back { display:inline-flex; align-items:center; min-height:44px; margin-top:10px; font-size:.9rem; }
+.access-back:hover { text-decoration:underline; text-underline-offset:4px; }
+#nsfw-modal { width:min(calc(100% - 28px),32rem); margin:auto; padding:0; background:transparent; max-height:90dvh; overflow:auto; border:0; border-radius:5px; }
+#nsfw-modal::backdrop { background:#090a09ab; }
+#nsfw-modal .album-access { background:var(--paper); margin:0; width:100%; padding:clamp(22px,6vw,44px); }
+#nsfw-modal h2 { font-size:clamp(2rem,6vw,3rem); }
+
+.film-move { display:grid; place-items:center; flex:none; width:44px; height:44px; color:inherit; }
+@media(hover:hover) {
+    .film-move:not(:disabled):hover { background:var(--folio-rule); border-radius:50%; }
 }

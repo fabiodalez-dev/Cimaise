@@ -60,9 +60,9 @@
     {{ photo.picture(image, base_path, '100vw', loop.index0, slides|length, '', '') }}
     {% if not loop.first %}</template>{% endif %}
     <span class="show-scrim"></span>
-    <span class="show-cap">
+    <span class="show-cap">{% if ap.numbers|default('off')!='off' %}<span class="ap-index" aria-hidden="true">{{ '%02d'|format(loop.index) }}{% if ap.numbers=='total' %} / {{ slides|length }}{% endif %}</span> {% endif %}
       {% if image.title and image.title != image.album_title %}<span class="k">{{ image.album_title|e }}</span>{% endif %}
-      <span class="t">{{ image.title|default(image.album_title|default(home_settings.hero_title))|e }}</span>
+      <span class="t">{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.title|default(image.album_title|default(home_settings.hero_title))) }}</span>
     </span>
   </a>
   {% endfor %}
@@ -98,7 +98,8 @@
   }
   var i = 0, timer = null;
   const play = root.querySelector('.show-play');
-  let paused = false;
+  let paused = document.documentElement.dataset.apMotion==='manual';
+  if(paused){play.textContent='▶';play.setAttribute('aria-pressed','true');}
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   play.hidden = reduce;
   play.addEventListener('click', () => {
@@ -125,7 +126,7 @@
     if (cur) cur.textContent = ('0'+(i+1)).slice(-2);
   }
   function next(){ show(i+1); } function prev(){ show(i-1); }
-  function start(){ stop(); if (reduce || paused || document.hidden || (root.matches(":focus-within,:hover") && document.activeElement !== play)) return; timer = setInterval(next, 5000); }
+  function start(){ stop(); if (reduce || paused || document.hidden || (root.matches(":focus-within,:hover") && document.activeElement !== play)) return; timer = setInterval(next, 1000 * Number(document.documentElement.dataset.apInterval || 5)); }
   function stop(){ if (timer) { clearInterval(timer); timer = null; } }
   root.querySelector('.show-next').addEventListener('click', function(e){ e.preventDefault(); next(); start(); });
   root.querySelector('.show-prev').addEventListener('click', function(e){ e.preventDefault(); prev(); start(); });

@@ -235,7 +235,7 @@
                   <option value="" data-uses-gallery="1">{{ trans('admin.albums.page_template_inherit') }}</option>
                   <option value="classic" data-uses-gallery="1">{{ trans('admin.albums.page_template_classic') }}</option>
                   <option value="hero" data-uses-gallery="1">{{ trans('admin.albums.page_template_hero') }}</option>
-                  <option value="magazine" data-uses-gallery="1">{{ trans('admin.albums.page_template_magazine') }}</option>
+                  <option value="magazine" data-uses-gallery="0">{{ trans('admin.albums.page_template_magazine') }}</option>
                   {% if album_page_templates is defined and album_page_templates|length > 0 %}
                     {% for template in album_page_templates %}
                       {% set uses_gallery = template.settings.uses_gallery_template is defined and not template.settings.uses_gallery_template ? '0' : '1' %}

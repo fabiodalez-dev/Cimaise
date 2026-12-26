@@ -3,7 +3,7 @@
 {% block styles %}
 {% include 'frontend/_lcp_preload.twig' %}
 <link rel="stylesheet" href="{{ base_path }}/assets/css/home-modern.css">
-<link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}-mobile">
+<link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}-footer2">
 <script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/header-search.js?v={{ app_version }}-mobile"></script>
 <style nonce="{{ csp_nonce() }}">
   /* Fix mega menu duplicate text - second span should be hidden until hover */
@@ -151,7 +151,7 @@
                         <a href="{{ base_path }}/" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.home') }}</a>
                         <a href="{{ base_path }}/galleries" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.galleries') }}</a>
                         <a href="{% if about_url starts with '/' %}{{ base_path }}{{ about_url }}{% else %}{{ about_url }}{% endif %}" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ about_menu_label|default(trans('nav.about'), true)|e }}</a>
-                        {{ hook('frontend_nav_after_about', {'base_path': base_path, 'location': 'desktop', 'csp_nonce': csp_nonce()}) }}
+                        {{ hook('frontend_nav_after_about', {'base_path': base_path, 'home_template': home_settings.template|default(''), 'location': 'desktop', 'csp_nonce': csp_nonce()}) }}
 
                         <!-- Categories Mega Menu -->
                         <div class="relative" id="categories-dropdown">
@@ -218,13 +218,7 @@
 
                 <!-- Right Side Actions -->
                 <div class="flex items-center gap-4">
-                    {% if is_admin %}
-                    <!-- Admin Dashboard Button -->
-                    <a href="{{ base_path }}/admin" class="flex items-center gap-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 transition-colors duration-200 py-2 px-4 rounded-md">
-                        <i class="fas fa-cog text-xs"></i>
-                        <span>Admin</span>
-                    </a>
-                    {% endif %}
+
 
                     <!-- Social Profiles + Search (grouped with tight spacing) -->
                     <div class="flex items-center">
@@ -267,7 +261,7 @@
                     <a href="{{ base_path }}/" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.home') }}</a>
                     <a href="{{ base_path }}/galleries" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.galleries') }}</a>
                     <a href="{% if about_url starts with '/' %}{{ base_path }}{{ about_url }}{% else %}{{ about_url }}{% endif %}" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ about_menu_label|default(trans('nav.about'), true)|e }}</a>
-                    {{ hook('frontend_nav_after_about', {'base_path': base_path, 'location': 'mobile', 'csp_nonce': csp_nonce()}) }}
+                    {{ hook('frontend_nav_after_about', {'base_path': base_path, 'home_template': home_settings.template|default(''), 'location': 'mobile', 'csp_nonce': csp_nonce()}) }}
                     {% if is_admin %}
                     <a href="{{ base_path }}/admin" class="block text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 rounded-md p-3 transition-colors duration-200">
                         <i class="fas fa-cog mr-2"></i>{{ trans('nav.admin_dashboard')|default('Admin Dashboard') }}
@@ -425,7 +419,7 @@
             </div>
             <!-- Counter -->
             <div class="work-toggle_holder">
-                <div class="body-copy">{{ trans('home_modern.photos')|default('Photos') }} · <span class="photos_total">{{ all_images|length }}</span></div>
+                <div class="body-copy">{{ trans(home_settings.content_mode|default('') == 'albums' ? 'home_modern.albums' : 'home_modern.photos') }} · <span class="photos_total">{{ all_images|length }}</span></div>
             </div>
             <!-- Info Holder - shows on image hover -->
             <div class="image-grid-info_holder">
@@ -556,7 +550,7 @@
                                     </picture>
                                 </div>
                             </div>
-                        </a>
+                        {% if ap.title|default('') in ['always','hover'] %}<span class="ap-modern-label">{% if ap.numbers|default('off')!='off' %}<span class="ap-index" aria-hidden="true">{{ '%02d'|format(loop.index) }}{% if ap.numbers=='total' %} / {{ all_images|length }}{% endif %}</span> {% endif %}{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.album_title) }}</span>{% endif %}</a>
                     </div>
                     {% endfor %}
                 </div>
@@ -601,13 +595,14 @@
             <span class="mega-menu_text" aria-hidden="true">{{ about_menu_label|default(trans('nav.about'), true)|e }}</span>
           </span>
         </a>
-        {{ hook('frontend_nav_after_about', {'base_path': base_path, 'location': 'mega-menu', 'csp_nonce': csp_nonce()}) }}
+        {{ hook('frontend_nav_after_about', {'base_path': base_path, 'home_template': home_settings.template|default(''), 'location': 'mega-menu', 'csp_nonce': csp_nonce()}) }}
     </nav>
 </div>
 
 <!-- Page Transition Overlay -->
 <div class="page-transition"></div>
 
+<footer class="modern-access">{% include 'frontend/_footer_access.twig' %}</footer>
 {# Hook: frontend_footer - For plugins to add footer notices (e.g., demo mode) #}
 {{ hook('frontend_footer', {'base_path': base_path, 'csp_nonce': csp_nonce()}) }}
 

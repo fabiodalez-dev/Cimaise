@@ -42,7 +42,7 @@
     {% set ar = (image.width|default(800) / max(1, image.height|default(600)))|round(3) %}
     <a href="{{ base_path }}/album/{{ image.album_slug|e('html_attr') }}" style="--ar: {{ ar }};">
       {{ photo.picture(image, base_path, '(min-width:768px) 40vw, 100vw', loop.index0, 6, '', '') }}
-      <span class="photo-label">{{ image.title|default(image.album_title|default(''))|e }}</span>
+      <span class="photo-label">{% if ap.numbers|default('off')!='off' %}<span class="ap-index" aria-hidden="true">{{ '%02d'|format(loop.index) }}{% if ap.numbers=='total' %} / {{ all_images|length }}{% endif %}</span> {% endif %}{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.title|default(image.album_title|default(''))) }}</span>
     </a>
     {% endfor %}
     {# trailing flexible spacer so the last row left-aligns instead of stretching #}

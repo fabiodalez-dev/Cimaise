@@ -32,11 +32,6 @@ class PageController extends BaseController
      */
     private const MAX_INLINE_LQIP = 30;
 
-    /** Bundled album pages whose gallery visitors can switch. */
-    private const SWITCHABLE_ALBUM_PAGES = [
-        'atlas-editorial', 'cover-rail', 'minimal-album-page', 'panel-notes', 'quiet-stack', 'split-story',
-    ];
-
     /** Albums per page of a category or tag listing. */
     private const TAXONOMY_PAGE_SIZE = 60;
 
@@ -645,6 +640,7 @@ class PageController extends BaseController
         $homeTemplate = $templateOverride ?? (string) ($svc->get('home.template', 'classic') ?? 'classic');
         $homeSettings = [
             'template' => $homeTemplate,
+            'content_mode' => \App\Services\Appearance::homeMode($svc, $homeTemplate),
             'hero_enabled' => \App\Services\SettingsService::boolean($svc->get('home.hero_enabled', true), true),
             'hero_show_title' => \App\Services\SettingsService::boolean($svc->get('home.hero_show_title', true), true),
             'hero_show_text' => \App\Services\SettingsService::boolean($svc->get('home.hero_show_text', true), true),
@@ -734,41 +730,11 @@ class PageController extends BaseController
         // Use HomeImageService for reusable fetch logic
         $homeImageService = new \App\Services\HomeImageService($this->db);
 
-        // Full-grid templates load ALL unique images (no album-diversity looping, which
-        // repeats photos). The new editorial/justified/slideshow/split/bento/filmstrip
-        // templates are grid layouts like masonry, so they share this unique-image path
-        // to avoid duplicate photos. Classic/modern/parallax/snap/gallery keep diversity.
-        $gridTemplates = ['masonry', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip'];
-        if (in_array($homeTemplate, $gridTemplates, true)) {
-            // Masonry: load ALL unique images at once (no progressive loading, no looping/duplicates)
-            // CSS columns reflow ALL items when appending, causing jarring visual shifts.
-            // Loading everything upfront provides stable, predictable layout.
-            // Use limit=0 to get all unique images without the infinite loop duplication.
-            // masonry_max_images is a masonry-only cap (its admin control lives in the
-            // masonry panel), so apply it ONLY to masonry — otherwise a value set while
-            // masonry was active would silently truncate the other grid templates.
-            $masonryMaxImages = $homeTemplate === 'masonry' ? ($homeSettings['masonry_max_images'] ?? 0) : 0;
-            $imageResult = $homeImageService->getAllImages($masonryMaxImages, $includeNsfw);
-            // Preserve the interleaved order, but only enrich photos Twig actually renders.
-            $visibleLimit = ['slideshow' => 15, 'split' => 24][$homeTemplate] ?? null;
-            if ($visibleLimit !== null) {
-                $imageResult['images'] = array_slice($imageResult['images'], 0, $visibleLimit);
-            }
-            $shownImageIds = array_column($imageResult['images'], 'id');
-            $shownAlbumIds = array_values(array_unique(array_column($imageResult['images'], 'album_id')));
-            $totalImagesCount = $imageResult['totalImages'];
-            // Disable progressive loading for masonry - CSS columns can't handle it
-            $hasMoreImages = false;
-        } else {
-            // Other templates: album diversity (1 image per album)
-            // The classic desktop wall divides its opening set across three tracks.
-            $initialLimit = $homeTemplate === 'classic' ? 18 : 12;
-            $imageResult = $homeImageService->getInitialImages($initialLimit, $includeNsfw);
-            $shownImageIds = $imageResult['shownImageIds'];
-            $shownAlbumIds = $imageResult['shownAlbumIds'];
-            $totalImagesCount = $imageResult['totalImages'];
-            $hasMoreImages = $totalImagesCount > count($imageResult['images']);
-        }
+        $imageResult = $homeImageService->homeBatch($homeSettings, $includeNsfw);
+        $shownImageIds = array_map(intval(...), array_column($imageResult['images'], 'id'));
+        $shownAlbumIds = array_values(array_unique(array_map(intval(...), array_column($imageResult['images'], 'album_id'))));
+        $totalImagesCount = $imageResult['totalImages'];
+        $hasMoreImages = $imageResult['hasMore'];
 
         // Process images with responsive sources (batch to avoid N+1 queries)
         $allImages = $this->processImageSourcesBatch($imageResult['images']);
@@ -908,14 +874,29 @@ class PageController extends BaseController
         // Use HomeImageService for progressive loading
         $homeImageService = new \App\Services\HomeImageService($this->db);
 
-        if ($mode === 'masonry') {
+        $model = ($params['template'] ?? '') === 'classic' ? 'classic' : null;
+        $look = new \App\Services\Appearance(new \App\Services\SettingsService($this->db), \App\Services\Appearance::preview());
+        $options = $model ? $look->resolve('home', $model) : [];
+        if (($params['mode'] ?? '') === 'albums') {
+            $result = $homeImageService->albumCovers($limit, $includeNsfw, $excludeAlbumIds, $options['sort'] ?? 'default');
+            $newAlbumIds = $result['newAlbumIds'];
+        } elseif ($mode === 'masonry') {
             // Masonry mode: load unique images without album diversity
             $result = $homeImageService->getMoreMasonryImages($excludeImageIds, $limit, $includeNsfw);
             $newAlbumIds = []; // Not tracked in masonry mode
         } else {
             // Default mode: album-diverse progressive loading
-            $result = $homeImageService->getMoreImages($excludeImageIds, $excludeAlbumIds, $limit, $includeNsfw);
+            $result = $homeImageService->getMoreImages($excludeImageIds, $excludeAlbumIds, $limit, $includeNsfw, $model);
             $newAlbumIds = $result['newAlbumIds'];
+        }
+
+        if ($model === 'classic') {
+            $cap = (int)($options['limit'] ?? 0);
+            if ($cap > 0) {
+                $remaining = max(0, $cap - count($excludeImageIds));
+                $result['images'] = array_slice($result['images'], 0, $remaining);
+                $result['hasMore'] = $result['hasMore'] && count($result['images']) < $remaining;
+            }
         }
 
         // Process images (sources etc)
@@ -959,6 +940,11 @@ class PageController extends BaseController
                 'alt' => $img['alt_text'] ?: $img['album_title'],
                 'album_slug' => $img['album_slug'],
                 'album_title' => $img['album_title'],
+                'caption' => $img['caption'] ?? '',
+                'count_label' => isset($img['images_count']) ? trans(
+                    $img['images_count'] === 1 ? 'album.photo_count_one' : 'album.photo_count',
+                    ['count' => $img['images_count']]
+                ) : '',
                 'sources' => $this->formatSourcesForJson($img['sources'] ?? [], $basePath)
             ];
         }, $images);
@@ -1121,7 +1107,10 @@ class PageController extends BaseController
 
         // Determine if album is cacheable (public, no password, no NSFW)
         // Template overrides are cached with separate keys (album_123 vs album_123_t5)
-        $templateIdFromUrl = isset($params['template']) ? (int) $params['template'] : 0;
+        $templateIdFromUrl = max(0, (int) $templateId);
+        if ($templateIdFromUrl && !$isAdmin && !$templateService->canSwitch($album, $templateIdFromUrl)) {
+            $templateIdFromUrl = 0;
+        }
 
         // SECURITY: Validate template ID against database to prevent cache poisoning
         // Only accept template IDs that actually exist in the database
@@ -1141,6 +1130,9 @@ class PageController extends BaseController
         // The album page design and the numeric photo layout are independent.
         // A preview must never consume or replace the published page cache.
         $pagePreview = $layoutPreview ? '' : $this->pageTemplatePreview($request, $isAdmin);
+        if ($pagePreview !== '' && !$isAdmin && !$templateService->canSwitch($album)) {
+            $pagePreview = '';
+        }
         $canUseCache = $pagePreview === '' && empty($album['password_hash']) && empty($album['is_nsfw']) && !$isAdmin;
 
         // Try cache first for public albums
@@ -1751,7 +1743,7 @@ class PageController extends BaseController
                             $resolved = $integration->resolveTwigTemplatePath((string) $tpl['twig_path'], 'albums');
                             if ($resolved) {
                                 // Uploaded pages draw the gallery themselves, so switching it is not possible.
-                                if (!in_array($slug, self::SWITCHABLE_ALBUM_PAGES, true)) {
+                                if (!\App\Services\TemplateService::usesGalleryPicker($pageTemplate)) {
                                     $availableTemplates = [];
                                 }
                                 $customPageTemplate = $resolved;
@@ -1965,6 +1957,11 @@ class PageController extends BaseController
             'csrf' => $_SESSION['csrf'] ?? '',
             'layout_preview' => $layoutPreview,
             'preview_home' => $previewHome,
+            // Only explicit, validated previews may replace a page's fixed photo sequence.
+            'preview_gallery' => $pagePreview === $pageTemplate && $templateIdFromUrl > 0 && $finalTemplateId === $templateIdFromUrl,
+            'page_title' => $pagePreview === $pageTemplate
+                ? ucwords(str_replace('-', ' ', preg_replace('/^custom_/', '', $pagePreview))) . ' — ' . $album['title']
+                : $cacheableData['page_title'],
         ]));
 
         // A password/NSFW album is only ever rendered for a visitor whose SESSION
@@ -2170,6 +2167,10 @@ class PageController extends BaseController
                     $response->getBody()->write('Age verification required');
                     return $response->withStatus(403);
                 }
+            }
+
+            if (!$isAdmin && !$templateService->canSwitch($album, $templateId)) {
+                return $response->withStatus(403)->withHeader('Cache-Control', 'private, no-store');
             }
 
             // Load template (core or custom)

@@ -1,4 +1,5 @@
 {% extends 'frontend/_layout.twig' %}
+{% set ap_page=ap_page|default('classic') %}
 {# Uploaded gallery templates may use the shared libraries, including after a
    switch from a built-in layout. The bundled ones draw with album-series. #}
 {% set bundled_galleries = ['polaroid-gallery','prism-weave','caption-rail','drift-scape','mono-grid','quiet-masonry','edge-tiles','strip-grid'] %}

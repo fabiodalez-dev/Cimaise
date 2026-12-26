@@ -48,6 +48,40 @@ final class HomeImageDiversityTest extends TestCase
         return $count;
     }
 
+    public function testCoverSortAppliesBeforeThePageBoundary(): void
+    {
+        $first = $this->images->albumCovers(2, false, [], 'name');
+        self::assertSame(['A1','A10'], array_column($first['images'], 'album_title'));
+        $next = $this->images->albumCovers(2, false, $first['newAlbumIds'], 'name');
+        self::assertSame(['A2','A3'], array_column($next['images'], 'album_title'));
+    }
+
+    public function testAlbumHomeUsesOnlyTheSelectedCoverAndPaginatesByAlbum(): void
+    {
+        $this->db->execute('UPDATE albums SET cover_image_id = 1250 WHERE id = 1');
+        $this->db->execute('UPDATE albums SET cover_image_id = 1001 WHERE id = 2');
+        $this->db->execute('UPDATE albums SET is_nsfw = 1 WHERE id = 3');
+        $this->db->execute("UPDATE albums SET password_hash = 'private' WHERE id = 4");
+        $this->db->execute('UPDATE albums SET is_published = 0 WHERE id = 5');
+        (new App\Services\HomeAlbumVisibility($this->db))->save(6, true);
+        $first = $this->images->albumCovers(4, false);
+        self::assertTrue($first['hasMore']);
+        $next = $this->images->albumCovers(4, false, $first['newAlbumIds']);
+        self::assertFalse($next['hasMore']);
+        $all = [...$first['images'], ...$next['images']];
+        self::assertCount(6, $all);
+        self::assertSame([1, 2, 7, 8, 9, 10], array_keys(self::perAlbum($all)));
+        $byAlbum = array_column($all, null, 'album_id');
+        self::assertSame(1250, $byAlbum[1]['id']);
+        self::assertSame(400, $byAlbum[1]['images_count']);
+        self::assertSame(2001, $byAlbum[2]['id']);
+        self::assertSame(7, $this->images->albumCovers(10, true)['totalImages']);
+        $settings = ['template' => 'classic', 'content_mode' => 'albums'];
+        self::assertCount(6, $this->images->homeBatch($settings, false)['images']);
+        $settings['content_mode'] = 'photos';
+        self::assertCount(18, $this->images->homeBatch($settings, false)['images']);
+    }
+
     public function testEveryAlbumIsRepresentedBeforeFillingUp(): void
     {
         $first = $this->images->getInitialImages(12);

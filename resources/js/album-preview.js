@@ -16,27 +16,15 @@ opener.addEventListener('click', event => {
 function viewer() {
     const fullSize = frame.querySelector('source')?.sizes || '100vw';
     const label = opener.dataset.photoLabel;
-    const photos = Array.from(document.querySelectorAll('#images-gallery .pswp-link[data-image-id]'));
-    const total = photos.length;
-    let index = photos.findIndex(photo => photo.dataset.imageId === frame.dataset.frame);
-    if (total < 2 || index < 0 || !photos.every(photo => photo.querySelector('picture'))) return;
-
+    const orderedLinks = () => Array.from(document.querySelectorAll('#images-gallery .series-link[data-image-id]'))
+        .sort((a,b) => Number(a.dataset.seriesIndex) - Number(b.dataset.seriesIndex));
+    const ids = orderedLinks().map(link => link.dataset.imageId);
+    const total = ids.length;
+    let index = ids.indexOf(frame.dataset.frame);
+    if (total < 2 || index < 0) return;
     const number = i => String(i + 1).padStart(2, '0');
-    // Keep clones inert until sizes are set, so thumbnails never request the wall-sized image.
-    const template = document.createElement('template');
-    function picture(i, small) {
-        const node = template.content.ownerDocument.importNode(photos[i].querySelector('picture'), true);
-        const image = node.querySelector('img');
-        image.loading = small ? 'lazy' : 'eager';
-        image.removeAttribute('fetchpriority');
-        if (small) image.alt = '';
-        for (const source of node.querySelectorAll('source, img')) {
-            source.sizes = small ? 'auto, 120px' : fullSize;
-        }
-        return node;
-    }
 
-    // Only mount a short contact sheet, including on albums with hundreds of images.
+    // A compact numeric index avoids a second set of thumbnails.
     const limit = 10;
     let start = -1;
     function update() {
@@ -50,7 +38,7 @@ function viewer() {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.setAttribute('aria-label', label + ' ' + number(i));
-                button.append(picture(i, true));
+                button.textContent = number(i);
                 button.addEventListener('click', () => select(i));
                 strip.append(button);
             }
@@ -67,28 +55,32 @@ function viewer() {
         }
     }
 
-    let revision = 0;
-    async function select(i) {
-        const token = ++revision;
-        index = (i + total) % total;
-        update();
-        const next = picture(index, false);
-        const img = next.querySelector('img');
-        // Decode while detached from the visible frame, keeping the previous photo in place.
-        document.adoptNode(next);
-        try { await img.decode(); } catch {
-            if (!img.naturalWidth) {
-                if (revision === token) {
-                    index = photos.findIndex(photo => photo.dataset.imageId === frame.dataset.frame);
-                    update();
-                }
-                return;
-            }
-        }
-        if (token !== revision) return;
-        frame.dataset.frame = photos[index].dataset.imageId;
+    function select(i) {
+        const next = (i + total) % total;
+        if (next === index) return;
+        const root = document.getElementById('images-gallery');
+        const find = id => root.querySelector('.series-link[data-image-id="' + CSS.escape(id) + '"]');
+        const current = find(ids[index]);
+        const picture = find(ids[next])?.querySelector('picture');
+        const previous = frame.querySelector('picture');
+        if (!picture || !previous || !current) return;
+
+        // Move the existing pictures between the viewer and their own links.
+        // Query live nodes because the picker can replace the whole series.
+        const sizes = current.closest('figure').dataset.gridSizes;
+        const tile = picture.closest('figure');
+        tile.dataset.gridSizes = picture.querySelector('source')?.sizes || 'auto, 50vw';
+        for (const source of previous.querySelectorAll('source')) source.sizes = sizes;
+        for (const source of picture.querySelectorAll('source')) source.sizes = fullSize;
+        previous.querySelector('img').removeAttribute('fetchpriority');
+        picture.querySelector('img').loading = 'eager';
+        frame.replaceChildren(picture);
+        current.prepend(previous);
+        index = next;
+        frame.dataset.frame = ids[index];
         frame.setAttribute('aria-label', label + ' ' + number(index));
-        frame.replaceChildren(next);
+        root.dispatchEvent(new Event('featured-change'));
+        update();
     }
 
     controls.hidden = false;

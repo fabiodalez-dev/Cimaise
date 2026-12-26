@@ -35,13 +35,13 @@
   <div class="editorial-grid">
     {% for image in all_images %}
     {% set p = loop.index0 % 7 %}
-    <a class="editorial-cell" style="grid-column: span {{ spans[p] }}; --ratio: {{ aspects[p] }};"
+    <a class="editorial-cell" style="grid-column: span {{ ap.feature|default('')=='regular'?4:(ap.rhythm is defined?(loop.index0%ap.rhythm==0?8:4):spans[p]) }}; --ratio: {{ aspects[p] }};"
        href="{{ base_path }}/album/{{ image.album_slug|e('html_attr') }}">
       {% set sizes = '(min-width: 1024px) ' ~ (spans[p] * 8) ~ 'vw, 100vw' %}
       {{ photo.picture(image, base_path, sizes, loop.index0, 6, '', '') }}
       <span class="editorial-cap">
-        <small aria-hidden="true">{{ '%02d'|format(loop.index) }}</small>
-        {{ image.title|default(image.album_title) }}
+        {% if ap.numbers|default('index')!='off' %}<small aria-hidden="true">{{ '%02d'|format(loop.index) }}{% if ap.numbers|default('index')=='total' %} / {{ loop.length }}{% endif %}</small>{% endif %}
+        {{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.title|default(image.album_title)) }}
       </span>
     </a>
     {% endfor %}

@@ -1,67 +1,51 @@
-  {# Count custom fields that should show in gallery #}
-  {% set custom_fields_for_gallery = [] %}
-  {% if album_custom_fields is defined %}
-    {% for typeId, field in album_custom_fields %}
-      {% if field.show_in_gallery and field.values|length > 0 %}
-        {% set custom_fields_for_gallery = custom_fields_for_gallery|merge([field]) %}
-      {% endif %}
-    {% endfor %}
+{% if album.show_equipment ?? true %}
+  {% set groups = [] %}
+  {% set specs = {
+    cameras: [trans('album.camera'), 'fa-camera'],
+    lenses: [trans('album.lens'), 'fa-dot-circle'],
+    film: [trans('album.film'), 'fa-film'],
+    developers: [trans('album.developer', {}, 'Development'), 'fa-flask'],
+    labs: [trans('album.lab', {}, 'Lab'), 'fa-industry']
+  } %}
+  {% for key, spec in specs %}
+    {% if album.equipment[key]|default([])|length %}
+      {% set groups = groups|merge([{ label: spec[0], icon: spec[1], values: album.equipment[key] }]) %}
+    {% endif %}
+  {% endfor %}
+  {% for field in album_custom_fields|default([]) %}
+    {% if field.show_in_gallery and field.values|length %}
+      {% set groups = groups|merge([{
+        label: field.type_label|default(field.type_name),
+        icon: field.icon|default('fa-tag'),
+        values: field.values|map(item => item.value)
+      }]) %}
+    {% endif %}
+  {% endfor %}
+  {% if groups %}
+    <section class="folio-kit" data-gsap="equipment" aria-labelledby="album-equipment">
+      <h3 class="sr-only" id="album-equipment">{{ trans('album.equipment') }}</h3>
+      <table aria-labelledby="album-equipment">
+        <tbody>
+          {% for group in groups %}
+            <tr>
+              <th scope="row">
+                <span><i class="fas {{ group.icon }}" aria-hidden="true"></i>{{ group.label }}</span>
+              </th>
+              <td>
+                {% for value in group.values %}
+                  <div>
+                    {% if value.name is defined %}
+                      {{ value.name }}{% if value.iso or value.format %} ({% if value.iso %}ISO {{ value.iso }}{% endif %}{% if value.iso and value.format %} · {% endif %}{{ value.format|default('') }}){% endif %}
+                    {% else %}
+                      {{ value }}
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
   {% endif %}
-
-  {% if (album.show_equipment is not defined or album.show_equipment) and (album.equipment.cameras|length > 0 or album.equipment.lenses|length > 0 or album.equipment.film|length > 0 or album.equipment.developers|length > 0 or album.equipment.labs|length > 0 or custom_fields_for_gallery|length > 0) %}
-  <details class="folio-kit" data-gsap="equipment">
-    <summary>{{ trans('album.equipment') }}</summary>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-neutral-700 dark:text-neutral-200">
-      {% if album.equipment.cameras is defined and album.equipment.cameras|length > 0 %}
-      <div class="flex items-start gap-3 min-w-0 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 text-left">
-        <i class="fas fa-camera mt-0.5 text-neutral-500 shrink-0"></i>
-        <div class="space-y-1 min-w-0 break-words">
-          {% for camera in album.equipment.cameras %}<div>{{ camera }}</div>{% endfor %}
-        </div>
-      </div>
-      {% endif %}
-      {% if album.equipment.lenses is defined and album.equipment.lenses|length > 0 %}
-      <div class="flex items-start gap-3 min-w-0 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 text-left">
-        <i class="fas fa-dot-circle mt-0.5 text-neutral-500 shrink-0"></i>
-        <div class="space-y-1 min-w-0 break-words">
-          {% for lens in album.equipment.lenses %}<div>{{ lens }}</div>{% endfor %}
-        </div>
-      </div>
-      {% endif %}
-      {% if album.equipment.film is defined and album.equipment.film|length > 0 %}
-      <div class="flex items-start gap-3 min-w-0 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 text-left">
-        <i class="fas fa-film mt-0.5 text-neutral-500 shrink-0"></i>
-        <div class="space-y-1 min-w-0 break-words">
-          {% for film in album.equipment.film %}<div>{% if film.name is defined %}{{ film.name }}{% if film.iso or film.format %} ({% if film.iso %}ISO {{ film.iso }}{% endif %}{% if film.iso and film.format %} - {% endif %}{% if film.format %}{{ film.format }}{% endif %}){% endif %}{% else %}{{ film }}{% endif %}</div>{% endfor %}
-        </div>
-      </div>
-      {% endif %}
-      {% if album.equipment.developers is defined and album.equipment.developers|length > 0 %}
-      <div class="flex items-start gap-3 min-w-0 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 text-left">
-        <i class="fas fa-flask mt-0.5 text-neutral-500 shrink-0"></i>
-        <div class="space-y-1 min-w-0 break-words">
-          {% for dev in album.equipment.developers %}<div>{{ dev }}</div>{% endfor %}
-        </div>
-      </div>
-      {% endif %}
-      {% if album.equipment.labs is defined and album.equipment.labs|length > 0 %}
-      <div class="flex items-start gap-3 min-w-0 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 text-left">
-        <i class="fas fa-industry mt-0.5 text-neutral-500 shrink-0"></i>
-        <div class="space-y-1 min-w-0 break-words">
-          {% for lab in album.equipment.labs %}<div>{{ lab }}</div>{% endfor %}
-        </div>
-      </div>
-      {% endif %}
-      {# Custom fields #}
-      {% for field in custom_fields_for_gallery %}
-      <div class="flex items-start gap-3 min-w-0 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 text-left">
-        <i class="fas {{ field.icon|default('fa-tag') }} mt-0.5 text-neutral-500 shrink-0"></i>
-        <div class="space-y-1 min-w-0 break-words">
-          {% for valueData in field.values %}<div>{{ valueData.value|e }}</div>{% endfor %}
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-  </details>
-  {% endif %}
-
+{% endif %}

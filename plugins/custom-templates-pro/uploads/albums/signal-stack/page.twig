@@ -1,2 +1,6 @@
-{% include 'frontend/_album_edition.twig' with {edition:'signal-stack', available_templates:[], template_custom_twig:'',
-  template_settings:{layout:'signal',columns:{desktop:3,tablet:2,mobile:1},style:{hover_scale:true},photoswipe:template_settings.photoswipe|default({}) } } %}
+{% if preview_gallery|default(false) %}
+  {% include 'frontend/_album_edition.twig' with {edition:'signal-stack', available_templates:[]} %}
+{% else %}
+  {% include 'frontend/_album_edition.twig' with {edition:'signal-stack', available_templates:[], template_custom_twig:'',
+    template_settings:{layout:'signal',columns:{desktop:3,tablet:2,mobile:1},style:{hover_scale:true},photoswipe:template_settings.photoswipe|default({}) } } %}
+{% endif %}

@@ -1,7 +1,7 @@
 /* Navigation and filters are shared by all archive layouts. */
 .archive { --space:clamp(16px,2vw,40px); --cols:var(--column-d); padding-block:clamp(14px,1.6vw,24px) 2rem; overflow-wrap:anywhere; }
 .archive > nav { margin-bottom:0; font-size:.8rem; }
-.archive-heading { display:flex; justify-content:space-between; align-items:end; gap:1rem 5vw; padding:clamp(26px,3vw,60px) 0; }
+.archive-heading { display:flex; justify-content:space-between; align-items:end; gap:1rem 5vw; padding:clamp(36px,4.5vw,86px) 0; }
 .archive-heading p { max-width:32ch; margin:0 0 .4em; font-size:clamp(1rem,1.18vw,1.3rem); line-height:1.45; text-wrap:pretty; }
 .archive [hidden] { display:none!important; }
 .archive button,.archive select { cursor:pointer; }
@@ -168,16 +168,32 @@
 [data-archive="polaroid"] .archive-entry:nth-child(3n) .archive-link { transform:rotate(-.4deg); }
 [data-archive="polaroid"] .archive-image { aspect-ratio:1; }
 [data-archive="polaroid"] .archive-copy h3 { font:italic clamp(1.1rem,1.5vw,1.7rem)/1.2 Georgia,serif; color:inherit!important; }
-[data-archive="filmstrip"] .archive-cards { display:flex; overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:thin; gap:clamp(10px,1.5vw,30px); padding:0 0 1rem; }
-.film-row + .film-row { margin-top:var(--space); border-top:1px solid var(--folio-rule); }
-.film-tools { display:flex; align-items:center; gap:1rem; padding:.9rem 0; }
-.film-tools h2 { font-size:clamp(1.65rem,2.5vw,3rem); line-height:1.1; }
-.film-tools span { flex:1; font-size:.8rem; }
-.film-tools button { width:44px; height:44px; border:1px solid var(--folio-rule); border-radius:50%; font-size:1.2rem; flex:none; }
-.film-row .archive-entry { flex:0 0 min(28vw,510px); scroll-snap-align:start; }
-.film-row .archive-image { aspect-ratio:1.22; }
-.film-row .archive-entry:only-child { flex-basis:min(52vw,850px); }
-.film-row .archive-entry:only-child .archive-image { aspect-ratio:2.4; }
+[data-archive="filmstrip"] #galleries-grid { margin-block:clamp(2.75rem,5vw,6rem); }
+[data-archive="filmstrip"] .archive-cards {
+    display:flex; overflow-x:auto; scroll-snap-type:x mandatory;
+    scrollbar-width:thin; gap:clamp(20px,2.5vw,48px); padding-bottom:1rem;
+}
+.film-row + .film-row { margin-top:clamp(2.5rem,5vw,6rem); padding-top:clamp(2.5rem,4vw,5rem); border-top:1px solid var(--folio-rule); }
+.film-tools { display:flex; align-items:center; gap:.7rem; margin-bottom:clamp(1.5rem,2.5vw,3rem); }
+.film-tools h2 { font-size:clamp(2rem,3.3vw,4rem); line-height:1.06; letter-spacing:-.035em; margin:0; }
+.film-tools span { flex:1; align-self:flex-start; margin-top:.4em; font-size:.8rem; font-variant-numeric:tabular-nums; opacity:.68; }
+.film-row .archive-entry { flex:0 0 min(32vw,610px); scroll-snap-align:start; }
+.film-row [data-partial] .archive-link:not(:focus-visible) > :not(.archive-image) { opacity:0; }
+.film-row .archive-link:focus-visible { outline-offset:-2px; }
+.film-row .archive-image { aspect-ratio:1.35; margin-bottom:.9rem; }
+.film-row .archive-number { font-family:inherit; opacity:.68; }
+.film-row .archive-entry:only-child { flex-basis:100%; }
+@media(min-width:701px) {
+ .film-row .archive-entry:only-child .archive-link {
+    grid-template-columns:56% minmax(0,1fr); grid-template-rows:1fr auto 1fr;
+    gap:clamp(1rem,1.6vw,2rem) 6%; align-items:center;
+ }
+ .film-row .archive-entry:only-child .archive-image { grid-area:1/1/4/2; aspect-ratio:1.75; margin:0; }
+ .film-row .archive-entry:only-child .archive-number { align-self:end; }
+ .film-row .archive-entry:only-child h3 { font-size:clamp(2.3rem,4vw,4.7rem); }
+ .film-row .archive-entry:only-child p { margin-top:1rem; font-size:clamp(1rem,1.15vw,1.25rem); line-height:1.55; -webkit-line-clamp:3; }
+ .film-row .archive-entry:only-child .archive-spec { align-self:start; border-top:1px solid var(--folio-rule); padding-top:1rem; }
+}
 [data-archive="chronicle"] .archive-cards { display:block; }
 .archive-year { font-size:clamp(2.8rem,5.2vw,6.5rem); line-height:1; letter-spacing:-.06em; margin:1.5rem 0; }
 [data-archive="chronicle"] .archive-entry { padding-block:var(--space); position:relative; border-top:1px solid var(--folio-rule); }
@@ -197,7 +213,7 @@
  :is([data-archive="contact-sheet"],[data-archive="polaroid"]) .archive-link { display:block; }
  :is([data-archive="contact-sheet"],[data-archive="polaroid"]) .archive-spec { margin-top:.4rem; gap:.4rem; }
  :is([data-archive="contact-sheet"],[data-archive="polaroid"]) .archive-number { display:none; }
- .film-row .archive-entry,.film-row .archive-entry:only-child { flex-basis:76vw; }
+ .film-row .archive-entry { flex-basis:76vw; }
  [data-archive="chronicle"] .archive-link { grid-template-columns:auto 1fr; grid-template-rows:auto; gap:.7rem; }
  [data-archive="chronicle"] .archive-image { grid-area:1/1/2/-1; }
  [data-archive="chronicle"] .archive-number { align-self:start; }

@@ -6,10 +6,55 @@
 .edition-kicker,.edition-place { display:flex; flex-wrap:wrap; align-items:baseline; gap:.3em 1.15em; font-size:.82rem; }
 .edition-kicker:not(:empty) { margin-bottom:1.1rem; text-transform:uppercase; font-weight:550; letter-spacing:.13em; font-size:.7rem; }
 .edition-kicker a:hover { text-decoration:underline; text-underline-offset:.32em; }
-.edition-place { margin-top:1.1rem; }
+.edition-place { margin-top:1.2rem; gap:.55rem 1.4rem; font-size:.875rem; }
+.edition-place > * { display:inline-flex; gap:.55rem; align-items:baseline; }
+.edition-place i { opacity:.72; }
+.edition-kicker .edition-tag { text-transform:none; letter-spacing:.025em; font-weight:450; opacity:.72; font-size:.8rem; }
 .edition-summary { font-size:clamp(1rem,1.3vw,1.42rem); line-height:1.45; max-width:42ch; margin:0; text-wrap:pretty; }
 .edition-text { margin:var(--space) auto; max-width:69ch; color:inherit; }
-.edition-lead details { margin-bottom:1.2rem; }
+
+/* The equipment, the toolbar and the photographs share one width. A layout
+   narrower than the page says so in --measure. */
+.edition:has([data-view="masonry_portfolio"][data-boxed="1"]) { --measure:1300px; }
+.edition-work { width:100%; max-width:var(--measure,100%); margin-inline:auto; }
+
+/* One table, held together by space alone. In narrow columns the labels stay
+   beside their values. */
+.folio-kit {
+    container-type:inline-size; width:100%; min-width:0; max-width:var(--measure,100%);
+    margin:0 auto var(--space); text-align:start;
+}
+.folio-kit table {
+    width:100%; table-layout:fixed; border-collapse:collapse;
+    line-height:1.45; font-size:.9rem; color:inherit;
+}
+.folio-kit :is(th,td) { padding:.4rem .45rem; vertical-align:baseline; text-align:start; border:0; }
+.folio-kit :is(th,td):first-child { padding-inline-start:0; }
+.folio-kit th { width:40%; font-size:.82rem; font-weight:500; }
+.folio-kit th span { display:flex; align-items:center; gap:.68rem; }
+.folio-kit th i { flex:0 0 1.25rem; text-align:center; font-size:1.05rem; }
+.folio-kit td > div + div { margin-top:.25rem; }
+@container (max-width:28rem) {
+    .folio-kit th { font-size:.77rem; }
+    .folio-kit th span { gap:.4rem; }
+    .folio-kit td { font-size:.84rem; }
+}
+@supports (grid-template-rows:subgrid) {
+    /* Labels share a row and values share the next one. */
+    @container (min-width:43rem) {
+        .folio-kit table { display:block; font-size:clamp(.85rem,1.3cqi,.96rem); }
+        .folio-kit tbody {
+            display:grid; grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));
+        }
+        .folio-kit tbody tr { display:grid; grid-row:span 2; grid-template-rows:subgrid; }
+        .folio-kit tbody :is(th,td) { width:auto; text-align:center; padding:.3rem .45rem; }
+        .folio-kit tbody th {
+            font-size:.69rem; text-transform:uppercase; font-weight:550; letter-spacing:.075em;
+            align-content:center;
+        }
+        .folio-kit tbody th span { justify-content:center; gap:.45rem; }
+    }
+}
 .edition-count { font-variant-numeric:tabular-nums; font-size:.85rem; }
 /* A single print does not need the empty columns of a masonry grid. */
 .edition .series-sheet[data-view="masonry_portfolio"]:has(> .series-tile:only-child) { column-count:1; }
@@ -30,7 +75,7 @@
 /* Album openings. The contact strip is separate from the selected photo layout. */
 .edition-plates,.edition-frame,.edition-strip { min-width:0; }
 .edition-frame { display:block; position:relative; overflow:hidden; cursor:zoom-in; }
-.edition-frame :is(picture,img),.edition-strip :is(picture,img) { display:block; width:100%; height:100%; object-fit:cover; }
+.edition-frame :is(picture,img) { display:block; width:100%; height:100%; object-fit:cover; }
 .edition-frame:focus-visible { outline:2px solid currentColor; outline-offset:4px; }
 [data-preview="viewer"] { --ink:#b6381b; --rail-gap:clamp(6px,.8vw,16px); }
 .dark [data-preview="viewer"] { --ink:#ff906e; }
@@ -49,8 +94,9 @@
     grid-area:strip; display:flex; align-items:start; gap:var(--rail-gap);
     overflow-x:auto; scrollbar-width:thin; overscroll-behavior-x:contain;
 }
-.edition-strip button { position:relative; flex:0 0 calc((100% + var(--rail-gap)) / var(--frames,10) - var(--rail-gap)); aspect-ratio:1.46; margin-bottom:9px; }
+.edition-strip button { position:relative; flex:0 0 calc((100% + var(--rail-gap)) / var(--frames,10) - var(--rail-gap)); min-width:44px; height:44px; margin-bottom:5px; font:400 .84rem/1 ui-monospace,monospace; font-variant-numeric:tabular-nums; }
 .edition-strip button::after { content:""; position:absolute; inset:auto 0 -7px; height:2px; background:var(--ink); transform:scaleX(0); }
+.edition-strip button[aria-pressed=true] { font-weight:700; color:var(--ink); }
 .edition-strip button[aria-pressed=true]::after { transform:none; }
 .edition-strip button:focus-visible { outline-offset:-3px; outline:2px solid white; }
 @media(prefers-reduced-motion:no-preference) {
@@ -73,38 +119,37 @@
     .edition .edition-controls { border-top:0; padding:0; }
 }
 
-/* Classic: a numbered selection of prints before the complete series. */
+/* Classic keeps the introduction together above the technical details. */
 [data-edition="classic"] .edition-opener {
-    grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);
-    gap:clamp(20px,2.4vw,48px) 5vw;
+    max-width:62rem; justify-items:center; text-align:center; gap:1.1rem;
+    margin-block:clamp(1.25rem,2.4vw,2.75rem);
 }
-[data-edition="classic"] .edition-kicker:not(:empty)::before {
-    content:''; width:2.7rem; border-top:1px solid; align-self:center;
+[data-edition="classic"] :is(.edition-kicker,.edition-place) { justify-content:center; }
+[data-edition="classic"] .edition-kicker { margin-bottom:.85rem; }
+[data-edition="classic"] .edition-kicker a:not(.edition-tag) { letter-spacing:.115em; }
+[data-edition="classic"] .folio-title { font-size:clamp(2.6rem,5.2vw,5.6rem); letter-spacing:-.045em; }
+[data-edition="classic"] .edition-place { margin-top:.85rem; opacity:.83; }
+.edition-narrative { max-width:68ch; min-width:0; }
+.edition-narrative .edition-summary {
+    font-size:clamp(1.05rem,1.36vw,1.3rem); text-wrap:balance;
+    letter-spacing:-.015em; line-height:1.45; max-width:none;
 }
-[data-edition="classic"] .folio-title { font-size:clamp(3rem,6.6vw,8.5rem); letter-spacing:-.055em; }
-[data-edition="classic"] .edition-summary { max-width:32ch; margin-bottom:.45em; line-height:1.55; }
-[data-edition="classic"] .edition-copy:only-child { grid-column:1/-1; }
-[data-edition="classic"] .edition-plates {
-    order:1; grid-column:1/-1; display:flex; gap:clamp(10px,1.2vw,24px);
+.edition-narrative .edition-text {
+    margin:0; font-size:clamp(.95rem,1.08vw,1.08rem); line-height:1.58;
+    text-wrap:pretty; color:color-mix(in srgb,currentColor 78%,transparent);
 }
-[data-edition="classic"] .edition-frame {
-    display:grid; grid-template-rows:min(33vw,55svh,650px) auto; gap:.75rem; flex:1;
-}
-[data-edition="classic"] .edition-frame:first-child { flex:2.1; }
-[data-edition="classic"] .edition-frame:nth-child(3) { flex:1.45; }
-[data-edition="classic"] .edition-frame:has(~:last-child:nth-child(2)) { flex:1.6; }
-[data-edition="classic"] .edition-frame picture { overflow:hidden; }
-[data-edition="classic"] .edition-frame span {
-    display:flex; gap:.75rem; align-items:center;
-    font:normal .72rem/1.3 ui-monospace,monospace; letter-spacing:.08em;
-}
-[data-edition="classic"] .edition-frame span::after { content:''; flex:1; border-top:1px solid var(--folio-rule); }
-[data-edition="classic"] .edition-frame:hover span::after { border-color:currentColor; }
+.edition-narrative .edition-text p { text-wrap:balance; }
+.edition-narrative .edition-text :is(ul,ol,blockquote,table) { text-align:start; }
+.edition-narrative .edition-text > :first-child { margin-top:0; }
+.edition-narrative .edition-text > :last-child { margin-bottom:0; }
+.edition-narrative .edition-summary + .edition-text { margin-top:.55rem; }
 @media(max-width:759px) {
-    [data-edition="classic"] .edition-opener { grid-template-columns:minmax(0,1fr); gap:1rem; }
-    [data-edition="classic"] .edition-plates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.1rem .75rem; }
-    [data-edition="classic"] .edition-frame { grid-template-rows:50vw auto; gap:.5rem; }
-    [data-edition="classic"] .edition-frame:first-child:nth-last-child(3) { grid-column:1/-1; }
+    [data-edition="classic"] > nav:first-child li:last-child { display:none; }
+    [data-edition="classic"] .edition-opener { gap:1rem; }
+    [data-edition="classic"] .folio-title { font-size:clamp(2.15rem,11.8vw,4rem); }
+    [data-edition="classic"] .edition-kicker { margin-bottom:.7rem; gap:.3em .8em; }
+    [data-edition="classic"] .edition-place { gap:.5rem 1rem; font-size:.8rem; }
+    .edition-narrative .edition-text { font-size:.9rem; }
 }
 
 /* Hero: one uninterrupted photograph with live type and contrast at its edges. */

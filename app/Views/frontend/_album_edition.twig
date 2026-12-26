@@ -2,18 +2,25 @@
 {% set count = (album_layout_images ?? images)|length %}
 {% set preview = album_layout is not defined and count > 1 %}
 {% set browse = preview and edition in ['panel-notes','cover-rail','hero','minimal-album-page'] %}
-{% set spread = preview and edition in ['atlas-editorial','quiet-stack','classic'] %}
+{% if browse %}
+  {% set coverId = album.cover.id ?? album.cover_image_id ?? null %}
+  {% set opening = coverId ? images|filter(img => img.id == coverId)|first|default(images|first) : images|first %}
+  {% set featuredImageId = opening.id %}
+{% endif %}
 {% set story = edition == 'split-story' %}
-{% set show_date = album.shoot_date and (album.show_date ?? true) %}
-<article class="folio-bound folio-detail edition" data-edition="{{ edition }}">
-  {% if edition != 'minimal-album-page' and not (edition == 'hero' and browse) %}
+{% set show_date = ap.date|default('on')!='off' and album.shoot_date and (album.show_date ?? true) %}
+{# The dense grid has a width of its own: the rest of the page follows it. #}
+{% set dense = album_layout is not defined and not template_custom_twig|default('') and template_settings.layout|default('') == 'dense_grid' %}
+<article class="folio-bound folio-detail edition" data-edition="{{ edition }}"
+         {%- if dense %} style="--measure:{{ template_settings.dense_grid.maxWidth|default(1600)|round }}px"{% endif %}>
+  {% if (edition != 'minimal-album-page' or ap.breadcrumbs|default('')=='on') and not (edition == 'hero' and browse) %}
     {% include 'frontend/_breadcrumbs.twig' %}
   {% endif %}
   <div class="edition-body">
     <div class="edition-lead">
-      <header class="edition-opener"{% if browse or spread %} data-photo-label="{{ trans('album.photo') }}" data-preview="{{ browse ? 'viewer' : 'spread' }}"{% endif %}>
+      <header class="edition-opener"{% if browse %} data-photo-label="{{ trans('album.photo') }}" data-preview="viewer"{% endif %}>
         {% if edition == 'hero' and browse %}{% include 'frontend/_breadcrumbs.twig' %}{% endif %}
-        {% if browse or spread %}
+        {% if browse %}
           {% include 'frontend/_edition_preview.twig' %}
         {% endif %}
         {% if edition == 'signal-stack' and count %}
@@ -24,23 +31,48 @@
           </a>
         {% endif %}
         <div class="edition-copy">
+          {% if album.categories|default([])|length or album.category.slug or album.tags|default([])|length %}
           <div class="edition-kicker">
             {% for cat in album.categories|default([]) %}
               <a href="{{ base_path }}/category/{{ cat.slug }}">{{ cat.name }}</a>
             {% else %}
               {% if album.category.slug %}<a href="{{ base_path }}/category/{{ album.category.slug }}">{{ album.category.name }}</a>{% endif %}
             {% endfor %}
-            {% for tag in album.tags|default([]) %}<a href="{{ base_path }}/tag/{{ tag.slug }}">#{{ tag.name }}</a>{% endfor %}
+            {% for tag in album.tags|default([]) %}<a class="edition-tag" href="{{ base_path }}/tag/{{ tag.slug }}">#{{ tag.name }}</a>{% endfor %}
           </div>
+          {% endif %}
           <h1 class="folio-title">{{ album.title }}</h1>
           {% if show_date or album.equipment.locations|default([])|length %}
             <div class="edition-place">
-              {% if show_date %}<time datetime="{{ album.shoot_date }}">{{ album.shoot_date|date_format }}</time>{% endif %}
-              {% if album.equipment.locations|default([])|length %}<span>{{ album.equipment.locations|join(', ') }}</span>{% endif %}
+              {% if show_date %}
+                <time datetime="{{ album.shoot_date }}" title="{{ album.shoot_date|date_format }}">
+                  <i class="fas fa-calendar-alt" aria-hidden="true"></i>
+                  {% if album.shoot_date matches '/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/' %}
+                    {% set month = trans('date.' ~ (album.shoot_date|date('F')|lower)) %}
+                    {% if site_language|default(lang|default('en')) starts with 'en' %}
+                      {{ month }} {{ album.shoot_date|date('j, Y') }}
+                    {% else %}
+                      {{ album.shoot_date|date('j') }} {{ month|lower }} {{ album.shoot_date|date('Y') }}
+                    {% endif %}
+                  {% else %}
+                    {{ album.shoot_date|date_format }}
+                  {% endif %}
+                </time>
+              {% endif %}
+              {% if album.equipment.locations|default([])|length %}
+                <span><i class="fas fa-map-marker-alt" aria-hidden="true"></i>{{ album.equipment.locations|join(', ') }}</span>
+              {% endif %}
             </div>
           {% endif %}
         </div>
-        {% if album.excerpt %}<p class="edition-summary">{{ album.excerpt }}</p>{% endif %}
+        {% if edition == 'classic' and (album.excerpt or album.body) %}
+          <div class="edition-narrative">
+            {% if album.excerpt %}<p class="edition-summary">{{ album.excerpt }}</p>{% endif %}
+            {% if album.body %}<div class="edition-text prose">{{ album.body|safe_html }}</div>{% endif %}
+          </div>
+        {% elseif album.excerpt %}
+          <p class="edition-summary">{{ album.excerpt }}</p>
+        {% endif %}
         {% if not available_templates|default([])|length and album_layout is not defined and not browse %}
           <span class="edition-count">{{ trans(count == 1 ? 'album.photo_count_one' : 'album.photo_count', {count:count}) }}</span>
         {% endif %}
@@ -49,8 +81,9 @@
         <div class="story-navigation"></div>
         {% include 'frontend/_album_layout_picker.twig' %}
       {% endif %}
-      {% if album.body %}<div class="edition-text prose">{{ album.body|safe_html }}</div>{% endif %}
-      {% include 'frontend/_edition_details.twig' %}
+      {% if ap.order|default('')=='first' and ap.equipment|default('on')!='off' %}{% include 'frontend/_edition_details.twig' %}{% endif %}
+      {% if edition != 'classic' and album.body %}<div class="edition-text prose">{{ album.body|safe_html }}</div>{% endif %}
+      {% if ap.order|default('')!='first' and ap.equipment|default('on')!='off' %}{% include 'frontend/_edition_details.twig' %}{% endif %}
     </div>
     <div class="edition-work">
       {% if not story %}{% include 'frontend/_album_layout_picker.twig' %}{% endif %}
@@ -78,6 +111,6 @@
   {% include 'frontend/_image_schema.twig' with {images: album_layout_images ?? images} %}
 
 </article>
-{% if browse or spread %}
+{% if browse %}
   <script nonce="{{ csp_nonce() }}" type="module" src="{{ vite_asset('js/album-preview.js') }}"></script>
 {% endif %}

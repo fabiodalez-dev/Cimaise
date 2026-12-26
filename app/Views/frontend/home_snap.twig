@@ -18,9 +18,14 @@ html.snap-active, html.snap-active body {
   overscroll-behavior: none;
 }
 
-/* Hide footer immediately - full-screen layout doesn't need footer */
-footer {
-  display: none !important;
+/* Snap owns the viewport. Keep the footer accessible outside the swipe area. */
+body > .site-footer {
+  position:fixed; bottom:env(safe-area-inset-bottom,0px); right:var(--folio-edge); z-index:4;
+  margin:0; border:0; background:transparent;
+}
+body > .site-footer .footer-access { color:white; text-shadow:0 1px 5px #000; padding-inline:12px; background:#0009; }
+@media (max-width:768px) {
+  .snap-gallery .snap-mobile-info { padding-bottom:calc(2rem + env(safe-area-inset-bottom,0px)); }
 }
 
 /* Ensure mobile search toggle hidden on desktop (reinforce Tailwind md:hidden) */
@@ -429,6 +434,10 @@ html.dark .snap-indicator:hover {
 {% include 'frontend/home/_website_jsonld.twig' %}
 
 <h1 class="sr-only">{{ home_settings.hero_title|default(site_title)|e }}</h1>
+{% if ap.sort|default('')=='name' %}{% set albums = albums|sort((a,b)=>a.title|lower <=> b.title|lower) %}
+{% elseif ap.sort|default('')=='latest' %}{% set albums = albums|sort((a,b)=>b.published_at <=> a.published_at) %}
+{% elseif ap.sort|default('')=='oldest' %}{% set albums = albums|sort((a,b)=>a.published_at <=> b.published_at) %}{% endif %}
+{% if ap.limit|default(0)>0 %}{% set albums=albums|slice(0,ap.limit) %}{% endif %}
 {% if albums|length > 0 %}
 {# Open on the day's featured series when it has a cover in this selection. #}
 {% if all_images|length %}
@@ -442,7 +451,7 @@ html.dark .snap-indicator:hover {
       <div class="snap-left-track" id="snapLeftTrack">
         {% for album in albums %}
         <div class="snap-album-info">
-          <span class="snap-year">{{ '%02d'|format(loop.index) }} / {{ '%02d'|format(loop.length) }}　·　{{ album.shoot_date ? album.shoot_date|date('Y') : album.published_at|date('Y') }}</span>
+          <span class="snap-year">{% if ap.numbers|default('index')!='off' %}{{ '%02d'|format(loop.index) }}{% if ap.numbers=='total' %} / {{ loop.length }}{% endif %}{{ ap.year|default('on')=='on'?' · ':'' }}{% endif %}{% if ap.year|default('on')=='on' %}{{ album.shoot_date ? album.shoot_date|date('Y') : album.published_at|date('Y') }}{% endif %}</span>
           <h2><a href="{{ base_path }}/album/{{ album.slug|url_encode }}">{{ album.title }}</a></h2>
           {% if album.excerpt %}
           <p>{{ album.excerpt|e }}</p>
@@ -482,7 +491,7 @@ html.dark .snap-indicator:hover {
           {# Security: never use original_path (points to /storage/originals/ which is not web-accessible) #}
           {# Use placeholder if no public variant is available #}
           {% if coverRaw == '' %}
-            {% set coverRaw = '/assets/img/placeholder.jpg' %}
+            {% set coverRaw = '/assets/album-placeholder.svg' %}
           {% endif %}
           {% set coverSrc = coverRaw starts with '/' ? base_path ~ coverRaw : coverRaw %}
           {# First visible image loads immediately (reversed track, last element first) #}
@@ -517,13 +526,13 @@ html.dark .snap-indicator:hover {
         {# Security: never use original_path (points to /storage/originals/ which is not web-accessible) #}
         {# Use placeholder if no public variant is available #}
         {% if coverRaw == '' %}
-          {% set coverRaw = '/assets/img/placeholder.jpg' %}
+          {% set coverRaw = '/assets/album-placeholder.svg' %}
         {% endif %}
         {% set coverSrc = coverRaw starts with '/' ? base_path ~ coverRaw : coverRaw %}
         {# First image loads immediately for instant display from cache #}
         <img src="{{ coverSrc|e('html_attr') }}" alt="{{ album.title|e('html_attr') }}" {% if loop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
         <div class="snap-mobile-info">
-          <span class="snap-year">{{ '%02d'|format(loop.index) }} / {{ '%02d'|format(loop.length) }}　·　{{ album.shoot_date ? album.shoot_date|date('Y') : album.published_at|date('Y') }}</span>
+          <span class="snap-year">{% if ap.numbers|default('index')!='off' %}{{ '%02d'|format(loop.index) }}{% if ap.numbers=='total' %} / {{ loop.length }}{% endif %}{{ ap.year|default('on')=='on'?' · ':'' }}{% endif %}{% if ap.year|default('on')=='on' %}{{ album.shoot_date ? album.shoot_date|date('Y') : album.published_at|date('Y') }}{% endif %}</span>
           <h2>{{ album.title|e }}</h2>
           {% if album.excerpt %}
           <p>{{ album.excerpt|e }}</p>
@@ -557,6 +566,7 @@ html.dark .snap-indicator:hover {
 (function() {
   'use strict';
 
+  if (document.documentElement.dataset.apSnap==='off') return;
   const leftTrack = document.getElementById('snapLeftTrack');
   const rightTrack = document.getElementById('snapRightTrack');
   const mobileTrack = document.getElementById('snapMobileTrack');

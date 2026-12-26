@@ -37,7 +37,7 @@
     <a class="bento-tile" style="grid-column: span {{ cspan[p] }}; grid-row: span {{ rspan[p] }};"
        href="{{ base_path }}/album/{{ image.album_slug|e('html_attr') }}">
       {{ photo.picture(image, base_path, (cspan[p] == 2 ? '(min-width:1024px) 50vw, 100vw' : '(min-width:1024px) 25vw, 50vw'), loop.index0, 6, '', '') }}
-      <span class="photo-label">{{ image.title|default(image.album_title) }}</span>
+      <span class="photo-label">{% if ap.numbers|default('off')!='off' %}<span class="ap-index" aria-hidden="true">{{ '%02d'|format(loop.index) }}{% if ap.numbers=='total' %} / {{ all_images|length }}{% endif %}</span> {% endif %}{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.title|default(image.album_title)) }}</span>
     </a>
     {% endfor %}
   </div>

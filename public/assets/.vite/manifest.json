@@ -19,7 +19,7 @@
     ]
   },
   "resources/admin-app.css": {
-    "file": "admin-app-DC8uSiXs.css",
+    "file": "admin-app-C7Jpmdyz.css",
     "src": "resources/admin-app.css",
     "isEntry": true
   },
@@ -39,44 +39,44 @@
     ]
   },
   "resources/album-pages.css": {
-    "file": "album-pages-BHPobMjw.css",
+    "file": "album-pages-Ckb2soDW.css",
     "src": "resources/album-pages.css",
     "isEntry": true
   },
   "resources/album-series.css": {
-    "file": "album-series-DEBaISXt.css",
+    "file": "album-series-BiW6oL8w.css",
     "src": "resources/album-series.css",
     "isEntry": true
   },
   "resources/app.css": {
-    "file": "app-C6_WZpvA.css",
+    "file": "app-SZ_v2jqL.css",
     "src": "resources/app.css",
     "isEntry": true
   },
   "resources/archive.css": {
-    "file": "archive-CaAeRJ9s.css",
+    "file": "archive-BNDo_a87.css",
     "src": "resources/archive.css",
     "isEntry": true
   },
   "resources/frontend.css": {
-    "file": "frontend-CONGbQsd.css",
+    "file": "frontend-SIG7vGSg.css",
     "src": "resources/frontend.css",
     "isEntry": true
   },
   "resources/js/album-preview.js": {
-    "file": "js/album-preview-CDwSYPyW.js",
+    "file": "js/album-preview-CRfaJ2rL.js",
     "name": "js/album-preview",
     "src": "resources/js/album-preview.js",
     "isEntry": true
   },
   "resources/js/album-series.js": {
-    "file": "js/album-series-Eeq4NRE_.js",
+    "file": "js/album-series-BL2J-7pc.js",
     "name": "js/album-series",
     "src": "resources/js/album-series.js",
     "isEntry": true
   },
   "resources/js/archive.js": {
-    "file": "js/archive-rOkmmbH0.js",
+    "file": "js/archive-V99nh1AL.js",
     "name": "js/archive",
     "src": "resources/js/archive.js",
     "isEntry": true
@@ -91,7 +91,7 @@
     ]
   },
   "resources/js/home-gallery.js": {
-    "file": "js/home-gallery-CYxso7RD.js",
+    "file": "js/home-gallery-DD9lX24i.js",
     "name": "js/home-gallery",
     "src": "resources/js/home-gallery.js",
     "isEntry": true,
@@ -120,7 +120,7 @@
     ]
   },
   "resources/js/home.js": {
-    "file": "js/home-vs47srL3.js",
+    "file": "js/home-BKea0tc9.js",
     "name": "js/home",
     "src": "resources/js/home.js",
     "isEntry": true,

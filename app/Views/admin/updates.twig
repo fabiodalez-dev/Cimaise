@@ -37,7 +37,12 @@ docker compose up -d</code></pre>
               <i class="fas fa-exclamation-triangle text-red-500 mr-3"></i>
               <div>
                 <p class="text-sm font-medium text-red-800">{{ trans('admin.updates.error_checking') }}</p>
-                <p class="text-sm text-red-700">{{ updateInfo.error }}</p>
+                {% if updateInfo.rate_limited|default(false) %}
+                  <p class="text-sm text-red-700">{{ trans('admin.updates.github_limit') }}</p>
+                  <a class="inline-block mt-2 text-sm underline" href="#github-token">{{ trans('admin.updates.github_token') }} ↓</a>
+                {% else %}
+                  <p class="text-sm text-red-700">{{ updateInfo.error }}</p>
+                {% endif %}
               </div>
             </div>
           </div>
@@ -109,6 +114,55 @@ docker compose up -d</code></pre>
             {{ trans('admin.updates.view_releases') }}
           </a>
         </div>
+      </div>
+    </div>
+
+    <!-- GitHub Token -->
+    <div class="card" id="github-token" style="scroll-margin-top:6rem">
+      <div class="p-6">
+        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
+          <i class="fab fa-github mr-3 text-gray-600"></i>
+          {{ trans('admin.updates.github_token', {}, 'GitHub token') }}
+        </h3>
+        <p class="text-sm text-gray-600 mb-4">
+          {{ trans('admin.updates.github_token_desc') }}
+          <a class="underline" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">{{ trans('admin.updates.github_token_create') }} ↗</a>
+        </p>
+
+        {% if tokenViaEnv %}
+          <p class="text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 mb-4">
+            <i class="fas fa-circle-info mr-2 text-gray-500"></i>
+            {{ trans('admin.updates.github_token_env', {}, 'A token is configured via the UPDATER_GITHUB_TOKEN environment variable and takes precedence over any value saved here.') }}
+          </p>
+        {% elseif not secretBoxAvailable %}
+          <p class="text-sm text-yellow-800 bg-yellow-50 border border-yellow-200 rounded-lg px-4 py-3 mb-4">
+            <i class="fas fa-triangle-exclamation mr-2 text-yellow-600"></i>
+            {{ trans('admin.updates.github_token_no_crypto', {}, 'Encryption is unavailable (set SESSION_SECRET and enable libsodium). Use the UPDATER_GITHUB_TOKEN environment variable instead.') }}
+          </p>
+        {% endif %}
+
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+          <input type="password" id="github-token-input" aria-label="GitHub token" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="1024"
+                 placeholder="{{ tokenConfigured ? '••••••••••••••••' : 'github_pat_…' }}"
+                 {% if tokenViaEnv or not secretBoxAvailable %}disabled{% endif %}
+                 class="min-w-0 sm:flex-1 px-3.5 py-2.5 rounded-lg border border-gray-300 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent disabled:bg-gray-100 disabled:text-gray-400">
+          <button type="button" class="btn-primary" data-action="save-token"
+                  {% if tokenViaEnv or not secretBoxAvailable %}disabled{% endif %}>
+            <i class="fas fa-save mr-2"></i>{{ trans('admin.updates.github_token_retry') }}
+          </button>
+          {% if tokenConfigured and not tokenViaEnv %}
+          <button type="button" class="btn-secondary text-red-700 hover:bg-red-50 border-red-200" data-action="clear-token">
+            <i class="fas fa-trash mr-2"></i>{{ trans('admin.updates.github_token_clear', {}, 'Clear') }}
+          </button>
+          {% endif %}
+        </div>
+        <p id="token-result" role="status" class="text-sm mt-2"></p>
+        {% if tokenConfigured and not tokenViaEnv %}
+        <p class="text-xs text-green-700 mt-3">
+          <i class="fas fa-circle-check mr-1"></i>
+          {{ trans('admin.updates.github_token_set', {}, 'A token is currently saved (encrypted).') }}
+        </p>
+        {% endif %}
       </div>
     </div>
 
@@ -334,53 +388,6 @@ docker compose up -d</code></pre>
     </div>
     {% endif %}
 
-    <!-- GitHub Token -->
-    <div class="card">
-      <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fab fa-github mr-3 text-gray-600"></i>
-          {{ trans('admin.updates.github_token', {}, 'GitHub token') }}
-        </h3>
-        <p class="text-sm text-gray-600 mb-4">
-          {{ trans('admin.updates.github_token_desc', {}, 'Optional. A personal access token raises the GitHub API rate limit for update checks. Stored encrypted; only sent to api.github.com.') }}
-        </p>
-
-        {% if tokenViaEnv %}
-          <p class="text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 mb-4">
-            <i class="fas fa-circle-info mr-2 text-gray-500"></i>
-            {{ trans('admin.updates.github_token_env', {}, 'A token is configured via the UPDATER_GITHUB_TOKEN environment variable and takes precedence over any value saved here.') }}
-          </p>
-        {% elseif not secretBoxAvailable %}
-          <p class="text-sm text-yellow-800 bg-yellow-50 border border-yellow-200 rounded-lg px-4 py-3 mb-4">
-            <i class="fas fa-triangle-exclamation mr-2 text-yellow-600"></i>
-            {{ trans('admin.updates.github_token_no_crypto', {}, 'Encryption is unavailable (set SESSION_SECRET and enable libsodium). Use the UPDATER_GITHUB_TOKEN environment variable instead.') }}
-          </p>
-        {% endif %}
-
-        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
-          <input type="password" id="github-token-input" aria-label="GitHub token" autocomplete="off"
-                 placeholder="{{ tokenConfigured ? '••••••••••••••••' : 'ghp_…' }}"
-                 {% if tokenViaEnv or not secretBoxAvailable %}disabled{% endif %}
-                 class="min-w-0 sm:flex-1 px-3.5 py-2.5 rounded-lg border border-gray-300 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent disabled:bg-gray-100 disabled:text-gray-400">
-          <button type="button" class="btn-primary" data-action="save-token"
-                  {% if tokenViaEnv or not secretBoxAvailable %}disabled{% endif %}>
-            <i class="fas fa-save mr-2"></i>{{ trans('admin.updates.github_token_save', {}, 'Save') }}
-          </button>
-          {% if tokenConfigured and not tokenViaEnv %}
-          <button type="button" class="btn-secondary text-red-700 hover:bg-red-50 border-red-200" data-action="clear-token">
-            <i class="fas fa-trash mr-2"></i>{{ trans('admin.updates.github_token_clear', {}, 'Clear') }}
-          </button>
-          {% endif %}
-        </div>
-        {% if tokenConfigured and not tokenViaEnv %}
-        <p class="text-xs text-green-700 mt-3">
-          <i class="fas fa-circle-check mr-1"></i>
-          {{ trans('admin.updates.github_token_set', {}, 'A token is currently saved (encrypted).') }}
-        </p>
-        {% endif %}
-      </div>
-    </div>
-
     <!-- Emergency Actions -->
     <div class="card border-orange-200">
       <div class="p-6">
@@ -465,6 +472,7 @@ docker compose up -d</code></pre>
   </div>
 
 <script nonce="{{ csp_nonce() }}">
+(() => {
 const csrfToken = '{{ csrf|e('js') }}';
 const basePath = '{{ base_path|e('js') }}';
 const i18n = {
@@ -475,6 +483,9 @@ const i18n = {
     backupSuccess: '{{ trans('admin.updates.backup_created')|e('js') }}',
     latestVersion: '{{ trans('admin.updates.up_to_date_title')|e('js') }}',
     errorChecking: '{{ trans('admin.updates.error_checking')|e('js') }}',
+    limit: '{{ trans('admin.updates.github_limit')|e('js') }}',
+    missing: '{{ trans('admin.updates.github_token_invalid')|e('js') }}',
+    saving: '{{ trans('admin.updates.github_token_saving')|e('js') }}',
     genericError: '{{ trans('admin.common.error')|e('js') }}',
     updateFailed: '{{ trans('admin.updates.update_failed')|e('js') }}'
 };
@@ -495,7 +506,10 @@ function checkForUpdatesManual() {
     .then(response => response.json())
     .then(data => {
         icons.forEach(icon => icon.classList.remove('fa-spin'));
-        if (data.available) {
+        if (data.rate_limited) {
+            document.getElementById('token-result').textContent = i18n.limit;
+            document.getElementById('github-token').scrollIntoView();
+        } else if (data.available) {
             location.reload();
         } else if (data.error) {
             alert(i18n.errorChecking + ': ' + data.error);
@@ -652,31 +666,32 @@ function clearMaintenance() {
     });
 }
 
-function saveToken(clear) {
+async function saveToken(clear) {
     const input = document.getElementById('github-token-input');
-    const token = clear ? '' : (input ? input.value.trim() : '');
-    if (!clear && token === '') { return; }
-
-    const formData = new FormData();
-    formData.append('csrf', csrfToken);
-    formData.append('github_token', token);
-
-    fetch(basePath + '/admin/updates/token', {
-        method: 'POST',
-        body: formData
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            alert(data.message);
-            window.location.reload();
-        } else {
-            alert(i18n.errorChecking + ': ' + data.error);
-        }
-    })
-    .catch(error => {
-        alert(i18n.errorChecking + ': ' + error.message);
-    });
+    const status = document.getElementById('token-result');
+    const token = clear ? '' : input.value.trim();
+    if (!clear && !token) {
+        status.textContent = i18n.missing;
+        input.focus();
+        return;
+    }
+    const buttons = document.querySelectorAll('#github-token button');
+    const body = new FormData();
+    body.append('csrf', csrfToken);
+    body.append('github_token', token);
+    status.textContent = i18n.saving;
+    buttons.forEach(button => button.disabled = true);
+    try {
+        const response = await fetch(basePath + '/admin/updates/token', {method:'POST', body});
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || i18n.genericError);
+        input.value = '';
+        // The updates page checks the latest release on every load.
+        location.reload();
+    } catch (error) {
+        status.textContent = error.message || i18n.genericError;
+        buttons.forEach(button => button.disabled = false);
+    }
 }
 
 function bindUpdateActions() {
@@ -690,6 +705,12 @@ function bindUpdateActions() {
         'clear-token': () => saveToken(true)
     };
 
+    document.getElementById('github-token-input')?.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            document.querySelector('[data-action="save-token"]')?.click();
+        }
+    });
     document.querySelectorAll('[data-action]').forEach((el) => {
         // Prevent duplicate binding on SPA navigation
         if (el._updatesBound) return;
@@ -712,5 +733,6 @@ if (document.readyState === 'loading') {
 } else {
     requestAnimationFrame(bindUpdateActions);
 }
+})();
 </script>
 {% endblock %}

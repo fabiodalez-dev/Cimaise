@@ -107,6 +107,7 @@ class PagesController extends BaseController
             'home.hero_enabled' => SettingsService::boolean($svc->get('home.hero_enabled', true), true),
             'home.hero_show_title' => SettingsService::boolean($svc->get('home.hero_show_title', true), true),
             'home.hero_show_text' => SettingsService::boolean($svc->get('home.hero_show_text', true), true),
+            'home.content_mode' => $svc->get('home.content_mode', (new \App\Services\Appearance($svc))->resolve('home','all')['profile'] === 'modern' ? 'albums' : 'photos'),
             'home.gallery_per_album' => (int)$svc->get('home.gallery_per_album', 0),
             'home.hero_title' => (string)($svc->get('home.hero_title', 'Portfolio') ?? 'Portfolio'),
             'home.hero_subtitle' => (string)($svc->get('home.hero_subtitle', 'A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.') ?? 'A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.'),
@@ -153,6 +154,9 @@ class PagesController extends BaseController
             $homeTemplate = 'classic';
         }
         $values['home.template'] = $homeTemplate;
+        if (in_array($data['content_mode'] ?? null, ['albums', 'photos'], true)) {
+            $values['home.content_mode'] = $data['content_mode'];
+        }
 
         // Pure Masonry settings
         $masonryGapH = (int)($data['masonry_gap_h'] ?? 0);
@@ -212,7 +216,12 @@ class PagesController extends BaseController
         $values['home.gallery_text_title'] = trim((string)($data['gallery_text_title'] ?? ''));
         $values['home.gallery_text_content'] = \App\Support\Sanitizer::html((string)($data['gallery_text_content'] ?? ''));
 
-        $svc->setMany($values);
+        // Partial submissions must not reset other templates, including unchecked fields.
+        foreach (array_keys($values) as $key) {
+            $field = $key === 'home.template' ? 'home_template' : substr($key, 5);
+            if (!array_key_exists($field, $data) && !isset($data[$field . '_submitted'])) unset($values[$key]);
+        }
+        if ($values) $svc->setMany($values);
 
         // Invalidate home page cache and related caches
         $pageCache = new PageCacheService($svc, $this->db);

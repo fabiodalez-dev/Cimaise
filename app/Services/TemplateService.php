@@ -12,6 +12,38 @@ class TemplateService
     {
     }
 
+    /** Bundled pages that render the shared photo grid and its layout picker. */
+    public static function usesGalleryPicker(?string $page): bool
+    {
+        return in_array($page, [
+            null, '', 'classic', 'hero',
+            'custom_atlas-editorial', 'custom_cover-rail', 'custom_minimal-album-page',
+            'custom_panel-notes', 'custom_quiet-stack', 'custom_split-story',
+        ], true);
+    }
+
+    /** Apply the same rules to page URLs, the legacy gallery and both fragment APIs. */
+    public function canSwitch(array $album, ?int $target = null): bool
+    {
+        if (empty($album['allow_template_switch'])) {
+            return false;
+        }
+        $page = ($album['album_page_template'] ?? '') ?: (new SettingsService($this->db))->get('gallery.page_template', 'classic');
+        if (!self::usesGalleryPicker((string) $page)
+            || (new AlbumLayoutService($this->db))->published((int) $album['id']) !== null) {
+            return false;
+        }
+        if ($target === null) {
+            return true;
+        }
+        foreach ($this->getGalleryTemplatesForSwitcher() as $template) {
+            if ((int) $template['id'] === $target) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Public, non-sensitive covers for the layout editors.
      *

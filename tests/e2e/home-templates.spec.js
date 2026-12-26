@@ -112,3 +112,34 @@ for (const name of ['classic', 'modern', 'masonry', 'parallax', 'snap', 'gallery
         expect(errors).toEqual([]);
     });
 }
+
+test('Filmstrip keeps captions and controls clear of the images', async ({page}) => {
+    await page.emulateMedia({reducedMotion:'reduce'});
+    for (const width of [390, 1440]) {
+        await page.setViewportSize({width, height:900});
+        await page.goto(BASE + '/?template=filmstrip');
+        const film = page.locator('.film').first();
+        const strip = film.locator('.strip');
+        const frame = strip.locator('.frame').first();
+        const hover = await page.evaluate(() => matchMedia('(hover:hover)').matches && document.documentElement.dataset.apTitle === 'hover');
+        if (hover) {
+            await page.mouse.move(0, 0);
+            await expect(frame.locator('.cap')).toHaveCSS('opacity', '0');
+            await frame.hover();
+        }
+        await expect(frame.locator('.cap')).toHaveCSS('opacity', '1');
+        const below = await frame.locator('.cap').evaluate(el => getComputedStyle(el).position !== 'absolute');
+        expect(await frame.evaluate(el => el.querySelector('.cap').getBoundingClientRect().top >=
+            el.querySelector('picture').getBoundingClientRect().bottom - 1)).toBe(below);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+        if (!await strip.evaluate(el => el.scrollWidth > el.clientWidth + 2)) continue;
+        const previous = film.locator('[data-step="-1"]');
+        const next = film.locator('[data-step="1"]');
+        await expect(previous).toBeDisabled();
+        await next.click();
+        await expect.poll(() => strip.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+        await previous.click();
+        await expect.poll(() => strip.evaluate(el => el.scrollLeft)).toBeLessThan(2);
+        await expect(previous).toBeDisabled();
+    }
+});

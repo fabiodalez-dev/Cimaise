@@ -4,6 +4,7 @@
 {% set active = settings['home.template']|default('classic') %}
 <header class="preferences-header">
   <h1>{{ trans('admin.workspace.home') }}</h1>
+{% if session.admin_role|default('admin') == 'admin' %}<a class="btn-secondary" href="{{ base_path }}/admin/appearance?family=home">{{ trans('admin.appearance.appearance') }}</a>{% endif %}
   <a href="{{ base_path }}/" class="btn-secondary" target="_blank" rel="noopener">{{ trans('admin.pages.home.view_page') }} ↗</a>
 </header>
 <form method="post" action="{{ base_path }}/admin/pages/home" id="home-form">
@@ -48,6 +49,13 @@
     <a class="open-layout" target="_blank" rel="noopener" href="{{ base_path }}/?template={{ active|url_encode }}">{{ trans('admin.templates.saved_preview') }} ↗</a>
   </aside>
   <div class="home-options">
+    <div class="home-section p-4" id="home-content-setting">
+      <label class="block text-sm font-medium mb-2" for="home-content-mode">{{ trans('admin.pages.home.content_mode') }}</label>
+      <select class="form-select w-full" id="home-content-mode" name="content_mode">
+        <option value="albums">{{ trans('admin.pages.home.content_albums') }}</option>
+        <option value="photos" {{ settings['home.content_mode']|default('albums') == 'photos' ? 'selected' : '' }}>{{ trans('admin.pages.home.content_photos') }}</option>
+      </select>
+    </div>
         <!-- ========== PURE MASONRY SETTINGS ========== -->
         <div id="masonry-home-settings" class="{{ settings['home.template']|default('classic') != 'masonry' ? 'hidden' : '' }}">
           <details class="home-section" data-section="masonry_settings" open>
@@ -166,7 +174,7 @@
                    the other hero-based templates build their layout around the title.
                    Hidden, not removed, so the saved value survives a template change. #}
                 <label id="classic-hero-toggle" class="flex items-start gap-3 cursor-pointer {{ settings['home.template']|default('classic') != 'classic' ? 'hidden' : '' }}">
-                  <input type="checkbox" name="hero_enabled" value="1"
+                  <input type="hidden" name="hero_enabled_submitted" value="1"><input type="checkbox" name="hero_enabled" value="1"
                          {% if settings['home.hero_enabled'] ?? true %}checked{% endif %}
                          class="mt-1 w-4 h-4 text-black border-gray-300 rounded focus:ring-black">
                   <span>
@@ -174,8 +182,8 @@
                     <span class="block text-xs text-gray-500 mt-1">{{ trans('admin.pages.home.hero_enabled_hint') }}</span>
                   </span>
                 </label>
-                <label class="flex items-center gap-2"><input type="checkbox" name="hero_show_title" {{ (settings['home.hero_show_title'] ?? true) ? 'checked' : '' }}> {{ trans('admin.pages.home.show_title', {}, 'Show title') }}</label>
-                <label class="flex items-center gap-2"><input type="checkbox" name="hero_show_text" {{ (settings['home.hero_show_text'] ?? true) ? 'checked' : '' }}> {{ trans('admin.pages.home.show_text', {}, 'Show text') }}</label>
+                <label class="flex items-center gap-2"><input type="hidden" name="hero_show_title_submitted" value="1"><input type="checkbox" name="hero_show_title" {{ (settings['home.hero_show_title'] ?? true) ? 'checked' : '' }}> {{ trans('admin.pages.home.show_title', {}, 'Show title') }}</label>
+                <label class="flex items-center gap-2"><input type="hidden" name="hero_show_text_submitted" value="1"><input type="checkbox" name="hero_show_text" {{ (settings['home.hero_show_text'] ?? true) ? 'checked' : '' }}> {{ trans('admin.pages.home.show_text', {}, 'Show text') }}</label>
                 <div>
                   <label class="block text-sm text-gray-700 mb-1" for="home-hero_title">{{ trans('admin.pages.home.title') }}</label>
                   <input type="text" name="hero_title" id="home-hero_title" class="form-input" placeholder="{{ trans('admin.pages.home.hero_title_placeholder')|e('html_attr') }}" value="{{ settings['home.hero_title']|default(trans('admin.pages.home.hero_title_default'))|e('html_attr') }}">
@@ -194,9 +202,11 @@
             <summary>{{ trans('admin.pages.home.infinite_gallery') }}</summary>
             <div class="home-fields">
               <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.infinite_gallery_desc') }}</p>
+              <div id="home-photo-limit">
               <label class="block text-sm text-gray-700 mb-2" for="gallery-per-album">{{ trans('admin.pages.home.per_album', {}, 'Maximum unique photos per album') }}</label>
               <input id="gallery-per-album" class="form-input mb-2" type="number" min="0" max="100" name="gallery_per_album" value="{{ settings['home.gallery_per_album']|default(0) }}">
               <p class="text-xs text-gray-500 mb-4">{{ trans('admin.pages.home.per_album_hint', {}, '0 keeps the current selection. The animation may repeat selected photos to loop smoothly.') }}</p>
+              </div>
               <div class="space-y-4">
                 <div>
                   <label class="block text-sm text-gray-700 mb-2">{{ trans('admin.pages.home.scroll_direction') }}</label>
@@ -295,6 +305,8 @@
       const layout = current.dataset.template;
       const classic = layout === 'classic';
       const custom = !!current.dataset.custom;
+      form.querySelector('#home-content-setting').hidden = custom || layout === 'snap';
+      form.querySelector('#home-photo-limit').hidden = !custom && input('content_mode').value !== 'photos';
       const hero = custom || classic || ['editorial','justified','split','filmstrip','slideshow','bento','masonry','parallax','modern'].includes(layout);
       const subtitle = custom || classic || ['editorial','justified','bento','filmstrip','masonry','parallax'].includes(layout);
       const kicker = ['editorial','split','filmstrip'].includes(layout);

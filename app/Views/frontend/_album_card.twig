@@ -186,7 +186,7 @@
   </a>
 
   {# Category Badge - positioned absolutely over the image #}
-  {% if album.category_name and not hide_category|default(false) %}
+  {% if ap.category|default('on')!='off' and album.category_name and not hide_category|default(false) %}
   <div class="absolute top-2 left-2 z-20 pointer-events-auto">
     {% if album.category_slug %}
     <a href="{{ base_path }}/category/{{ album.category_slug }}" class="inline-flex items-center gap-2 text-xs font-medium px-2.5 py-1 rounded-full border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 hover:text-black transition-colors" title="{{ album.category_name|e }}">
@@ -208,18 +208,19 @@
     </h3>
 
     <div class="flex flex-wrap items-center gap-1 mt-1 text-sm text-neutral-600">
-      {% if album.tags %}
+      {% if album.tags and ap.tags|default('on')!='off' %}
         {% for tag in album.tags %}
           <a href="{{ base_path }}/tag/{{ tag.slug }}" class="tag hover:text-black transition-colors">#{{ tag.name|e }}</a>{% if not loop.last %},{% endif %}
         {% endfor %}
       {% endif %}
-      {% if album.shoot_date %}
-        {% if album.tags %}<span class="text-neutral-400">•</span>{% endif %}
+      {% if album.shoot_date and ap.year|default('on')!='off' %}
+        {% if album.tags and ap.tags|default('on')!='off' %}<span class="text-neutral-400">•</span>{% endif %}
         <time datetime="{{ album.shoot_date }}">{{ album.shoot_date|date_format('Y') }}</time>
       {% endif %}
     </div>
 
-    {% if album.excerpt %}
+    {% if ap.count|default('')=='on' and album.images_count is defined %}<span class="text-sm">{{ trans(album.images_count==1?'album.photo_count_one':'album.photo_count',{count:album.images_count}) }}</span>{% endif %}
+    {% if album.excerpt and ap.excerpt|default('on')!='off' %}
     <p class="mt-2 text-sm text-neutral-600 line-clamp-2">
       {{ album.excerpt|e }}
     </p>

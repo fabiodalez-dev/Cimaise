@@ -28,6 +28,13 @@ final class PublicPagesTest extends TestCase
         for ($n = 1; $n <= 10; $n++) {
             $album->execute([2000 + $n, "Api $n", "api-$n", 51, $n % 2 ? password_hash('open-' . $n, PASSWORD_BCRYPT, ['cost' => 4]) : null, 0]);
         }
+        $pdo->exec("UPDATE albums SET allow_template_switch = 1 WHERE id = 1001");
+        $pdo->exec("INSERT INTO images (id, album_id, original_path, file_hash, width, height, mime, sort_order) VALUES
+            (6401,1001,'/media/test-a.jpg','hash-a',900,600,'image/jpeg',1),
+            (6402,1001,'/media/test-b.jpg','hash-b',900,600,'image/jpeg',2)");
+        $pdo->exec("INSERT INTO image_variants (image_id, variant, format, path, width, height, size_bytes) VALUES
+            (6401,'sm','jpg','/media/test-a.jpg',900,600,1),
+            (6402,'sm','jpg','/media/test-b.jpg',900,600,1)");
         $album->execute([3000, 'Adults', 'adults', 1, null, 1]);
         $pdo->exec("INSERT INTO settings (`key`, `value`, `type`) VALUES ('license.slug', '\"licenza\"', 'string')
             ON CONFLICT(`key`) DO UPDATE SET `value` = excluded.`value`");
@@ -74,15 +81,103 @@ final class PublicPagesTest extends TestCase
         self::assertSame(130, $json['total']);
     }
 
+    public function testStaticAlbumHeadersDoNotRepeatTheGalleryPhotos(): void
+    {
+        foreach (['classic', 'custom_atlas-editorial', 'custom_quiet-stack'] as $edition) {
+            $page = self::get('/album/many-1?page_template=' . $edition);
+            self::assertSame(200, $page['status']);
+            self::assertStringContainsString('data-edition="' . str_replace('custom_', '', $edition) . '"', $page['body']);
+            self::assertStringNotContainsString('data-frame=', $page['body']);
+            self::assertStringNotContainsString('album-preview-', $page['body']);
+            preg_match_all('/data-image-id="(\d+)"/', $page['body'], $photos);
+            self::assertSame(['6401', '6402'], $photos[1], $edition);
+        }
+    }
+
+    public function testAlbumIntroductionAndEquipmentRespectVisibilitySettings(): void
+    {
+        $pdo = self::$sandbox->database();
+        $pdo->exec("UPDATE albums SET show_equipment = 1, show_date = 1, shoot_date = '2023-08-20',
+            excerpt = 'Morning light', body = '<p>On the street</p>', custom_cameras = 'Leica M6',
+            custom_lenses = 'Summicron', custom_films = 'Portra', custom_developers = 'C-41',
+            custom_labs = 'Film Lab' WHERE id = 1003");
+        $pdo->exec("INSERT INTO custom_field_types (id, name, label, show_in_gallery) VALUES
+            (900, 'lighting', 'Lighting', 1), (901, 'internal', 'Internal', 0)");
+        $pdo->exec("INSERT INTO album_custom_fields (album_id, field_type_id, custom_value) VALUES
+            (1003, 900, 'Window light'), (1003, 901, 'Private note')");
+        self::clearCaches();
+        $page = self::get('/album/many-3');
+        self::assertSame(200, $page['status']);
+        $doc = new DOMDocument();
+        @$doc->loadHTML($page['body']);
+        $xpath = new DOMXPath($doc);
+        self::assertCount(1, $xpath->query('//time[@datetime="2023-08-20"]/i'));
+        self::assertCount(1, $xpath->query('//header//p[normalize-space(.)="On the street"]'));
+        $equipment = '//section[@data-gsap="equipment"]/table[@aria-labelledby="album-equipment"]';
+        self::assertCount(1, $xpath->query($equipment));
+        self::assertCount(6, $xpath->query($equipment . '/tbody/tr[th[@scope="row"]/span/i and td]'));
+        self::assertSame('Leica M6', $xpath->evaluate('normalize-space(' . $equipment . '/tbody/tr[1]/td)'));
+        self::assertCount(0, $xpath->query('//details//*[@data-gsap="equipment"]'));
+        self::assertStringContainsString('Window light', $page['body']);
+        self::assertStringNotContainsString('Private note', $page['body']);
+
+        $pdo->exec('UPDATE albums SET show_equipment = 0, show_date = 0 WHERE id = 1003');
+        self::clearCaches();
+        $hidden = self::get('/album/many-3');
+        self::assertSame(200, $hidden['status']);
+        self::assertStringNotContainsString('data-gsap="equipment"', $hidden['body']);
+        self::assertStringNotContainsString('datetime="2023-08-20"', $hidden['body']);
+        self::assertStringNotContainsString('Window light', $hidden['body']);
+    }
+
+    public function testLockedAlbumRejectsVisitorLayoutChangesAcrossRoutes(): void
+    {
+        $pdo = self::$sandbox->database();
+        $pdo->exec("UPDATE albums SET template_id = 6, album_page_template = 'hero', allow_template_switch = 0 WHERE id = 1002");
+        self::clearCaches();
+        foreach (['', '?template=3', '?page_template=classic&template=3'] as $query) {
+            $result = self::get('/album/many-2' . $query);
+            self::assertSame(200, $result['status']);
+            self::assertStringContainsString('data-edition="hero"', $result['body']);
+            self::assertStringContainsString('data-layout="creative_layout"', $result['body']);
+            self::assertStringNotContainsString('id="template-switcher"', $result['body']);
+        }
+        foreach (['/api/album/many-2/template?template=3', '/api/gallery/template?album=many-2&template=3&series=1',
+            '/api/gallery/template?album=1002&template=3'] as $path) {
+            self::assertSame(403, self::get($path)['status'], $path);
+        }
+        $legacy = self::get('/gallery?album=1002&template=3');
+        self::assertSame(302, $legacy['status']);
+        self::assertSame('/album/many-2', $legacy['headers']['location']);
+    }
+
+    public function testInteractiveAlbumOpenersShareThePhotosWithTheGrid(): void
+    {
+        foreach (['hero', 'custom_panel-notes', 'custom_cover-rail', 'custom_minimal-album-page'] as $page) {
+            $result = self::get('/album/many-1?page_template=' . $page);
+            self::assertSame(200, $result['status']);
+            $dom = new DOMDocument();
+            @$dom->loadHTML($result['body']);
+            $xpath = new DOMXPath($dom);
+            self::assertSame(1, $xpath->query('//main//*[@data-frame]//img')->length, $page);
+            self::assertSame(1, $xpath->query('//*[@id="images-gallery"]//img')->length, $page);
+            self::assertSame(2, $xpath->query('//*[@id="images-gallery"]//a[@data-image-id]')->length, $page);
+            self::assertSame(0, $xpath->query('//*[@id="images-gallery"]//a[@data-image-id="6401"]//img')->length, $page);
+        }
+    }
+
     public function testPagePreviewsAreIndependentOfPublishedPagesAndPhotoLayouts(): void
     {
         $album = '/album/many-1';
         self::assertStringContainsString('data-edition="classic"', self::get($album)['body']);
-        foreach (['hero', 'magazine'] as $edition) {
+        $series = self::get($album . '?template=3')['body'];
+        self::assertSame(1, preg_match('/data-view="([^"]+)"/', $series, $view));
+        foreach (['hero', 'magazine', 'custom_signal-stack'] as $edition) {
             $preview = self::get($album . '?page_template=' . $edition . '&home_template=bento&template=3');
             self::assertSame(200, $preview['status']);
             self::assertPrivate($preview, $edition);
-            self::assertStringContainsString('data-edition="' . $edition . '"', $preview['body']);
+            self::assertStringContainsString('data-edition="' . str_replace('custom_', '', $edition) . '"', $preview['body']);
+            self::assertStringContainsString($view[0], $preview['body']);
             self::assertStringContainsString('href="/?template=bento"', $preview['body']);
             self::assertStringContainsString('noindex', $preview['headers']['x-robots-tag']);
         }
@@ -141,6 +236,8 @@ final class PublicPagesTest extends TestCase
 
     private static function clearCaches(): void
     {
+        // Direct fixture writes bypass the admin controller's page invalidation.
+        self::$sandbox->database()->exec('DELETE FROM page_cache');
         foreach (['storage/tmp', 'storage/cache'] as $dir) {
             $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(self::$sandbox->root . '/' . $dir, FilesystemIterator::SKIP_DOTS));
             foreach ($files as $file) {
@@ -187,6 +284,24 @@ final class PublicPagesTest extends TestCase
         // Served again with the route cache warm.
         self::assertSame(200, self::get('/portfolio')['status']);
         self::assertNotSame(404, self::$sandbox->request('/chi-sono/contact', ['name' => 'x'])['status']);
+    }
+
+    public function testVisitorCanReachLoginFromTheFooterAndGatedAlbum(): void
+    {
+        self::$sandbox->forgetCookies();
+        foreach (['/', '/?template=modern', '/?template=snap', '/portfolio', '/album/adults'] as $path) {
+            $page = self::get($path);
+            self::assertSame(200, $page['status'], $path);
+            $dom = new DOMDocument();
+            @$dom->loadHTML($page['body']);
+            $xpath = new DOMXPath($dom);
+            self::assertSame(1, $xpath->query('//footer//a[@href="/admin/login"]')->length, $path);
+            self::assertSame(0, $xpath->query('//header//a[@href="/admin/login"]')->length, $path);
+        }
+        $gate = self::get('/album/adults')['body'];
+        self::assertStringContainsString('id="access-album">Adults</h1>', $gate);
+        self::assertStringContainsString('action="/album/adults/nsfw-confirm"', $gate);
+        self::assertStringContainsString('id="nsfw_confirmed" required', $gate);
     }
 
     public function testGatePagesAreNeitherStoredNorIndexed(): void

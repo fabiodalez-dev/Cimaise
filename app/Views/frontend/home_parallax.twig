@@ -144,8 +144,8 @@ body {
           {{ photo.picture(image, base_path, loop.index0 % 6 in [0,4] ? '(min-width:768px) 66vw, 100vw' : '(min-width:768px) 33vw, 100vw',loop.index0,3,'','') }}
         </div>
         <div class="card-overlay">
-          <h3>{{ image.album_title|e }}</h3>
-          <p>{{ '%02d'|format(loop.index) }} / {{ '%02d'|format(all_images|length) }}</p>
+          <h3>{{ {album:image.album_title,photo:image.title|default(image.alt_text|default(image.alt)),caption:image.caption}[ap.source|default('')]|default(image.album_title) }}</h3>
+          {% if ap.numbers|default('index')!='off' %}<p>{{ '%02d'|format(loop.index) }}{% if ap.numbers|default('index')=='total' %} / {{ loop.length }}{% endif %}</p>{% endif %}
         </div>
       </a>
     </div>

@@ -1,5 +1,8 @@
+{% set af = ap_page is defined ? 'page' : (archive is defined ? 'archive' : (home_settings.template is defined ? 'home' : 'section')) %}
+{% set am = ap_page ?? archive ?? home_settings.template ?? ap_section ?? 'navigation' %}
+{% set ap = appearance is defined ? appearance.resolve(af,am,album.id|default(0)) : {} %}
 <!DOCTYPE html>
-<html lang="{{ site_language|default(lang|default('en'))|e('html_attr') }}" class="no-js{% if dark_mode|default(false) %} dark{% endif %}">
+<html{% if appearance_preview|default(false) %} data-ap-preview{% endif %} data-surface="{{ af }}" data-model="{{ am }}" {% include 'frontend/_appearance_attrs.twig' with {options:ap} only %} lang="{{ site_language|default(lang|default('en'))|e('html_attr') }}" class="no-js{% if dark_mode|default(false) %} dark{% endif %}">
 <head>
     <!-- JS flag class on <html> for no-JS fallbacks + visitor theme (runs before paint to avoid FOUC) -->
     <script nonce="{{ csp_nonce() }}">(function(){ var d=document.documentElement; d.classList.remove('no-js'); d.classList.add('js'); window.basePath = '{{ base_path|e("js") }}'; window.__showExifInLightbox = {{ lightbox_show_exif ? 'true' : 'false' }}; var allow={{ (allow_theme_toggle ?? true) ? 'true' : 'false' }}; if(allow){ try{ var t=localStorage.getItem('cimaise-theme'); if(t==='dark'){d.classList.add('dark');} else if(t==='light'){d.classList.remove('dark');} }catch(e){} } })();</script>
@@ -199,7 +202,7 @@
     <!-- Custom styles (Vite-bundled) -->
     <link href="{{ vite_asset('frontend.css') }}" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}-mobile">
+    <link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}-footer2">
     <script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/header-search.js?v={{ app_version }}-mobile"></script>
 
     <!-- Custom CSS (Frontend Only) -->
@@ -232,8 +235,10 @@
     {{ template_custom_css|raw }}
     {% endif %}
 
-    {% include 'frontend/_page_transitions.twig' %}
+    {% if not appearance_preview|default(false) %}{% include 'frontend/_page_transitions.twig' %}{% endif %}
     {% block styles %}{% endblock %}
+    <link rel="stylesheet" href="{{ base_path }}/assets/css/appearance.css?v={{ app_version }}-ap2">
+    <script defer nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/appearance.js?v={{ app_version }}-ap2"></script>
 </head>
 <body{% if home_settings.template|default('') %} data-home-template="{{ home_settings.template }}"{% endif %} class="min-h-full bg-white text-black font-sans antialiased{% if admin_logged_in|default(false) and not (layout_preview ?? false) %} has-admin-bar{% endif %}">
     {# Keyboard/screen-reader users: jump past header + nav straight to content #}
@@ -248,7 +253,8 @@
 
     {% set home_link = base_path ~ '/' ~ (preview_home|default('') ? '?template=' ~ preview_home|url_encode : '') %}
     <!-- Header -->
-    <header class="border-b border-gray-200 sticky top-0 bg-white z-50" id="main-header">
+    {% set navStyle = appearance is defined ? appearance.resolve('section','navigation') : {} %}
+    <header {% include 'frontend/_appearance_attrs.twig' with {options:navStyle} only %} class="border-b border-gray-200 sticky top-0 bg-white z-50" id="main-header">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between items-center py-5 site-search-row">
                 <!-- Left: Logo and Desktop Navigation -->
@@ -271,21 +277,21 @@
                         <a href="{{ base_path }}/galleries" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.galleries') }}</a>
                         <a href="{% if about_url starts with '/' %}{{ base_path }}{{ about_url }}{% else %}{{ about_url }}{% endif %}" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ about_menu_label|default(trans('nav.about'), true)|e }}</a>
 
-                        {{ hook('frontend_nav_after_about', {'base_path': base_path, 'location': 'desktop', 'csp_nonce': csp_nonce()}) }}
+                        {{ hook('frontend_nav_after_about', {'base_path': base_path, 'album_page': album is defined, 'layout_label': trans('album.choose_layout'), 'home_template': home_settings.template|default(''), 'location': 'desktop', 'csp_nonce': csp_nonce()}) }}
 
                         <!-- Categories Mega Menu -->
-                        <div class="static" id="categories-dropdown">
+                        <div class="relative" id="categories-dropdown">
                             <button id="categories-toggle" class="text-sm font-medium inline-flex items-center gap-2 hover:text-gray-600 transition-all duration-200 py-2 px-1 rounded-md" aria-haspopup="true" aria-expanded="false" aria-controls="categories-mega-menu">
                                 {{ trans('filter.categories') }}
                                 <i class="fas fa-chevron-down text-xs transition-transform duration-200" id="categories-icon"></i>
                             </button>
 
-                            <!-- Mega Menu Panel - fixed positioning to center in viewport -->
+                            <!-- Anchor the panel to the Categories button, including with the admin bar. -->
                             {# Dynamic width based on category count: responsive from 1 to 5+ columns #}
                             {# Column width ~160px + gap 24px = ~184px per column #}
                             {% set cat_count = filtered_parent_categories|length %}
                             {% set menu_width = cat_count <= 1 ? 'min(90vw, 240px)' : (cat_count == 2 ? 'min(90vw, 420px)' : (cat_count == 3 ? 'min(90vw, 600px)' : (cat_count == 4 ? 'min(90vw, 780px)' : 'min(95vw, 960px)'))) %}
-                            <div id="categories-mega-menu" class="fixed left-1/2 top-[80px] -translate-x-1/2 bg-white border border-gray-200 shadow-2xl rounded-2xl z-50 overflow-hidden opacity-0 invisible transform translate-y-2 transition-all duration-300 ease-out" style="width: {{ menu_width }};">
+                            <div id="categories-mega-menu" class="absolute right-0 top-full mt-2 bg-white border border-gray-200 shadow-2xl rounded-2xl z-50 overflow-hidden opacity-0 invisible transform translate-y-2 transition-all duration-300 ease-out" style="width: {{ menu_width }};">
                                 <div class="p-6 max-h-[70vh] overflow-y-auto">
                                     <!-- Parent Categories Grid - up to 5 columns on large screens -->
                                     <div class="grid gap-6" id="parent-categories-grid" style="grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); justify-content: center;">
@@ -363,7 +369,7 @@
                 <div class="flex items-center gap-4">
                     {% if is_admin %}
                     <!-- Admin Dashboard Button -->
-                    <a href="{{ base_path }}/admin" class="flex items-center gap-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 transition-colors duration-200 py-2 px-4 rounded-md">
+                    <a href="{{ base_path }}/admin" class="hidden lg:flex items-center gap-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 transition-colors duration-200 py-2 px-4 rounded-md">
                         <i class="fas fa-cog text-xs"></i>
                         <span>Admin</span>
                     </a>
@@ -439,7 +445,7 @@
                     <a href="{{ base_path }}/galleries" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.galleries') }}</a>
                     <a href="{% if about_url starts with '/' %}{{ base_path }}{{ about_url }}{% else %}{{ about_url }}{% endif %}" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ about_menu_label|default(trans('nav.about'), true)|e }}</a>
 
-                    {{ hook('frontend_nav_after_about', {'base_path': base_path, 'location': 'mobile', 'csp_nonce': csp_nonce()}) }}
+                    {{ hook('frontend_nav_after_about', {'base_path': base_path, 'album_page': album is defined, 'layout_label': trans('album.choose_layout'), 'home_template': home_settings.template|default(''), 'location': 'mobile', 'csp_nonce': csp_nonce()}) }}
 
                     {% if is_admin %}
                     <a href="{{ base_path }}/admin" class="block text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 rounded-md p-3 transition-colors duration-200">
@@ -559,28 +565,31 @@
     </main>
 
     <!-- Footer -->
-    <footer class="border-t border-neutral-200 mt-16">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            <div class="flex flex-col md:flex-row justify-between items-center">
-                <div class="text-sm text-neutral-600 flex items-center flex-wrap gap-3">
+    <footer {% include 'frontend/_appearance_attrs.twig' with {options:navStyle} only %} class="border-t border-neutral-200 mt-16 site-footer">
+        {% if home_settings.template|default('') == 'snap' %}
+            {% include 'frontend/_footer_access.twig' %}
+            {{ hook('frontend_footer', {'base_path': base_path, 'csp_nonce': csp_nonce()}) }}
+        {% else %}
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="site-footer-row">
+                <div class="site-footer-links">
                     <span>{{ site_copyright|replace_year }}</span>
                     {% if license_show_in_footer|default(false) %}
-                    <span class="text-neutral-300">|</span>
                     <a href="{{ license_url|default(base_path ~ '/license') }}" class="inline-block py-2 hover:text-black transition-colors">{{ license_title_footer|default(trans('nav.license')) }}</a>
                     {% endif %}
                     {% if privacy_show_in_footer|default(false) %}
-                    <span class="text-neutral-300">|</span>
                     <a href="{{ privacy_url|default(base_path ~ '/privacy-policy') }}" class="inline-block py-2 hover:text-black transition-colors">{{ privacy_title_footer|default(trans('nav.privacy')) }}</a>
                     {% endif %}
                     {% if cookie_show_in_footer|default(false) %}
-                    <span class="text-neutral-300">|</span>
                     <a href="{{ cookie_url|default(base_path ~ '/cookie-policy') }}" class="inline-block py-2 hover:text-black transition-colors">{{ cookie_title_footer|default(trans('nav.cookie')) }}</a>
                     {% endif %}
                 </div>
+                {% include 'frontend/_footer_access.twig' %}
             </div>
             {# Hook: frontend_footer - For plugins to add footer notices #}
             {{ hook('frontend_footer', {'base_path': base_path, 'csp_nonce': csp_nonce()}) }}
         </div>
+        {% endif %}
     </footer>
 
     <!-- PhotoSwipe lightbox (local) loaded dynamically in JS -->
@@ -638,7 +647,7 @@
             }|json_encode|raw }}
         };
     </script>
-    <script nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/frontend-layout.js?v={{ app_version|default('0')|e('url') }}-mobile"></script>
+    <script nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/frontend-layout.js?v={{ app_version|default('0')|e('url') }}-appearance3"></script>
 
     <!-- Link prefetch -->
     <script nonce="{{ csp_nonce() }}" type="module" src="{{ vite_asset('js/smooth-scroll.js') }}"></script>

@@ -1,5 +1,8 @@
+{% set af = ap_page is defined ? 'page' : (archive is defined ? 'archive' : (home_settings.template is defined ? 'home' : 'section')) %}
+{% set am = ap_page ?? archive ?? home_settings.template ?? ap_section ?? 'navigation' %}
+{% set ap = appearance is defined ? appearance.resolve(af,am,album.id|default(0)) : {} %}
 <!DOCTYPE html>
-<html lang="{{ site_language|default(lang|default('en'))|e('html_attr') }}" class="no-js{% if dark_mode|default(false) %} dark{% endif %}">
+<html{% if appearance_preview|default(false) %} data-ap-preview{% endif %} data-surface="{{ af }}" data-model="{{ am }}" {% include 'frontend/_appearance_attrs.twig' with {options:ap} only %} lang="{{ site_language|default(lang|default('en'))|e('html_attr') }}" class="no-js{% if dark_mode|default(false) %} dark{% endif %}">
 <head>
     <!-- Flag JS availability + apply the visitor's saved theme before paint (overrides admin default; avoids FOUC).
          When the admin disables the visitor toggle, any stored choice is ignored (not deleted) and the SSR default stands. -->
@@ -169,8 +172,10 @@
     {% endif %}
 
     <!-- Modern Home Styles -->
-    {% include 'frontend/_page_transitions.twig' %}
+    {% if not appearance_preview|default(false) %}{% include 'frontend/_page_transitions.twig' %}{% endif %}
     {% block styles %}{% endblock %}
+    <link rel="stylesheet" href="{{ base_path }}/assets/css/appearance.css?v={{ app_version }}-ap2">
+    <script defer nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/appearance.js?v={{ app_version }}-ap2"></script>
 
     <style nonce="{{ csp_nonce() }}">
         /* Theme toggle icon visibility is driven entirely by the resolved
