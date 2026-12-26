@@ -30,10 +30,12 @@ for (const [family, count] of Object.entries(families)) {
                 if (hasGap) {
                     await gap.evaluate(el => {el.closest('details').open = true;});
                     await gap.fill('13');
+                    await page.selectOption('#ap-device','Mobile');
+                    await page.locator('[name="options[gapMobile]"]').fill('7');
+                } else {
+                    await page.selectOption('#ap-size','390');
+                    await page.waitForTimeout(1600); // the same look is not sent twice within 1.5 s
                 }
-                await page.selectOption('#ap-device','Mobile');
-                if (hasGap) await page.locator('[name="options[gapMobile]"]').fill('7');
-                else await page.waitForTimeout(1600); // the same look is not sent twice within 1.5 s
                 await page.locator('#ap-after').click();
                 await expect(page.locator('#ap-open')).not.toHaveAttribute('href',previous);
                 if (hasGap) await expect(frame.locator(target)).toHaveAttribute('data-ap-gap','7');
