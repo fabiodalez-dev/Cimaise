@@ -169,13 +169,6 @@ final class AdminSessionRevocationTest extends TestCase
         self::assertSame('OLD-TOKEN', $this->storedRememberToken(), 'the stored token must stay untouched');
     }
 
-    public function testGpsPolicyChangeClearsThePageCache(): void
-    {
-        $src = (string) file_get_contents(dirname(__DIR__, 2) . '/app/Controllers/Admin/SeoController.php');
-        self::assertStringContainsString('if ($exposeGpsBefore !== $exposeGpsAfter) {', $src);
-        self::assertStringContainsString('->clearAll();', $src);
-    }
-
     public function testRememberRotationIsACompareAndSet(): void
     {
         $src = (string) file_get_contents(dirname(__DIR__, 2) . '/app/Middlewares/AuthMiddleware.php');

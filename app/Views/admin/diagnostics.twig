@@ -12,7 +12,8 @@
         </button>
     </div>
 
-    <div class="card">
+    <input type="search" class="input" data-filter-items=".diagnostic-item" placeholder="{{ trans('admin.workspace.find') }}" aria-label="{{ trans('admin.workspace.find') }}">
+  <div class="card">
         {% for key, diagnostic in diagnostics %}
         {% set tone = diagnostic.status == 'ok' ? 'bg-green-100 text-green-800'
                     : (diagnostic.status == 'warning' ? 'bg-yellow-100 text-yellow-800'
@@ -20,7 +21,7 @@
         {% set icon = diagnostic.status == 'ok' ? 'fa-check-circle'
                     : (diagnostic.status == 'warning' ? 'fa-exclamation-triangle'
                     : (diagnostic.status == 'error' ? 'fa-times-circle' : 'fa-info-circle')) %}
-        <div class="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-6 px-5 py-4 border-b border-gray-200 last:border-b-0">
+        <div class="diagnostic-item flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-6 px-5 py-4 border-b border-gray-200 last:border-b-0">
             <h3 class="sm:w-56 shrink-0 text-sm font-semibold text-gray-900 sm:pt-0.5">{{ diagnostic.name }}</h3>
             <div class="flex-1 min-w-0">
                 <div class="flex flex-wrap items-center gap-2">

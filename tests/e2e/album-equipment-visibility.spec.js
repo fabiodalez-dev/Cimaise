@@ -13,7 +13,7 @@ import {
 } from './_helpers.js';
 
 const CAMERA = `QA Rangefinder ${Date.now()}`;
-const EQUIPMENT_HEADING_RE = /<h3[^>]*>\s*(Equipment|Attrezzatura|Matériel)[^<]*<\/h3>/i;
+const EQUIPMENT_HEADING_RE = /<(h3|summary)[^>]*>\s*(Equipment|Attrezzatura|Matériel)[^<]*<\/\1>/i;
 
 /** Serialize the album form as the browser would (unchecked boxes omitted). */
 async function readAlbumForm(page, id) {
@@ -78,7 +78,7 @@ test.describe.serial('Album equipment visibility', () => {
             let r = await anonAlbum(browser, album.slug);
             expect(r.status).toBe(200);
             expect(r.body).toContain(CAMERA);
-            if (template !== 'hero') expect(r.body).toMatch(EQUIPMENT_HEADING_RE);
+            expect(r.body).toMatch(EQUIPMENT_HEADING_RE);
 
             await saveAlbum(page, album.id, off);
             r = await anonAlbum(browser, album.slug);
@@ -109,5 +109,76 @@ test.describe.serial('Album equipment visibility', () => {
         expect(saved.show_equipment).toBeUndefined();
         await expect(page.locator('input[name="show_equipment"]')).not.toBeChecked();
         expect(saved['cameras[]'], 'camera still attached to the album').toBe(cameraId);
+    });
+
+    test('EQV-04: equipment stays aligned at tablet and phone widths', async ({ page: visitor }) => {
+        expect(album.slug).toBeTruthy();
+        await saveAlbum(page, album.id, {
+            ...base, album_page_template: 'classic', is_published: 'on', show_equipment: 'on',
+            custom_cameras: CAMERA, custom_lenses: 'Leica Summicron 35mm f/2',
+            custom_films: 'Portra 400', custom_developers: 'C-41', custom_labs: 'Carmencita Film Lab',
+        });
+        await visitor.goto(`${BASE}/album/${album.slug}`);
+        const rows = visitor.locator('[data-gsap="equipment"] table tr');
+        await expect(rows).toHaveCount(5);
+        for (const width of [844, 390, 320]) {
+            await visitor.setViewportSize({ width, height: 900 });
+            const cells = await rows.evaluateAll(items => items.map(row =>
+                Array.from(row.cells, cell => {
+                    const { x, y, right } = cell.getBoundingClientRect();
+                    return { x, y, right };
+                })
+            ));
+            for (const [label, value] of cells) {
+                expect(value.right).toBeLessThanOrEqual(width);
+                if (width === 844) {
+                    expect(label.y).toBeCloseTo(cells[0][0].y);
+                    expect(value.y).toBeCloseTo(cells[0][1].y);
+                    expect(value.x).toBeCloseTo(label.x);
+                } else {
+                    expect(label.x).toBeCloseTo(cells[0][0].x);
+                    expect(value.x).toBeCloseTo(cells[0][1].x);
+                    expect(label.y).toBeCloseTo(value.y);
+                }
+            }
+        }
+    });
+
+    test('EQV-05: equipment, toolbar and photos share their edges, with no rules in the table', async ({ page: visitor }) => {
+        const edges = () => visitor.evaluate(() => ['.folio-kit table', '.edition-work', '.folio-toolbar', '.series-sheet'].map(s => {
+            const { left, right } = document.querySelector(s).getBoundingClientRect();
+            return [Math.round(left), Math.round(right)];
+        }));
+        // Visitors can choose a layout only when there is something to lay out.
+        await uploadCover(page, album.id, 'EQV-2', '#0f766e');
+        await saveAlbum(page, album.id, {
+            ...base, album_page_template: 'classic', is_published: 'on', show_equipment: 'on',
+            allow_template_switch: 'on', custom_cameras: CAMERA, custom_films: 'Portra 400',
+        });
+        await visitor.setViewportSize({ width: 1920, height: 1000 });
+        await visitor.goto(`${BASE}/album/${album.slug}`);
+        const rules = await visitor.locator('.folio-kit :is(table,tbody,tr,th,td)').evaluateAll(all => all.map(e => {
+            const s = getComputedStyle(e);
+            return ['Top', 'Right', 'Bottom', 'Left'].reduce((n, side) => n + parseFloat(s[`border${side}Width`]), 0);
+        }));
+        expect(Math.max(...rules)).toBe(0);
+        // Every layout but the ones that bleed to the edges of the window. They
+        // are told apart by what they show, for their names can be changed.
+        const seen = new Set(), buttons = visitor.locator('.tpl-switch'), total = await buttons.count();
+        expect(total).toBeGreaterThan(1);
+        for (let i = 0; i < total; i++) {
+            const swapped = visitor.locator('#images-gallery[data-before]');
+            await visitor.locator('#images-gallery').evaluate(e => { e.dataset.before = '1'; });
+            await visitor.locator('.layout-trigger').click();
+            const current = await buttons.nth(i).getAttribute('aria-pressed') === 'true';
+            await buttons.nth(i).click();
+            if (current) await visitor.keyboard.press('Escape');
+            else await expect(swapped).toHaveCount(0);
+            const view = await visitor.locator('.series-sheet').getAttribute('data-view');
+            seen.add(view);
+            if (['gallery_wall', 'masonry', 'edge-tiles'].includes(view)) continue;
+            await expect.poll(async () => new Set((await edges()).map(String)).size, { message: view }).toBe(1);
+        }
+        expect(seen).toContain('dense_grid');
     });
 });

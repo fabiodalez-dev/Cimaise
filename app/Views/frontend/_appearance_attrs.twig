@@ -1,0 +1,5 @@
+{# Values are validated again when reading older or externally edited settings. #}
+{% for key,value in options %}
+  {% if key matches '/^[a-zA-Z]+$/' and value is not iterable and value matches '#^[a-zA-Z0-9/]+$#' %} data-ap-{{ key|lower }}="{{ value }}"{% endif %}
+{% endfor %}
+ style="{% for key,value in options %}{% if value is not iterable and value matches '/^[0-9]+$/' and key matches '/^[a-zA-Z]+$/' %}--ap-{{ key|lower }}:{{ value }};{% endif %}{% endfor %}"

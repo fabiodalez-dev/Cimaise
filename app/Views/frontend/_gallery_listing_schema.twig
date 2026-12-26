@@ -1,0 +1,21 @@
+{% set items = [] %}
+{% set visible = albums|filter(a => not a.is_nsfw|default(false) and not a.is_password_protected|default(false) and not a.is_locked|default(false) and (a.robots_index ?? true)) %}
+{% for album in visible|slice(0,20) %}
+  {% set items = items|merge([{
+    '@type': 'ImageGallery',
+    'name': album.title,
+    'url': canonical_base ~ '/album/' ~ album.slug|url_encode,
+    'numberOfItems': album.images_count|default(0)
+  }]) %}
+{% endfor %}
+<script type="application/ld+json" nonce="{{ csp_nonce() }}">
+{{ {
+  '@context':'https://schema.org',
+  '@type':'CollectionPage',
+  'name': page_title,
+  'url': canonical_url,
+  'description': meta_description,
+  'numberOfItems':visible|length,
+  'hasPart':items
+}|json_encode|raw }}
+</script>

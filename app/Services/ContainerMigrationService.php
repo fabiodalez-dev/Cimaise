@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Support\Database;
+use App\Support\MigrationSchema;
 use App\Support\Updater;
 use RuntimeException;
 
@@ -48,6 +49,9 @@ final class ContainerMigrationService
             throw new RuntimeException('The database schema is newer than this image; use the newer image');
         }
 
+        $schema = new MigrationSchema($this->db);
+        $schema->assertAvailable($migrationVersion, $this->migrationsPath);
+        $schemaVersion = $schema->startVersion($schemaVersion);
         $executed = [];
         if ($schemaVersion !== $imageSchemaVersion) {
             $result = (new Updater($this->db))->runMigrations($schemaVersion, $migrationVersion, $this->migrationsPath);
@@ -57,6 +61,7 @@ final class ContainerMigrationService
             $executed = $result['executed'];
         }
 
+        $schema->assertCurrent($migrationVersion);
         if (version_compare($imageSchemaVersion, '1.4.24', '>=')) {
             $this->migrateLegacyEquipmentPreferences();
         }

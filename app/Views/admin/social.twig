@@ -3,48 +3,15 @@
 {% block title %}{{ trans('admin.social.title') }} — Cimaise{% endblock %}
 
 {% block content %}
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-    <div class="min-w-0">
-      <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.social.title') }}</h1>
-      <p class="text-gray-600 mt-1 text-sm sm:text-base">{{ trans('admin.social.description') }}</p>
-    </div>
-    <div class="flex flex-wrap items-center gap-2 sm:gap-3 flex-shrink-0">
-      <button type="submit" form="social-form" class="btn-primary text-sm sm:text-base">
-        <i class="fas fa-save mr-2"></i>
-        {{ trans('admin.social.save_settings') }}
-      </button>
-      <a href="{{ base_path }}/admin" class="btn-secondary text-sm sm:text-base">
-        <i class="fas fa-arrow-left mr-2"></i>
-        <span class="hidden sm:inline">{{ trans('admin.common.dashboard') }}</span>
-        <span class="sm:hidden">{{ trans('admin.common.back') }}</span>
-      </a>
-    </div>
+  <header class="preferences-header">
+    <h1>{{ trans('admin.social.title') }}</h1>
+    <input class="input" type="search" data-filter-items="#social-list [data-social]" placeholder="{{ trans('admin.workspace.find') }}" aria-label="{{ trans('admin.workspace.find') }}">
+  </header>
+  <div class="admin-sticky-actions preferences-actions">
+    <button type="submit" form="social-form" class="btn-primary">{{ trans('admin.common.save') }}</button>
   </div>
-
-  <!-- Sticky Footer with Action Buttons -->
-  <div class="fixed bottom-0 left-0 lg:left-64 right-0 bg-white border-t border-gray-200 shadow-lg admin-sticky-actions">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-          <button type="submit" form="social-form" class="btn-primary text-sm sm:text-base">
-            <i class="fas fa-save mr-2"></i>
-            {{ trans('admin.social.save_settings') }}
-          </button>
-          <a href="{{ base_path }}/admin" class="btn-secondary text-sm sm:text-base">
-            <i class="fas fa-arrow-left mr-2"></i>
-            {{ trans('admin.common.dashboard') }}
-          </a>
-        </div>
-
-        <div class="text-xs sm:text-sm text-gray-500 text-center sm:text-right">
-          <i class="fas fa-info-circle mr-1"></i>
-          {{ trans('admin.social.configure_hint') }}
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="space-y-8 pb-48">
+  <div class="social-editor">
+  <section>
     <!-- Section 1: Photographer Social Profiles -->
     <div class="mb-2">
       <h2 class="text-xl font-bold text-gray-900">{{ trans('admin.social.profiles_section') }}</h2>
@@ -92,15 +59,17 @@
       </div>
     </div>
 
+  </section>
+  <section>
     <!-- Section 2: Social Sharing -->
-    <div class="mb-2 mt-12">
+    <div class="mb-2">
       <h2 class="text-xl font-bold text-gray-900">{{ trans('admin.social.sharing_section') }}</h2>
       <p class="text-gray-600 mt-1">{{ trans('admin.social.sharing_section_desc') }}</p>
     </div>
 
     <form id="social-form" action="{{ base_path }}/admin/social" method="post" class="space-y-8">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="social_order" id="social-order-input" value="{{ social_order|json_encode|raw }}">
+      <input type="hidden" name="social_order" id="social-order-input" value="{{ social_order|json_encode|e('html_attr') }}">
 
       <!-- Preview & Order -->
       <div class="card">
@@ -128,7 +97,6 @@
             <div class="flex items-center gap-2">
               <button type="button" id="btn-select-all" class="btn btn-sm btn-outline"><i class="fas fa-check-square mr-2"></i>{{ trans('admin.social.select_all') }}</button>
               <button type="button" id="btn-deselect-all" class="btn btn-sm btn-outline"><i class="fas fa-square mr-2"></i>{{ trans('admin.social.deselect_all') }}</button>
-              <button type="submit" class="btn btn-sm"><i class="fas fa-save mr-2"></i>{{ trans('admin.common.save') }}</button>
             </div>
           </div>
 
@@ -152,6 +120,7 @@
         </div>
       </div>
     </form>
+  </section>
   </div>
   <script nonce="{{ csp_nonce() }}">
 (function(){

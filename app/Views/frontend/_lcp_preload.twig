@@ -7,11 +7,12 @@
    then WebP, then the JPEG fallback. The type= attribute stops browsers that
    can't decode a format from wasting the preload.
 
+   Pass `lcp_image` when the page opens with another photo than the first.
    Expects `all_images` (controller var) and `base_path` in scope. Safe no-op
    when there are no images. #}
 {% if (preload_critical_images ?? true) and all_images is defined and all_images|length > 0 %}
-  {% set lcp = all_images|first %}
-  {% set lcp_sizes = '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw' %}
+  {% set lcp = lcp_image|default(all_images|first) %}
+  {% set lcp_sizes = lcp_sizes|default('(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw') %}
   {% set lcp_set = [] %}
   {% set lcp_type = '' %}
   {% for src in lcp.sources.avif|default([]) %}

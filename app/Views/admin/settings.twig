@@ -1,88 +1,218 @@
 {% extends 'admin/_layout.twig' %}
 {% block title %}{{ trans('admin.settings.title') }} — Cimaise{% endblock %}
 {% block content %}
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-    <div>
-      <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.settings.title') }}</h1>
-      <p class="text-gray-600 mt-1">{{ trans('admin.settings.description') }}</p>
-    </div>
-  </div>
+  {% include 'admin/_partials/preferences_header.twig' with {title: trans('admin.settings.title')} %}
+  <div class="preferences">
+    <form method="post" action="{{ base_path }}/admin/settings" id="settings-form" class="preferences-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
+    <section data-settings-panel="general" aria-label="{{ trans('admin.preferences.general') }}">
+    <div class="card">
+      <div class="p-6">
+        <h3>{{ trans('admin.preferences.identity') }}</h3>
 
-  <div class="pb-48"> <!-- Increased padding bottom for sticky footer -->
-    <form method="post" action="{{ base_path }}/admin/settings" id="settings-form" class="space-y-8">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    {# Default submit: HTML implicit submission (Enter in a text field) fires the
-       FIRST submit button in tree order. Without this, Enter triggered the
-       "Generate favicons" buttons (formaction) instead of saving the settings. #}
-    <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
-    
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
-      <!-- Image Formats -->
-      <div class="card">
-        <div class="p-6">
-          <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-            <i class="fas fa-image mr-3 text-gray-600"></i>
-            {{ trans('admin.settings.image_formats') }}
-          </h3>
 
-          <div class="space-y-4 mb-6">
-            <label class="flex items-center">
-              <input type="checkbox" name="fmt_avif" id="fmt_avif" class="rounded border-gray-300 text-black focus:ring-black" {% if settings['image.formats'].avif %}checked{% endif %}>
-              <span class="ml-3 text-sm text-gray-700">
-                <strong>AVIF</strong> - {{ trans('admin.settings.avif_desc') }}
-              </span>
-            </label>
-
-            <label class="flex items-center">
-              <input type="checkbox" name="fmt_webp" id="fmt_webp" class="rounded border-gray-300 text-black focus:ring-black" {% if settings['image.formats'].webp %}checked{% endif %}>
-              <span class="ml-3 text-sm text-gray-700">
-                <strong>WebP</strong> - {{ trans('admin.settings.webp_desc') }}
-              </span>
-            </label>
-
-            <label class="flex items-center">
-              <input type="checkbox" name="fmt_jpg" id="fmt_jpg" class="rounded border-gray-300 text-black focus:ring-black" {% if settings['image.formats'].jpg %}checked{% endif %}>
-              <span class="ml-3 text-sm text-gray-700">
-                <strong>JPEG</strong> - {{ trans('admin.settings.jpg_desc') }}
-              </span>
-            </label>
-
-            <label class="flex items-center">
-              <input type="checkbox" name="fmt_jxl" id="fmt_jxl" class="rounded border-gray-300 text-black focus:ring-black" {% if settings['image.formats'].jxl|default(false) %}checked{% endif %}>
-              <span class="ml-3 text-sm text-gray-700">
-                <strong>JPEG-XL</strong> - {{ trans('admin.settings.jxl_desc') }}
-              </span>
-            </label>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.site_title') }}</label>
+            <input type="text" id="site-title" name="site_title" value="{{ settings['site.title'] ?? 'Cimaise' }}" class="form-input">
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.avif_quality') }}</label>
-              <input type="number" name="q_avif" min="1" max="100" value="{{ settings['image.quality'].avif }}" class="form-input">
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.webp_quality') }}</label>
-              <input type="number" name="q_webp" min="1" max="100" value="{{ settings['image.quality'].webp }}" class="form-input">
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.jpg_quality') }}</label>
-              <input type="number" name="q_jpg" min="1" max="100" value="{{ settings['image.quality'].jpg }}" class="form-input">
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.jxl_quality') }}</label>
-              <input type="number" name="q_jxl" min="1" max="100" value="{{ settings['image.quality'].jxl|default(60) }}" class="form-input">
-            </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.site_description') }}</label>
+            <input type="text" name="site_description" value="{{ settings['site.description'] ?? trans('admin.settings.site_description_default') }}" class="form-input">
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.copyright') }}</label>
+            <input type="text" name="site_copyright" value="{{ settings['site.copyright'] ?? trans('admin.settings.copyright_default') }}" class="form-input">
+            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.copyright_hint') }}</p>
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.contact_email') }}</label>
+            <input type="email" name="site_email" value="{{ settings['site.email'] ?? '' }}" class="form-input">
+          </div>
+
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="p-6">
+        <h3>{{ trans('admin.preferences.locale') }}</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.date_format') }}</label>
+            <select name="date_format" class="form-input">
+              <option value="Y-m-d" {{ settings['date.format']|default('Y-m-d') == 'Y-m-d' ? 'selected' }}>{{ trans('admin.settings.date_format_iso') }}</option>
+              <option value="d-m-Y" {{ settings['date.format'] == 'd-m-Y' ? 'selected' }}>{{ trans('admin.settings.european') }} (DD-MM-YYYY)</option>
+            </select>
+            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.date_format_hint') }}</p>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.frontend_language') }}</label>
+            <select name="site_language" class="form-input">
+              <option value="en" {{ settings['site.language']|default('en') == 'en' ? 'selected' }}>{{ trans('admin.settings.language_en') }}</option>
+              <option value="fr" {{ settings['site.language'] == 'fr' ? 'selected' }}>{{ trans('admin.settings.language_fr') }}</option>
+              <option value="it" {{ settings['site.language'] == 'it' ? 'selected' }}>{{ trans('admin.settings.language_it') }}</option>
+            </select>
+            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.frontend_language_hint') }}</p>
           </div>
         </div>
       </div>
+    </div>
+    <div class="card">
+      <div class="p-6">
+        <h3>{{ trans('admin.settings.navigation_settings') }}</h3>
 
-      <!-- Breakpoints & Preview -->
+        <div class="space-y-4">
+          <label class="flex items-start">
+            <input type="checkbox" name="show_tags_in_header" id="show_tags_in_header" class="rounded border-gray-300 text-black focus:ring-black mt-1" {% if settings['navigation.show_tags_in_header'] %}checked{% endif %}>
+            <span class="ml-3">
+              <span class="text-sm font-medium text-gray-900 block">{{ trans('admin.settings.show_tags_in_header') }}</span>
+              <span class="text-xs text-gray-600 block mt-1">{{ trans('admin.settings.show_tags_in_header_desc') }}</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    </div>
+    </section>
+    <section data-settings-panel="gallery" aria-label="{{ trans('admin.sidebar.gallery') }}">
+    <div class="card">
+      <div class="p-6">
+        <h3>{{ trans('admin.preferences.layout') }}</h3>
+        <div class="layout-choices">
+          <label class="flex items-start gap-3 p-4 border rounded-lg hover:border-gray-300 cursor-pointer">
+            <input type="radio" name="gallery_page_template" value="classic" class="mt-1" {% if settings['gallery.page_template']|default('classic') == 'classic' %}checked{% endif %}>
+            <div>
+              <div class="font-medium text-gray-900">{{ trans('admin.settings.classic_grid') }}</div>
+              <div class="text-sm text-gray-600">{{ trans('admin.settings.classic_grid_desc') }}</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-3 p-4 border rounded-lg hover:border-gray-300 cursor-pointer">
+            <input type="radio" name="gallery_page_template" value="hero" class="mt-1" {% if settings['gallery.page_template'] == 'hero' %}checked{% endif %}>
+            <div>
+              <div class="font-medium text-gray-900">{{ trans('admin.settings.hero_cover') }}</div>
+              <div class="text-sm text-gray-600">{{ trans('admin.settings.hero_cover_desc') }}</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-3 p-4 border rounded-lg hover:border-gray-300 cursor-pointer">
+            <input type="radio" name="gallery_page_template" value="magazine" class="mt-1" {% if settings['gallery.page_template'] == 'magazine' %}checked{% endif %}>
+            <div>
+              <div class="font-medium text-gray-900">{{ trans('admin.settings.magazine_split') }}</div>
+              <div class="text-sm text-gray-600">{{ trans('admin.settings.magazine_split_desc') }}</div>
+            </div>
+          </label>
+          {% if album_page_templates is defined and album_page_templates|length > 0 %}
+            {% for template in album_page_templates %}
+              <label class="flex items-start gap-3 p-4 border rounded-lg hover:border-gray-300 cursor-pointer">
+                <input type="radio"
+                       name="gallery_page_template"
+                       value="{{ template.value|e('html_attr') }}"
+                       class="mt-1"
+                       {% if settings['gallery.page_template'] == template.value %}checked{% endif %}>
+                <div>
+                  <div class="font-medium text-gray-900">{{ template.label|default(trans('admin.templates.custom_template_fallback')) }}</div>
+                  {% if template.description %}
+                    <div class="text-sm text-gray-600">{{ template.description }}</div>
+                  {% endif %}
+                </div>
+              </label>
+            {% endfor %}
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="p-6">
+        <h3>{{ trans('admin.settings.default_gallery_template') }}</h3>
+        <p class="text-sm text-gray-600 mb-6">{{ trans('admin.settings.default_template_desc') }}</p>
+
+        <!-- Debug Information -->
+        <div class="default-template-container">
+          <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.default_template') }}</label>
+
+
+          {% set pageTpl = settings['gallery.page_template']|default('classic') %}
+          {% set disableDefault = pageTpl == 'magazine' %}
+          <select name="default_template_id" class="form-input {{ disableDefault ? 'bg-gray-100 cursor-not-allowed' : '' }}" {{ disableDefault ? 'disabled' : '' }}>
+            <option value="">{{ trans('admin.settings.no_default_template') }}</option>
+            {% for template in templates %}
+              {% set isSelected = (template.id ~ '') == (settings['gallery.default_template_id'] ~ '') %}
+              <option value="{{ template.id }}" {% if isSelected %}selected{% endif %}>{{ template.name }}</option>
+            {% endfor %}
+          </select>
+          <p class="text-xs text-gray-500 mt-1">
+            {{ trans('admin.settings.default_template_help') }}
+
+          </p>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="p-6">
+        <h3>{{ trans('admin.settings.lightbox_settings') }}</h3>
+
+        <div class="space-y-4">
+          <label class="flex items-start">
+            <input type="checkbox" name="show_exif_lightbox" id="show_exif_lightbox" class="rounded border-gray-300 text-black focus:ring-black mt-1" {% if settings['lightbox.show_exif'] %}checked{% endif %}>
+            <span class="ml-3">
+              <span class="text-sm font-medium text-gray-900 block">{{ trans('admin.settings.show_exif') }}</span>
+              <span class="text-xs text-gray-600 block mt-1">{{ trans('admin.settings.show_exif_desc') }}</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="p-6">
+        <h3>{{ trans('admin.preferences.gallery_options') }}</h3>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.items_per_page') }}</label>
+            <input type="number" name="pagination_limit" value="{{ settings['pagination.limit'] ?? 12 }}" class="form-input" min="1" max="100">
+          </div>
+        </div>
+
+        <div class="mt-6">
+          <label class="flex items-start">
+            <input type="checkbox" name="disable_right_click" class="rounded border-gray-300 text-black focus:ring-black mt-1" {% if settings['frontend.disable_right_click'] ?? true %}checked{% endif %}>
+            <span class="ml-3">
+              <span class="text-sm font-medium text-gray-900 block">{{ trans('admin.settings.disable_right_click') }}</span>
+              <span class="text-xs text-gray-600 block mt-1">{{ trans('admin.settings.disable_right_click_desc') }}</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    </div>
+    </section>
+    <section data-settings-panel="images" aria-label="{{ trans('admin.preferences.images') }}">
       <div class="card">
         <div class="p-6">
-          <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-            <i class="fas fa-desktop mr-3 text-gray-600"></i>
-            {{ trans('admin.settings.breakpoints') }}
-          </h3>
+          <h3>{{ trans('admin.settings.image_formats') }}</h3>
+
+          <div class="format-rows">
+            {% for format, name in {avif: 'AVIF', webp: 'WebP', jpg: 'JPEG', jxl: 'JPEG-XL'} %}
+              <div class="format-row">
+                <label class="flex items-center">
+                  <input type="checkbox" name="fmt_{{ format }}" id="fmt_{{ format }}" class="rounded border-gray-300" {% if settings['image.formats'][format]|default(false) %}checked{% endif %}>
+                  <span class="ml-3 text-sm text-gray-700">
+                    <strong>{{ name }}</strong>{{ trans('admin.settings.' ~ format ~ '_desc') }}
+                  </span>
+                </label>
+                <div>
+                  <label for="q_{{ format }}" class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.' ~ format ~ '_quality') }}</label>
+                  <input id="q_{{ format }}" type="number" name="q_{{ format }}" min="1" max="100" value="{{ settings['image.quality'][format]|default(60) }}" class="form-input">
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="p-6">
+          <h3>{{ trans('admin.settings.breakpoints') }}</h3>
 
           <div class="space-y-4">
             <div>
@@ -145,282 +275,36 @@
           </div>
         </div>
       </div>
-    </div>
-
-    <!-- Site Settings -->
-    <div class="card">
+    <div class="card mb-6">
       <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-globe mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.site_config') }}
-        </h3>
+        <h3>{{ trans('admin.settings.generate_variants') }}</h3>
+        <p class="text-sm text-gray-600 mb-4">{{ trans('admin.settings.generate_variants_desc') }}</p>
 
-        <!-- Other Site Settings (Grid Layout) -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.site_title') }}</label>
-            <input type="text" id="site-title" name="site_title" value="{{ settings['site.title'] ?? 'Cimaise' }}" class="form-input">
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.site_description') }}</label>
-            <input type="text" name="site_description" value="{{ settings['site.description'] ?? trans('admin.settings.site_description_default') }}" class="form-input">
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.copyright') }}</label>
-            <input type="text" name="site_copyright" value="{{ settings['site.copyright'] ?? trans('admin.settings.copyright_default') }}" class="form-input">
-            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.copyright_hint') }}</p>
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.contact_email') }}</label>
-            <input type="email" name="site_email" value="{{ settings['site.email'] ?? '' }}" class="form-input">
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.date_format') }}</label>
-            <select name="date_format" class="form-input">
-              <option value="Y-m-d" {{ settings['date.format']|default('Y-m-d') == 'Y-m-d' ? 'selected' }}>{{ trans('admin.settings.date_format_iso') }}</option>
-              <option value="d-m-Y" {{ settings['date.format'] == 'd-m-Y' ? 'selected' }}>{{ trans('admin.settings.european') }} (DD-MM-YYYY)</option>
-            </select>
-            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.date_format_hint') }}</p>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.frontend_language') }}</label>
-            <select name="site_language" class="form-input">
-              <option value="en" {{ settings['site.language']|default('en') == 'en' ? 'selected' }}>{{ trans('admin.settings.language_en') }}</option>
-              <option value="fr" {{ settings['site.language'] == 'fr' ? 'selected' }}>{{ trans('admin.settings.language_fr') }}</option>
-              <option value="it" {{ settings['site.language'] == 'it' ? 'selected' }}>{{ trans('admin.settings.language_it') }}</option>
-            </select>
-            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.frontend_language_hint') }}</p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Gallery Page Template -->
-    <div class="card">
-      <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-palette mr-3 text-gray-700"></i>
-          {{ trans('admin.settings.gallery_page_template') }}
-        </h3>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <label class="flex items-start gap-3 p-4 border rounded-lg hover:border-gray-300 cursor-pointer">
-            <input type="radio" name="gallery_page_template" value="classic" class="mt-1" {% if settings['gallery.page_template']|default('classic') == 'classic' %}checked{% endif %}>
-            <div>
-              <div class="font-medium text-gray-900">{{ trans('admin.settings.classic_grid') }}</div>
-              <div class="text-sm text-gray-600">{{ trans('admin.settings.classic_grid_desc') }}</div>
-            </div>
+        <div id="generate-images" class="border-t border-gray-200 pt-4">
+          <label class="flex items-center gap-2 mb-3">
+            <input id="replace-existing-variants" type="checkbox">
+            <span class="text-sm">{{ trans('admin.settings.replace_existing_variants') }}</span>
           </label>
-          <label class="flex items-start gap-3 p-4 border rounded-lg hover:border-gray-300 cursor-pointer">
-            <input type="radio" name="gallery_page_template" value="hero" class="mt-1" {% if settings['gallery.page_template'] == 'hero' %}checked{% endif %}>
-            <div>
-              <div class="font-medium text-gray-900">{{ trans('admin.settings.hero_cover') }}</div>
-              <div class="text-sm text-gray-600">{{ trans('admin.settings.hero_cover_desc') }}</div>
-            </div>
-          </label>
-          <label class="flex items-start gap-3 p-4 border rounded-lg hover:border-gray-300 cursor-pointer">
-            <input type="radio" name="gallery_page_template" value="magazine" class="mt-1" {% if settings['gallery.page_template'] == 'magazine' %}checked{% endif %}>
-            <div>
-              <div class="font-medium text-gray-900">{{ trans('admin.settings.magazine_split') }}</div>
-              <div class="text-sm text-gray-600">{{ trans('admin.settings.magazine_split_desc') }}</div>
-            </div>
-          </label>
-          {% if album_page_templates is defined and album_page_templates|length > 0 %}
-            {% for template in album_page_templates %}
-              <label class="flex items-start gap-3 p-4 border rounded-lg hover:border-gray-300 cursor-pointer">
-                <input type="radio"
-                       name="gallery_page_template"
-                       value="{{ template.value|e('html_attr') }}"
-                       class="mt-1"
-                       {% if settings['gallery.page_template'] == template.value %}checked{% endif %}>
-                <div>
-                  <div class="font-medium text-gray-900">{{ template.label|default(trans('admin.templates.custom_template_fallback')) }}</div>
-                  {% if template.description %}
-                    <div class="text-sm text-gray-600">{{ template.description }}</div>
-                  {% endif %}
-                </div>
-              </label>
-            {% endfor %}
-          {% endif %}
-        </div>
-      </div>
-    </div>
-
-    <!-- Default Gallery Template -->
-    <div class="card">
-      <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-th mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.default_gallery_template') }}
-        </h3>
-        <p class="text-sm text-gray-600 mb-6">{{ trans('admin.settings.default_template_desc') }}</p>
-        
-        <!-- Debug Information -->
-        <div class="default-template-container">
-          <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.default_template') }}</label>
-          
-          
-          {% set pageTpl = settings['gallery.page_template']|default('classic') %}
-          {% set disableDefault = pageTpl == 'magazine' %}
-          <select name="default_template_id" class="form-input {{ disableDefault ? 'bg-gray-100 cursor-not-allowed' : '' }}" {{ disableDefault ? 'disabled' : '' }}>
-            <option value="">{{ trans('admin.settings.no_default_template') }}</option>
-            {% for template in templates %}
-              {% set isSelected = (template.id ~ '') == (settings['gallery.default_template_id'] ~ '') %}
-              <option value="{{ template.id }}" {% if isSelected %}selected{% endif %}>{{ template.name }}</option>
-            {% endfor %}
-          </select>
-          <p class="text-xs text-gray-500 mt-1">
-            {{ trans('admin.settings.default_template_help') }}
-            {% if disableDefault %}<br>{{ trans('admin.settings.magazine_disables_default') }}{% endif %}
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Lightbox Settings -->
-    <div class="card">
-      <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-search-plus mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.lightbox_settings') }}
-        </h3>
-
-        <div class="space-y-4">
-          <label class="flex items-start">
-            <input type="checkbox" name="show_exif_lightbox" id="show_exif_lightbox" class="rounded border-gray-300 text-black focus:ring-black mt-1" {% if settings['lightbox.show_exif'] %}checked{% endif %}>
-            <span class="ml-3">
-              <span class="text-sm font-medium text-gray-900 block">{{ trans('admin.settings.show_exif') }}</span>
-              <span class="text-xs text-gray-600 block mt-1">{{ trans('admin.settings.show_exif_desc') }}</span>
-            </span>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- Navigation Settings -->
-    <div class="card">
-      <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-bars mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.navigation_settings') }}
-        </h3>
-
-        <div class="space-y-4">
-          <label class="flex items-start">
-            <input type="checkbox" name="show_tags_in_header" id="show_tags_in_header" class="rounded border-gray-300 text-black focus:ring-black mt-1" {% if settings['navigation.show_tags_in_header'] %}checked{% endif %}>
-            <span class="ml-3">
-              <span class="text-sm font-medium text-gray-900 block">{{ trans('admin.settings.show_tags_in_header') }}</span>
-              <span class="text-xs text-gray-600 block mt-1">{{ trans('admin.settings.show_tags_in_header_desc') }}</span>
-            </span>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- NSFW Global Warning -->
-    <div class="card">
-      <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-exclamation-triangle mr-3 text-gray-600"></i>
-          {{ trans('admin.privacy.nsfw_warning') }}
-        </h3>
-        <p class="text-sm text-gray-600 mb-4">{{ trans('admin.privacy.nsfw_warning_hint') }}</p>
-
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div class="min-w-0 flex-1">
-            <label class="block text-sm font-medium text-gray-700">{{ trans('admin.privacy.enable_nsfw_warning') }}</label>
-            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.privacy.enable_nsfw_warning_hint') }}</p>
-          </div>
-          <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
-            <input type="checkbox" name="nsfw_global_warning" class="sr-only peer" {{ settings['privacy.nsfw_global_warning']|default(false) ? 'checked' : '' }}>
-            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-accent-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent-600"></div>
-          </label>
-        </div>
-
-        <div class="bg-accent-50 border border-accent-200 rounded-lg p-4 mt-4">
-          <div class="flex items-start">
-            <i class="fas fa-info-circle text-accent-600 mt-0.5 mr-3"></i>
-            <div class="text-sm text-accent-800">
-              <strong>{{ trans('admin.privacy.nsfw_how_it_works') }}</strong> {{ trans('admin.privacy.nsfw_how_it_works_desc') }}
+          <p class="text-xs text-gray-500 mb-3">{{ trans('admin.settings.replace_existing_variants_hint') }}</p>
+          <button id="generate-btn" type="button" class="btn-secondary" data-endpoint="{{ base_path }}/admin/settings/generate-images">
+            <i id="generate-icon" class="fas fa-images mr-2"></i>
+            <span id="generate-text">{{ trans('admin.settings.generate_variants') }}</span>
+          </button>
+          <div id="generate-status" class="mt-2 hidden">
+            <div class="text-xs text-accent-600 flex items-center">
+              <i class="fas fa-spinner fa-spin mr-2"></i>
+              <span>{{ trans('admin.settings.generation_in_progress') }}</span>
             </div>
           </div>
+          <div id="generate-result" class="mt-2 hidden"></div>
         </div>
       </div>
     </div>
-
-    <!-- reCAPTCHA Settings -->
+    </section>
+    <section data-settings-panel="appearance" aria-label="{{ trans('admin.preferences.appearance') }}">
     <div class="card">
       <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-shield-alt mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.recaptcha_title') }}
-        </h3>
-
-        <p class="text-sm text-gray-600 mb-6">{{ trans('admin.settings.recaptcha_desc') }} <a href="https://www.google.com/recaptcha/admin" target="_blank" rel="noopener" class="text-accent-600 hover:underline">google.com/recaptcha/admin</a></p>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.recaptcha_site_key') }}</label>
-            <input type="text" name="recaptcha_site_key" value="{{ settings['recaptcha.site_key'] ?? '' }}" class="form-input font-mono text-sm" placeholder="6Lc...">
-            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.recaptcha_site_key_hint') }}</p>
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.recaptcha_secret_key') }}</label>
-            <input type="password" name="recaptcha_secret_key" value="" class="form-input font-mono text-sm" placeholder="{{ settings['recaptcha.secret_key'] ? '••••••••••••••••' : '6Lc...' }}" autocomplete="off">
-            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.recaptcha_secret_key_hint') }}</p>
-          </div>
-        </div>
-
-        <div class="mt-6">
-          <label class="flex items-start">
-            <input type="checkbox" name="recaptcha_enabled" id="recaptcha_enabled" class="rounded border-gray-300 text-black focus:ring-black mt-1" {% if settings['recaptcha.enabled'] %}checked{% endif %}>
-            <span class="ml-3">
-              <span class="text-sm font-medium text-gray-900 block">{{ trans('admin.settings.recaptcha_enabled') }}</span>
-              <span class="text-xs text-gray-600 block mt-1">{{ trans('admin.settings.recaptcha_enabled_hint') }}</span>
-            </span>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- Performance Settings -->
-    <div class="card">
-      <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-tachometer-alt mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.performance') }}
-        </h3>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.items_per_page') }}</label>
-            <input type="number" name="pagination_limit" value="{{ settings['pagination.limit'] ?? 12 }}" class="form-input" min="1" max="100">
-          </div>
-        </div>
-
-        <div class="mt-6">
-          <label class="flex items-start">
-            <input type="checkbox" name="disable_right_click" class="rounded border-gray-300 text-black focus:ring-black mt-1" {% if settings['frontend.disable_right_click'] ?? true %}checked{% endif %}>
-            <span class="ml-3">
-              <span class="text-sm font-medium text-gray-900 block">{{ trans('admin.settings.disable_right_click') }}</span>
-              <span class="text-xs text-gray-600 block mt-1">{{ trans('admin.settings.disable_right_click_desc') }}</span>
-            </span>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- Frontend Settings -->
-    <div class="card">
-      <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-paint-brush mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.frontend_title') }}
-        </h3>
+        <h3>{{ trans('admin.settings.frontend_title') }}</h3>
 
         <!-- Dark Mode Toggle -->
         <div class="mb-6">
@@ -474,14 +358,9 @@
         </div>
       </div>
     </div>
-
-    <!-- PWA Settings -->
     <div class="card">
       <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-mobile-alt mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.pwa_title') }}
-        </h3>
+        <h3>{{ trans('admin.settings.pwa_title') }}</h3>
         <p class="text-sm text-gray-600 mb-6">{{ trans('admin.settings.pwa_desc') }}</p>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -515,29 +394,70 @@
         </div>
       </div>
     </div>
-
-    <!-- Debug / Diagnostics -->
+    </section>
+    <section data-settings-panel="privacy" aria-label="{{ trans('admin.preferences.protection') }}">
     <div class="card">
       <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-2 flex items-center">
-          <i class="fas fa-bug mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.debug_title') }}
-        </h3>
-        <p class="text-sm text-gray-600 mb-4">{{ trans('admin.settings.debug_hint') }}</p>
-        <label class="flex items-center">
-          <input type="checkbox" name="admin_debug_logs" class="rounded border-gray-300 text-black focus:ring-black" {% if settings['admin.debug_logs'] %}checked{% endif %}>
-          <span class="ml-3 text-sm text-gray-700">{{ trans('admin.settings.debug_enable') }}</span>
-        </label>
+        <h3>{{ trans('admin.privacy.nsfw_warning') }}</h3>
+        <p class="text-sm text-gray-600 mb-4">{{ trans('admin.privacy.nsfw_warning_hint') }}</p>
+
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <label class="block text-sm font-medium text-gray-700">{{ trans('admin.privacy.enable_nsfw_warning') }}</label>
+            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.privacy.enable_nsfw_warning_hint') }}</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+            <input type="checkbox" name="nsfw_global_warning" class="sr-only peer" {{ settings['privacy.nsfw_global_warning']|default(false) ? 'checked' : '' }}>
+            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-accent-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent-600"></div>
+          </label>
+        </div>
+
+        <div class="bg-accent-50 border border-accent-200 rounded-lg p-4 mt-4">
+          <div class="flex items-start">
+            <i class="fas fa-info-circle text-accent-600 mt-0.5 mr-3"></i>
+            <div class="text-sm text-accent-800">
+              <strong>{{ trans('admin.privacy.nsfw_how_it_works') }}</strong> {{ trans('admin.privacy.nsfw_how_it_works_desc') }}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
-
-    <!-- Performance & Cache Settings -->
     <div class="card">
       <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-rocket mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.performance_cache_title') }}
-        </h3>
+        <h3>{{ trans('admin.settings.recaptcha_title') }}</h3>
+
+        <p class="text-sm text-gray-600 mb-6">{{ trans('admin.settings.recaptcha_desc') }} <a href="https://www.google.com/recaptcha/admin" target="_blank" rel="noopener" class="text-accent-600 hover:underline">google.com/recaptcha/admin</a></p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.recaptcha_site_key') }}</label>
+            <input type="text" name="recaptcha_site_key" value="{{ settings['recaptcha.site_key'] ?? '' }}" class="form-input font-mono text-sm" placeholder="6Lc...">
+            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.recaptcha_site_key_hint') }}</p>
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.settings.recaptcha_secret_key') }}</label>
+            <input type="password" name="recaptcha_secret_key" value="" class="form-input font-mono text-sm" placeholder="{{ settings['recaptcha.secret_key'] ? '••••••••••••••••' : '6Lc...' }}" autocomplete="off">
+            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.settings.recaptcha_secret_key_hint') }}</p>
+          </div>
+        </div>
+
+        <div class="mt-6">
+          <label class="flex items-start">
+            <input type="checkbox" name="recaptcha_enabled" id="recaptcha_enabled" class="rounded border-gray-300 text-black focus:ring-black mt-1" {% if settings['recaptcha.enabled'] %}checked{% endif %}>
+            <span class="ml-3">
+              <span class="text-sm font-medium text-gray-900 block">{{ trans('admin.settings.recaptcha_enabled') }}</span>
+              <span class="text-xs text-gray-600 block mt-1">{{ trans('admin.settings.recaptcha_enabled_hint') }}</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    </div>
+    </section>
+    <section data-settings-panel="performance" aria-label="{{ trans('admin.settings.performance_cache_title') }}">
+    <div class="card">
+      <div class="p-6">
+        <h3>{{ trans('admin.settings.performance_cache_title') }}</h3>
         <p class="text-sm text-gray-600 mb-6">
           {{ trans('admin.settings.performance_cache_desc') }}
         </p>
@@ -700,15 +620,13 @@
         </div>
       </div>
     </div>
-
-    <!-- Maintenance Mode (only shown when plugin is active) -->
+    </section>
     {% if maintenancePluginActive %}
+    <section data-settings-panel="maintenance" aria-label="{{ trans('admin.maintenance.title') }}">
+
     <div class="card">
       <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-tools mr-3 text-gray-600"></i>
-          {{ trans('admin.maintenance.title') }}
-        </h3>
+        <h3>{{ trans('admin.maintenance.title') }}</h3>
 
         {% if settings['maintenance.enabled'] %}
         <div class="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-6">
@@ -775,45 +693,22 @@
         </div>
       </div>
     </div>
+    </section>
     {% endif %}
-
-    <!-- Image Generation Form -->
-    <div class="card mb-6">
+    <section data-settings-panel="tools" aria-label="{{ trans('admin.preferences.tools') }}">
+    <div class="card">
       <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-images mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.generate_variants') }}
-        </h3>
-        <p class="text-sm text-gray-600 mb-4">{{ trans('admin.settings.generate_variants_desc') }}</p>
-
-        <div id="generate-images" class="border-t border-gray-200 pt-4">
-          <label class="flex items-center gap-2 mb-3">
-            <input id="replace-existing-variants" type="checkbox">
-            <span class="text-sm">{{ trans('admin.settings.replace_existing_variants') }}</span>
-          </label>
-          <p class="text-xs text-gray-500 mb-3">{{ trans('admin.settings.replace_existing_variants_hint') }}</p>
-          <button id="generate-btn" type="button" class="btn-secondary" data-endpoint="{{ base_path }}/admin/settings/generate-images">
-            <i id="generate-icon" class="fas fa-images mr-2"></i>
-            <span id="generate-text">{{ trans('admin.settings.generate_variants') }}</span>
-          </button>
-          <div id="generate-status" class="mt-2 hidden">
-            <div class="text-xs text-accent-600 flex items-center">
-              <i class="fas fa-spinner fa-spin mr-2"></i>
-              <span>{{ trans('admin.settings.generation_in_progress') }}</span>
-            </div>
-          </div>
-          <div id="generate-result" class="mt-2 hidden"></div>
-        </div>
+        <h3>{{ trans('admin.settings.debug_title') }}</h3>
+        <p class="text-sm text-gray-600 mb-4">{{ trans('admin.settings.debug_hint') }}</p>
+        <label class="flex items-center">
+          <input type="checkbox" name="admin_debug_logs" class="rounded border-gray-300 text-black focus:ring-black" {% if settings['admin.debug_logs'] %}checked{% endif %}>
+          <span class="ml-3 text-sm text-gray-700">{{ trans('admin.settings.debug_enable') }}</span>
+        </label>
       </div>
     </div>
-
-    <!-- Lensfun Database -->
     <div class="card mb-6">
       <div class="p-6">
-        <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-          <i class="fas fa-camera-retro mr-3 text-gray-600"></i>
-          {{ trans('admin.settings.lensfun_database')|default('Lensfun Database') }}
-        </h3>
+        <h3>{{ trans('admin.settings.lensfun_database')|default('Lensfun Database') }}</h3>
         <p class="text-sm text-gray-600 mb-4">{{ trans('admin.settings.lensfun_desc')|default('Camera and lens database from lensfun.github.io for EXIF autocomplete.') }}</p>
 
         <div id="lensfun-update" class="border-t border-gray-200 pt-4">
@@ -835,9 +730,9 @@
         </div>
       </div>
     </div>
-
+    </section>
     {# Build sanitized settings for plugin hooks - exclude sensitive keys #}
-    {% set sensitive_keys = ['recaptcha.secret_key', 'recaptcha.site_key', 'api.key', 'api.secret', 'smtp.password', 'mail.password'] %}
+    {% set sensitive_keys = ['updater.github_token', 'recaptcha.secret_key', 'recaptcha.site_key', 'api.key', 'api.secret', 'smtp.password', 'mail.password'] %}
     {% set public_settings = {} %}
     {% for key, value in settings %}
       {% if key not in sensitive_keys and not (key starts with 'secret') and not (key ends with '_secret') and not (key ends with '_key') %}
@@ -846,8 +741,10 @@
     {% endfor %}
 
     {# Hook for plugins to add content inside the settings form #}
+    <section data-settings-panel="extensions" aria-label="{{ trans('admin.sidebar.plugins') }}">
     {{ hook('admin_settings_form_end', {'base_path': base_path, 'settings': public_settings, 'csp_nonce': csp_nonce()}) }}
 
+    </section>
     </form>
 
     {# Hook for plugins to add standalone sections outside the form #}
@@ -855,29 +752,7 @@
 
   </div>
 
-  <!-- Sticky Footer with Action Buttons -->
-  <div class="fixed bottom-0 left-0 lg:left-64 right-0 bg-white border-t border-gray-200 shadow-lg admin-sticky-actions">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-          <button type="submit" form="settings-form" class="btn-primary text-sm sm:text-base">
-            <i class="fas fa-save mr-2"></i>
-            {{ trans('admin.common.save') }}
-          </button>
-          <a href="{{ base_path }}/admin" class="btn-secondary text-sm sm:text-base">
-            <i class="fas fa-arrow-left mr-2"></i>
-            {{ trans('admin.common.dashboard') }}
-          </a>
-        </div>
-
-        <div class="text-xs sm:text-sm text-gray-500 hidden sm:block">
-          <i class="fas fa-info-circle mr-1"></i>
-          {{ trans('admin.settings.configure_hint') }}
-        </div>
-      </div>
-    </div>
-  </div>
-
+  {% include 'admin/_partials/preferences_controls.twig' with {formId: 'settings-form'} %}
 <script nonce="{{ csp_nonce() }}">
 // Image generation form handler - attached via addEventListener for CSP compliance
 // Use IIFE for immediate execution (SPA navigation doesn't fire DOMContentLoaded again)
@@ -976,7 +851,8 @@
 
   // Lensfun database update handler
   const lensfunBtn = document.getElementById('lensfun-btn');
-  if (lensfunBtn) {
+  if (lensfunBtn && !lensfunBtn._bound) {
+    lensfunBtn._bound = true;
     lensfunBtn.addEventListener('click', function() {
       const icon = document.getElementById('lensfun-icon');
       const text = document.getElementById('lensfun-text');
@@ -1051,7 +927,7 @@
       });
     });
   }
-});
+})();
 
 // Handle page template changes for default template selector (IIFE for SPA navigation)
 (function initPageTemplateHandler() {

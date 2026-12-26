@@ -1,6 +1,15 @@
 {% extends "frontend/_layout.twig" %}
-{% set needs_swiper = true %}
-{% set needs_masonry = true %}
+{% set ap_page=custom_page_template|split('/')|first %}
+{% set bundled = custom_page_template in ['atlas-editorial/page.twig', 'cover-rail/page.twig', 'minimal-album-page/page.twig', 'panel-notes/page.twig', 'quiet-stack/page.twig', 'signal-stack/page.twig', 'split-story/page.twig'] %}
+{% set needs_swiper = not bundled %}
+{% set needs_masonry = not bundled %}
+{% set needs_gsap = not bundled %}
+
+{% block styles %}
+  {{ parent() }}
+  {% if bundled %}<link rel="stylesheet" href="{{ vite_asset('album-pages.css') }}">{% endif %}
+  <link rel="stylesheet" href="{{ vite_asset('album-series.css') }}">
+{% endblock %}
 
 {% block content %}
   {% if custom_page_template %}
@@ -14,5 +23,5 @@
 
 {% block scripts %}
   {{ parent() }}
-  {% include 'frontend/_album_gallery_scripts.twig' %}
+  {% include bundled ? 'frontend/_series_runtime.twig' : 'frontend/_album_gallery_scripts.twig' %}
 {% endblock %}

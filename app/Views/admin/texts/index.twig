@@ -1,340 +1,174 @@
 {% extends 'admin/_layout.twig' %}
-{% block title %}{{ trans('admin.texts.title') }} — {{ site_title|default('Cimaise')|e }}{% endblock %}
+{% block title %}{{ trans('admin.texts.title') }} — Cimaise{% endblock %}
 {% block content %}
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-    <div class="min-w-0">
-      <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.texts.heading') }}</h1>
-      <p class="text-gray-600 mt-1 text-sm sm:text-base">{{ trans('admin.texts.description') }}</p>
+{% set url = base_path ~ '/admin/texts' %}
+<div class="catalog" id="translations">
+  <header class="preferences-header">
+    <h1>{{ trans('admin.texts.title') }} <small>{{ total }}</small></h1>
+    <div class="catalog-controls">
+      <a href="{{ url }}/export?scope={{ filters.scope }}" download target="_blank" rel="noopener" class="btn-secondary">{{ trans('admin.texts.download_json') }}</a>
+      <a href="{{ url }}/create?scope={{ filters.scope }}" class="btn-primary">+ {{ trans('admin.texts.add_text') }}</a>
     </div>
-    <div class="flex flex-wrap gap-2 flex-shrink-0">
-      <form action="{{ base_path }}/admin/texts/seed" method="post" class="inline" data-confirm="{{ trans('admin.texts.seed_confirm')|e('html_attr') }}">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button type="submit" class="btn-secondary text-sm sm:text-base">
-          <i class="fas fa-seedling mr-2"></i><span class="hidden sm:inline">{{ trans('admin.texts.seed_defaults') }}</span><span class="sm:hidden">{{ trans('admin.texts.seed_short') }}</span>
-        </button>
-      </form>
-      <a href="{{ base_path }}/admin/texts/create" class="btn-primary text-sm sm:text-base">
-        <i class="fas fa-plus mr-2"></i><span class="hidden sm:inline">{{ trans('admin.texts.add_text') }}</span><span class="sm:hidden">{{ trans('admin.common.add') }}</span>
-      </a>
-    </div>
+  </header>
+  <div class="catalog-controls">
+    <nav class="order-switch">
+      {% for scope in ['frontend','admin'] %}
+        <a href="{{ url }}?scope={{ scope }}" {% if filters.scope == scope %}aria-current="page"{% endif %}>{{ trans('admin.texts.scope_' ~ scope) }}</a>
+      {% endfor %}
+    </nav>
+    <span class="text-sm">{{ trans('admin.texts.language') }} · {{ language|upper }}</span>
+    <button class="btn-secondary ml-auto" aria-expanded="false" aria-controls="translation-import" type="button">{{ trans('admin.texts.import_translations') }}</button>
   </div>
-
-  {# Scope selector tabs #}
-  <div class="mb-6">
-    <div class="border-b border-gray-200">
-      <nav class="-mb-px flex space-x-8" aria-label="Tabs">
-        <a href="{{ base_path }}/admin/texts?scope=frontend"
-           class="whitespace-nowrap py-3 px-1 border-b-2 font-medium text-sm {{ current_scope == 'frontend' ? 'border-accent-500 text-accent-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300' }}">
-          <i class="fas fa-globe mr-2"></i>{{ trans('admin.texts.scope_frontend') }}
-        </a>
-        <a href="{{ base_path }}/admin/texts?scope=admin"
-           class="whitespace-nowrap py-3 px-1 border-b-2 font-medium text-sm {{ current_scope == 'admin' ? 'border-accent-500 text-accent-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300' }}">
-          <i class="fas fa-cog mr-2"></i>{{ trans('admin.texts.scope_admin') }}
-        </a>
-      </nav>
-    </div>
-  </div>
-
-  {# Import/Upload translations card #}
-  <div class="card mb-6">
-    <div class="card-header bg-accent-50 border-b border-accent-200 py-4 px-6 flex items-center justify-between">
-      <h2 class="text-lg font-semibold text-accent-800 flex items-center">
-        <i class="fas fa-language mr-2"></i>{{ trans('admin.texts.import_translations') }}
-      </h2>
-      <div class="flex gap-2">
-        <a href="{{ base_path }}/admin/texts/export" class="btn-sm btn-secondary">
-          <i class="fas fa-download mr-1"></i>{{ trans('admin.texts.download_json') }}
-        </a>
-        <button type="button" id="toggle-upload-btn" class="btn-sm btn-secondary">
-          <i class="fas fa-upload mr-1"></i>{{ trans('admin.texts.upload_json') }}
-        </button>
-      </div>
-    </div>
-    <div class="p-4 space-y-4">
-      {# Import from preset - main section #}
-      <form action="{{ base_path }}/admin/texts/import" method="post">
+  <section id="translation-import" hidden>
+    {% for kind in ['import', 'upload'] %}
+      <form method="post" action="{{ url }}/{{ kind }}" {% if kind == 'upload' %}enctype="multipart/form-data"{% endif %}>
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="scope" value="{{ current_scope }}">
-        <div class="flex flex-wrap items-end gap-3">
-          <div class="flex-1 min-w-[250px]">
-            <label class="block text-xs font-medium text-gray-600 mb-1">{{ trans('admin.texts.language') }}</label>
-            <select name="language" id="language-select" class="input w-full">
-              <option value="">{{ trans('admin.texts.select_language') }}</option>
-              {% for lang in languages %}
-                <option value="{{ lang.code }}">{{ lang.name }} ({{ lang.code }}) - v{{ lang.version }}</option>
-              {% else %}
-                <option value="" disabled>{{ trans('admin.texts.no_preset_languages') }}</option>
+        <input type="hidden" name="scope" value="{{ filters.scope }}">
+        <div class="catalog-controls">
+          {% if kind == 'import' %}
+            <label>{{ trans('admin.texts.language') }}
+              <select name="language" id="language-select" class="input" required>
+                <option value="">{{ trans('admin.texts.select_language') }}</option>
+                {% for lang in languages %}<option value="{{ lang.code }}">{{ lang.name }} ({{ lang.code }})</option>{% endfor %}
+              </select>
+            </label>
+          {% else %}
+            <label>{{ trans('admin.texts.upload_json') }}<input type="file" name="json_file" accept=".json" class="input" required></label>
+          {% endif %}
+          <label>{{ trans('admin.texts.mode') }}
+            <select name="mode" class="input">
+              {% for mode in ['skip','merge','replace'] %}
+                <option value="{{ mode }}">{{ trans('admin.texts.mode_' ~ mode) }} · {{ trans('admin.texts.mode_' ~ mode ~ '_desc') }}</option>
               {% endfor %}
             </select>
-          </div>
-          <div class="w-28">
-            <label class="block text-xs font-medium text-gray-600 mb-1">{{ trans('admin.texts.mode') }}</label>
-            <select name="mode" class="input w-full">
-              <option value="skip">{{ trans('admin.texts.mode_skip') }}</option>
-              <option value="merge">{{ trans('admin.texts.mode_merge') }}</option>
-              <option value="replace">{{ trans('admin.texts.mode_replace') }}</option>
-            </select>
-          </div>
-          <button type="submit" class="btn-primary">
-            <i class="fas fa-file-import mr-2"></i>{{ trans('admin.texts.import') }}
-          </button>
-        </div>
-        <p class="text-xs text-gray-500 mt-2">
-          <strong>{{ trans('admin.texts.mode_merge') }}:</strong> {{ trans('admin.texts.mode_merge_desc') }} |
-          <strong>{{ trans('admin.texts.mode_replace') }}:</strong> {{ trans('admin.texts.mode_replace_desc') }} |
-          <strong>{{ trans('admin.texts.mode_skip') }}:</strong> {{ trans('admin.texts.mode_skip_desc') }}
-        </p>
-      </form>
-
-      {# Upload custom JSON - hidden by default #}
-      <div id="upload-section" class="hidden border-t border-gray-200 pt-4">
-        <h3 class="text-sm font-medium text-gray-700 mb-3">{{ trans('admin.texts.upload_custom_json') }}</h3>
-        <form action="{{ base_path }}/admin/texts/upload" method="post" enctype="multipart/form-data">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <div class="flex flex-wrap items-end gap-3">
-            <div class="flex-1 min-w-[250px]">
-              <label class="block text-xs font-medium text-gray-600 mb-1">{{ trans('admin.texts.json_file') }}</label>
-              <input type="file" name="json_file" accept=".json" class="input w-full file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-sm file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200">
-            </div>
-            <div class="w-28">
-              <label class="block text-xs font-medium text-gray-600 mb-1">{{ trans('admin.texts.mode') }}</label>
-              <select name="mode" class="input w-full">
-                <option value="skip">{{ trans('admin.texts.mode_skip') }}</option>
-                <option value="merge">{{ trans('admin.texts.mode_merge') }}</option>
-                <option value="replace">{{ trans('admin.texts.mode_replace') }}</option>
-              </select>
-            </div>
-            <button type="submit" class="btn-primary">
-              <i class="fas fa-upload mr-2"></i>{{ trans('admin.texts.upload') }}
-            </button>
-          </div>
-          <label class="flex items-center text-sm text-gray-600 mt-3">
-            <input type="checkbox" name="save_file" value="1" class="mr-2 rounded border-gray-300 text-accent-600 focus:ring-accent-500">
-            {{ trans('admin.texts.save_as_preset') }}
           </label>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  {# Search and filter bar #}
-  <div class="card mb-6">
-    <div class="p-4">
-      <form method="get" class="flex flex-wrap gap-4">
-        <input type="hidden" name="scope" value="{{ current_scope }}">
-        <div class="flex-1 min-w-[200px]">
-          <input type="text" name="search" value="{{ search }}" placeholder="{{ trans('admin.texts.search_placeholder') }}"
-                 class="input w-full">
+          <button type="submit" class="btn-secondary">{{ trans('admin.texts.' ~ kind) }}</button>
         </div>
-        <div class="w-48">
-          <select name="context" class="input w-full">
-            <option value="">{{ trans('admin.texts.all_contexts') }}</option>
-            {% for ctx in contexts %}
-              <option value="{{ ctx }}" {% if ctx == current_context %}selected{% endif %}>{{ ctx|capitalize }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <button type="submit" class="btn-primary">
-          <i class="fas fa-search mr-2"></i>{{ trans('admin.common.search') }}
-        </button>
-        {% if search or current_context %}
-          <a href="{{ base_path }}/admin/texts?scope={{ current_scope }}" class="btn-secondary">
-            <i class="fas fa-times mr-2"></i>{{ trans('admin.common.clear') }}
-          </a>
-        {% endif %}
+        {% if kind == 'upload' %}<label class="block mt-3"><input type="checkbox" name="save_file" value="1"> {{ trans('admin.texts.save_as_preset') }}</label>{% endif %}
       </form>
-    </div>
-  </div>
-
-  {# Grouped texts #}
-  {% for context, texts in grouped %}
-    <div class="card mb-6">
-      <div class="card-header bg-accent-50 border-b border-accent-200 py-4 px-6">
-        <h2 class="text-lg font-semibold text-accent-800 flex items-center">
-          <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-accent-100 text-accent-600 mr-3 text-sm">
-            {{ texts|length }}
-          </span>
-          {{ context|capitalize }}
-        </h2>
+    {% endfor %}
+    {% if filters.scope == 'frontend' %}
+      <form action="{{ url }}/seed" method="post" data-confirm="{{ trans('admin.texts.seed_confirm')|e('html_attr') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn-secondary">{{ trans('admin.texts.seed_defaults') }}</button>
+      </form>
+    {% endif %}
+  </section>
+  <p class="text-sm text-gray-500 mt-3">{{ trans('admin.texts.info') }}</p>
+  <form method="get" class="catalog-filters">
+    <input type="hidden" name="scope" value="{{ filters.scope }}">
+    <input class="input" type="search" name="search" value="{{ filters.search }}" placeholder="{{ trans('admin.texts.search_placeholder') }}" aria-label="{{ trans('admin.common.search') }}">
+    <select name="context" class="input" aria-label="{{ trans('admin.texts.context') }}">
+      <option value="">{{ trans('admin.texts.all_contexts') }}</option>
+      {% for ctx in contexts %}<option value="{{ ctx }}" {% if ctx == filters.context %}selected{% endif %}>{{ ctx }}</option>{% endfor %}
+    </select>
+    <select name="source" class="input" aria-label="{{ trans('admin.texts.origin') }}">
+      <option value="">{{ trans('admin.texts.origin') }}</option>
+      <option value="database" {% if filters.source == 'database' %}selected{% endif %}>{{ trans('admin.texts.override') }}</option>
+      <option value="file" {% if filters.source == 'file' %}selected{% endif %}>{{ trans('admin.texts.file') }}</option>
+    </select>
+    <button type="submit" class="btn-primary">{{ trans('admin.common.search') }}</button>
+    {% if filters.context or filters.search is not empty or filters.source %}<a href="?scope={{ filters.scope }}" class="btn-secondary">{{ trans('admin.workspace.reset') }}</a>{% endif %}
+  </form>
+  {% set query = filters|url_encode %}
+  {% for text in rows %}
+    <article class="translation-row" data-text-id="{{ text.id|default('') }}">
+      <div>
+        <code>{{ text.text_key }}</code>
+        <small>{{ text.context }} · {{ text.id is defined ? trans('admin.texts.override') : trans('admin.texts.file') }}</small>
+        {% if text.description %}<small>{{ text.description }}</small>{% endif %}
+        {% if filters.scope == 'frontend' and text.text_key in ['home.hero_title','home.hero_subtitle','home.albums_title','home.albums_subtitle','home.empty_title','home.empty_text'] %}
+          <a class="text-accent-600" href="{{ base_path }}/admin/pages/home">{{ trans('admin.workspace.home') }} ↗</a>
+        {% endif %}
       </div>
-      <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-200">
-          <thead class="bg-gray-50">
-            <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-1/4">{{ trans('admin.texts.col_key') }}</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ trans('admin.texts.col_value') }}</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-1/4">{{ trans('admin.texts.col_description') }}</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider w-24">{{ trans('admin.texts.col_actions') }}</th>
-            </tr>
-          </thead>
-          <tbody class="bg-white divide-y divide-gray-200">
-            {% for text in texts %}
-              <tr class="hover:bg-gray-50" data-text-id="{{ text.id }}">
-                <td class="px-4 py-3">
-                  <code class="text-sm bg-gray-100 px-2 py-1 rounded text-gray-800">{{ text.text_key }}</code>
-                </td>
-                <td class="px-4 py-3">
-                  <div class="inline-edit-container" data-id="{{ text.id }}">
-                    <span class="text-value text-gray-900">{{ text.text_value }}</span>
-                    <input type="text" class="text-input input w-full" value="{{ text.text_value|e('html_attr') }}" style="display: none;">
-                    <div class="edit-actions mt-2 flex gap-2" style="display: none;">
-                      <button type="button" class="save-btn btn-sm btn-primary">{{ trans('admin.common.save') }}</button>
-                      <button type="button" class="cancel-btn btn-sm btn-secondary">{{ trans('admin.common.cancel') }}</button>
-                    </div>
-                  </div>
-                </td>
-                <td class="px-4 py-3 text-sm text-gray-500">{{ text.description }}</td>
-                <td class="px-4 py-3 text-right whitespace-nowrap">
-                  <div class="flex items-center justify-end gap-2">
-                    <button type="button" class="edit-inline-btn inline-flex items-center px-2 py-1 text-xs font-medium rounded bg-accent-50 text-accent-700 hover:bg-accent-100 border border-accent-200" title="{{ trans('admin.texts.quick_edit') }}">
-                      <i class="fas fa-pen-to-square mr-1"></i>{{ trans('admin.texts.quick') }}
-                    </button>
-                    <a href="{{ base_path }}/admin/texts/{{ text.id }}/edit" class="inline-flex items-center px-2 py-1 text-xs font-medium rounded bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200" title="{{ trans('admin.texts.full_edit') }}">
-                      <i class="fas fa-edit mr-1"></i>{{ trans('admin.common.edit') }}
-                    </a>
-                    <form action="{{ base_path }}/admin/texts/{{ text.id }}" method="post" class="inline" data-confirm="{{ trans('admin.texts.delete_confirm')|e('html_attr') }}">
-                      <input type="hidden" name="csrf" value="{{ csrf }}">
-                      <input type="hidden" name="_method" value="DELETE">
-                      <button type="submit" class="inline-flex items-center px-2 py-1 text-xs font-medium rounded bg-red-50 text-red-700 hover:bg-red-100 border border-red-200" title="{{ trans('admin.common.delete') }}">
-                        <i class="fas fa-trash mr-1"></i>{{ trans('admin.common.delete') }}
-                      </button>
-                    </form>
-                  </div>
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  {% else %}
-    <div class="card">
-      <div class="p-8 text-center">
-        <i class="fas fa-language text-4xl text-gray-400 mb-4"></i>
-        <h3 class="text-lg font-medium text-gray-900 mb-2">{{ trans('admin.texts.no_texts_found') }}</h3>
-        <p class="text-gray-600 mb-4">
-          {% if search or current_context %}
-            {{ trans('admin.texts.no_texts_match') }}
-          {% else %}
-            {{ trans('admin.texts.no_texts_hint') }}
-          {% endif %}
-        </p>
-        <div class="flex justify-center gap-4">
-          <form action="{{ base_path }}/admin/texts/seed" method="post" class="inline">
+      <div>
+        <span class="text-value">{{ text.text_value }}</span>
+        {% if text.id is defined %}
+          <form hidden action="{{ url }}/{{ text.id }}/inline" class="inline-edit-container">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit" class="btn-primary">
-              <i class="fas fa-seedling mr-2"></i>{{ trans('admin.texts.seed_defaults') }}
-            </button>
+            <textarea name="text_value" rows="3" aria-label="{{ text.text_key }}" class="text-input input"></textarea>
+            <div class="catalog-controls mt-2">
+              <button type="submit" class="btn-primary btn-sm">{{ trans('admin.common.save') }}</button>
+              <button type="button" class="btn-secondary btn-sm cancel-btn">{{ trans('admin.common.cancel') }}</button>
+            </div>
           </form>
-          <a href="{{ base_path }}/admin/texts/create" class="btn-secondary">
-            <i class="fas fa-plus mr-2"></i>{{ trans('admin.texts.add_text') }}
-          </a>
-        </div>
+          <small role="status"></small>
+        {% endif %}
       </div>
-    </div>
-  {% endfor %}
-
-  <script nonce="{{ csp_nonce() }}">
-    document.addEventListener('DOMContentLoaded', function() {
-      // Toggle upload section
-      const toggleBtn = document.getElementById('toggle-upload-btn');
-      const uploadSection = document.getElementById('upload-section');
-      if (toggleBtn && uploadSection) {
-        toggleBtn.addEventListener('click', function() {
-          uploadSection.classList.toggle('hidden');
-          const icon = this.querySelector('i');
-          if (uploadSection.classList.contains('hidden')) {
-            icon.className = 'fas fa-upload mr-1';
-            this.innerHTML = '<i class="fas fa-upload mr-1"></i>{{ trans('admin.texts.upload_json')|e('js') }}';
-          } else {
-            this.innerHTML = '<i class="fas fa-times mr-1"></i>{{ trans('admin.texts.hide_upload')|e('js') }}';
-          }
-        });
-      }
-
-      // Inline editing functionality - using event delegation for reliability
-      document.addEventListener('click', function(e) {
-        // Quick Edit button
-        if (e.target.closest('.edit-inline-btn')) {
-          e.preventDefault();
-          e.stopPropagation();
-          const btn = e.target.closest('.edit-inline-btn');
-          const row = btn.closest('tr');
-          const container = row.querySelector('.inline-edit-container');
-          if (container) {
-            const textValue = container.querySelector('.text-value');
-            const textInput = container.querySelector('.text-input');
-            const editActions = container.querySelector('.edit-actions');
-
-            // Store original value for cancel (handles HTML entities correctly)
-            textInput.dataset.originalValue = textInput.value;
-            textValue.style.display = 'none';
-            textInput.style.display = 'block';
-            editActions.style.display = 'flex';
-            textInput.focus();
-          }
-        }
-
-        // Cancel button
-        if (e.target.closest('.cancel-btn')) {
-          e.preventDefault();
-          e.stopPropagation();
-          const container = e.target.closest('.inline-edit-container');
-          if (container) {
-            const textValue = container.querySelector('.text-value');
-            const textInput = container.querySelector('.text-input');
-            const editActions = container.querySelector('.edit-actions');
-
-            // Restore from stored original value (or fall back to textContent)
-            textInput.value = textInput.dataset.originalValue || textValue.textContent.trim();
-            textValue.style.display = '';
-            textInput.style.display = 'none';
-            editActions.style.display = 'none';
-          }
-        }
-
-        // Save button
-        if (e.target.closest('.save-btn')) {
-          e.preventDefault();
-          e.stopPropagation();
-          const btn = e.target.closest('.save-btn');
-          const container = btn.closest('.inline-edit-container');
-          if (container) {
-            const id = container.dataset.id;
-            const textValue = container.querySelector('.text-value');
-            const textInput = container.querySelector('.text-input');
-            const editActions = container.querySelector('.edit-actions');
-
-            fetch(`{{ base_path }}/admin/texts/${id}/inline`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-Token': '{{ csrf }}'
-              },
-              body: JSON.stringify({ text_value: textInput.value })
-            })
-            .then(response => {
-              if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-              }
-              return response.json();
-            })
-            .then(result => {
-              if (result.success) {
-                textValue.textContent = textInput.value;
-                textValue.style.display = '';
-                textInput.style.display = 'none';
-                editActions.style.display = 'none';
-              } else {
-                alert('{{ trans('admin.texts.save_failed')|e('js') }}: ' + (result.error || '{{ trans('admin.texts.unknown_error')|e('js') }}'));
-              }
-            })
-            .catch(error => {
-              alert('{{ trans('admin.texts.save_failed')|e('js') }}: ' + error.message);
-            });
-          }
-        }
-      });
+      <div class="catalog-controls">
+        {% if text.id is defined %}
+          <button type="button" class="edit-inline-btn" title="{{ trans('admin.texts.quick_edit') }}">{{ trans('admin.texts.quick_edit') }}</button>
+          <a href="{{ url }}/{{ text.id }}/edit?{{ query }}" aria-label="{{ trans('admin.texts.full_edit') }}" title="{{ trans('admin.texts.full_edit') }}"><i class="fas fa-pen"></i></a>
+          <form method="post" action="{{ url }}/{{ text.id }}/delete?{{ query }}" data-confirm="{{ trans('admin.texts.delete_confirm')|e('html_attr') }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {% set label = text.has_default ? trans('admin.texts.restore') : trans('admin.common.delete') %}
+            <button type="submit" aria-label="{{ label }}" title="{{ label }}"><i class="fas {{ text.has_default ? 'fa-undo' : 'fa-trash' }}"></i></button>
+          </form>
+        {% else %}
+          <a href="{{ url }}/create?{{ query }}&key={{ text.text_key|url_encode }}">{{ trans('admin.common.edit') }}</a>
+        {% endif %}
+      </div>
+    </article>
+  {% else %}<p role="status">{{ trans('admin.texts.no_texts_match') }}</p>{% endfor %}
+  {% include 'admin/_partials/pager.twig' with {page:filters.page} %}
+</div>
+<script nonce="{{ csp_nonce() }}">
+(() => {
+  const panel = document.getElementById('translations');
+  const toggle = panel.querySelector('[aria-controls="translation-import"]');
+  const tools = panel.querySelector('#translation-import');
+  toggle.addEventListener('click', () => {
+    tools.hidden = !tools.hidden;
+    toggle.setAttribute('aria-expanded', String(!tools.hidden));
+  });
+  tools.addEventListener('submit', event => {
+    if (event.target.elements.namedItem('mode')?.value === 'replace' && !confirm('{{ trans('admin.texts.warning')|e('js') }}')) event.preventDefault();
+  });
+  for (const form of panel.querySelectorAll('.inline-edit-container')) {
+    const row = form.closest('.translation-row');
+    const edit = row.querySelector('.edit-inline-btn');
+    const value = row.querySelector('.text-value');
+    const input = form.elements.namedItem('text_value');
+    const status = row.querySelector('[role=status]');
+    const close = () => {
+      form.hidden = true;
+      edit.hidden = value.hidden = false;
+      edit.focus();
+    };
+    edit.addEventListener('click', () => {
+      input.value = value.textContent;
+      status.textContent = '';
+      edit.hidden = value.hidden = true;
+      form.hidden = false;
+      input.focus();
     });
-  </script>
+    form.querySelector('.cancel-btn').addEventListener('click', close);
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Escape') close();
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') form.requestSubmit();
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (input.disabled) return;
+      const controls = form.querySelectorAll('button,textarea');
+      controls.forEach(el => el.disabled = true);
+      try {
+        const response = await fetch(form.action, {
+          method: 'POST',
+          headers: {'Content-Type':'application/json','X-CSRF-Token':form.elements.namedItem('csrf').value},
+          body: JSON.stringify({text_value:input.value})
+        });
+        if (!response.ok || !(await response.json()).success) throw Error();
+        value.textContent = input.value;
+        status.textContent = '{{ trans('admin.flash.text_updated')|e('js') }}';
+        close();
+      } catch {
+        status.textContent = '{{ trans('admin.texts.save_failed')|e('js') }}';
+      } finally {
+        controls.forEach(el => el.disabled = false);
+      }
+    });
+  }
+})();
+</script>
 {% endblock %}

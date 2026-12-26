@@ -262,4 +262,67 @@ final class CustomTemplatesTest extends TestCase
         self::assertSame(302, curl_getinfo($curl, CURLINFO_RESPONSE_CODE));
         curl_close($curl);
     }
+
+    /** Templates written before the shared photo component keep their markup, libraries and downloads. */
+    public function testTemplatesOfUsersKeepWorking(): void
+    {
+        $read = function (string $example, string $slug): array {
+            $files = [];
+            foreach (glob($this->sandbox->root . '/plugins/custom-templates-pro/examples/' . $example . '/*') ?: [] as $file) {
+                $files[basename($file)] = (string) file_get_contents($file);
+            }
+            $files['metadata.json'] = (string) json_encode(['slug' => $slug] + json_decode($files['metadata.json'], true));
+            return $files;
+        };
+        $this->upload('gallery', ['old-wall' => $read('polaroid-gallery', 'old-wall')]);
+        $this->upload('album_page', ['old-page' => $read('minimal-album-page', 'old-page')]);
+        $pdo = $this->sandbox->database();
+        $id = (int) $pdo->query("SELECT id FROM custom_templates WHERE slug = 'old-wall'")->fetchColumn();
+        self::assertGreaterThan(0, $id);
+        self::assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM custom_templates WHERE slug = 'old-page'")->fetchColumn());
+        $pdo->exec("INSERT INTO categories (id, name, slug) VALUES (70, 'Old', 'old');
+            INSERT INTO albums (id, title, slug, category_id, is_published, published_at, allow_downloads, allow_template_switch) VALUES (70, 'Old', 'old', 70, 1, '2026-01-01 00:00:00', 1, 1);
+            INSERT INTO images (id, album_id, original_path, file_hash, width, height, mime) VALUES (70, 70, '/storage/originals/a.jpg', 'a', 30, 20, 'image/jpeg')");
+        $this->sandbox->forgetCookies();
+
+        $template = 1000 + $id;
+        $page = $this->sandbox->request('/album/old?template=' . $template);
+        self::assertSame(200, $page['status']);
+        self::assertStringContainsString('class="polaroid-frame"', $page['body']);
+        self::assertStringContainsString('galleries/old-wall/styles.css', $page['body']);
+        self::assertMatchesRegularExpression('#<script[^>]+src="[^"]*masonry[^"]*"#', $page['body']);
+        self::assertStringContainsString('downloadOriginal', $page['body']);
+
+        // The same markup and assets when a visitor switches to it.
+        $partial = $this->sandbox->request('/api/gallery/template?album=old&series=1&template=' . $template);
+        self::assertSame(200, $partial['status']);
+        self::assertStringContainsString('class="polaroid-frame"', $partial['body']);
+        self::assertStringContainsString('galleries/old-wall/styles.css', str_replace('\/', '/', html_entity_decode($partial['body'], ENT_QUOTES | ENT_HTML5)));
+
+        // A page of the user draws its own photos: a layout switcher would have nothing to change.
+        $pdo->exec("UPDATE albums SET album_page_template = 'custom_old-page' WHERE id = 70");
+        $page = $this->sandbox->request('/album/old?template=1');
+        self::assertSame(200, $page['status']);
+        self::assertStringContainsString('class="minimal-album-page"', $page['body']);
+        self::assertStringNotContainsString('id="template-switcher"', $page['body']);
+    }
+
+    public function testAMissingAssetIsNotRequested(): void
+    {
+        $root = $this->sandbox->root;
+        $pdo = $this->sandbox->database();
+        // As left by an installation older than the template on disk.
+        $pdo->exec("UPDATE custom_templates SET js_paths = '[\"plugins/custom-templates-pro/uploads/galleries/drift-scape/script.js\"]' WHERE slug = 'drift-scape'");
+        self::assertFileDoesNotExist($root . self::ASSETS . 'galleries/drift-scape/script.js');
+        $pdo->exec("INSERT INTO categories (id, name, slug) VALUES (71, 'New', 'new');
+            INSERT INTO albums (id, title, slug, category_id, is_published, published_at, allow_template_switch) VALUES (71, 'New', 'new', 71, 1, '2026-01-01 00:00:00', 1);
+            INSERT INTO images (id, album_id, original_path, file_hash, width, height, mime) VALUES (71, 71, '/storage/originals/b.jpg', 'b', 30, 20, 'image/jpeg')");
+        $id = 1000 + (int) $pdo->query("SELECT id FROM custom_templates WHERE slug = 'drift-scape'")->fetchColumn();
+        foreach (['/album/new?template=' . $id, '/api/gallery/template?album=new&series=1&template=' . $id] as $path) {
+            $response = $this->sandbox->request($path);
+            self::assertSame(200, $response['status'], $path);
+            self::assertStringContainsString('drift-scape', $response['body'], $path);
+            self::assertStringNotContainsString('script.js', $response['body'], $path);
+        }
+    }
 }

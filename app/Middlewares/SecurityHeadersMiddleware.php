@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Middlewares;
 
 use App\Support\CookieHelper;
+use App\Support\RequestRoute;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Server\MiddlewareInterface;
@@ -36,10 +37,21 @@ class SecurityHeadersMiddleware implements MiddlewareInterface
 
         $layoutPreview = $response->getHeaderLine('X-Cimaise-Layout-Preview') === '1';
         $response = $response->withoutHeader('X-Cimaise-Layout-Preview');
+        if (isset($_GET['ap_preview']) && \App\Services\Appearance::preview() && !RequestRoute::isAdmin(RequestRoute::relativePath($request->getUri()->getPath(), (string) ($_SERVER['SCRIPT_NAME'] ?? ''))) && $request->getMethod() === 'GET') {
+            $layoutPreview = true;
+            $response = $response->withHeader('Cache-Control', 'private, no-store')->withHeader('X-Robots-Tag', 'noindex');
+        }
 
         // Check if this is an admin route
         $path = $request->getUri()->getPath();
         $isAdminRoute = str_starts_with($path, '/admin') || str_starts_with($path, '/cimaise/admin');
+
+        // WebKit upgrades even same-origin assets on an HTTP loopback server.
+        $uri = $request->getUri();
+        $isHttps = CookieHelper::isHttps();
+        $localHttp = !$isHttps && $uri->getScheme() === 'http'
+            && in_array(strtolower($uri->getHost()), ['localhost', '127.0.0.1', '[::1]', '::1'], true);
+        $policy = ($localHttp ? '' : 'upgrade-insecure-requests; ') . "default-src 'self'; ";
 
         // Admin routes: unsafe-inline for scripts because TinyMCE/SortableJS inject inline scripts dynamically.
         // Nonce-based CSP can't work here: CSP2+ ignores 'unsafe-inline' when a nonce is present,
@@ -47,7 +59,7 @@ class SecurityHeadersMiddleware implements MiddlewareInterface
         // Admin is behind authentication, so the XSS risk from unsafe-inline is acceptable.
         // Frontend routes: strict nonce-based CSP with external image sources for galleries
         if ($isAdminRoute && !$layoutPreview) {
-            $csp = "upgrade-insecure-requests; default-src 'self'; "
+            $csp = $policy
                  . "img-src 'self' data: blob:; "
                  . "script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
                  . "style-src 'self' 'unsafe-inline'; "
@@ -70,7 +82,7 @@ class SecurityHeadersMiddleware implements MiddlewareInterface
             $gaConnect = 'https://www.google-analytics.com https://*.google-analytics.com '
                 . 'https://*.analytics.google.com https://www.googletagmanager.com';
 
-            $csp = "upgrade-insecure-requests; default-src 'self'; "
+            $csp = $policy
                  . "img-src 'self' data: blob: https:; "
                  . "script-src 'self' 'nonce-{$nonce}' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ {$gaScript}; "
                  . "style-src 'self' 'unsafe-inline'; "
@@ -83,9 +95,6 @@ class SecurityHeadersMiddleware implements MiddlewareInterface
         if ($layoutPreview) {
             $csp = str_replace("frame-ancestors 'none'", "frame-ancestors 'self'", $csp);
         }
-
-        // SECURITY: Only add HSTS if connection is HTTPS (avoid breaking HTTP dev environments)
-        $isHttps = CookieHelper::isHttps();
 
         $response = $response
             ->withHeader('X-Content-Type-Options', 'nosniff')

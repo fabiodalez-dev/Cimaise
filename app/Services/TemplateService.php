@@ -12,6 +12,62 @@ class TemplateService
     {
     }
 
+    /** Bundled pages that render the shared photo grid and its layout picker. */
+    public static function usesGalleryPicker(?string $page): bool
+    {
+        return in_array($page, [
+            null, '', 'classic', 'hero',
+            'custom_atlas-editorial', 'custom_cover-rail', 'custom_minimal-album-page',
+            'custom_panel-notes', 'custom_quiet-stack', 'custom_split-story',
+        ], true);
+    }
+
+    /**
+     * Apply the same rules to page URLs, the legacy gallery and both fragment APIs.
+     *
+     * @param array<string, mixed> $album
+     */
+    public function canSwitch(array $album, ?int $target = null): bool
+    {
+        if (empty($album['allow_template_switch'])) {
+            return false;
+        }
+        $page = ($album['album_page_template'] ?? '') ?: (new SettingsService($this->db))->get('gallery.page_template', 'classic');
+        if (!self::usesGalleryPicker((string) $page)
+            || (new AlbumLayoutService($this->db))->published((int) $album['id']) !== null) {
+            return false;
+        }
+        if ($target === null) {
+            return true;
+        }
+        foreach ($this->getGalleryTemplatesForSwitcher() as $template) {
+            if ((int) $template['id'] === $target) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Public, non-sensitive covers for the layout editors.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function previewAlbums(): array
+    {
+        return $this->db->pdo()->query("
+            SELECT iv.path, a.slug, a.allow_template_switch, al.published_json IS NOT NULL AS has_layout FROM albums a
+            LEFT JOIN album_layouts al ON al.album_id = a.id
+            JOIN image_variants iv ON iv.id = (
+                SELECT MIN(v.id) FROM image_variants v WHERE v.image_id = a.cover_image_id AND v.variant = 'sm'
+            )
+            WHERE a.is_published = 1 AND COALESCE(a.is_nsfw, 0) = 0
+              AND COALESCE(a.password_hash, '') = ''
+              AND (a.published_at IS NULL OR a.published_at <= CURRENT_TIMESTAMP)
+            ORDER BY (SELECT COUNT(*) FROM images i WHERE i.album_id = a.id) DESC, a.id DESC LIMIT 6
+        ")->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
     /**
      * Gallery templates for dropdowns (core + custom).
      */
@@ -114,7 +170,7 @@ class TemplateService
 
     private function getCustomGalleryTemplates(): array
     {
-        $rows = $this->getCustomGalleryTemplateRows(['id', 'name', 'slug', 'description', 'metadata']);
+        $rows = $this->getCustomGalleryTemplateRows(['id', 'name', 'slug', 'description', 'metadata', 'show_in_switcher']);
         $templates = [];
 
         foreach ($rows as $row) {
@@ -127,6 +183,7 @@ class TemplateService
                 'settings' => $metadata['settings'] ?? [],
                 'libs' => $metadata['libraries'] ?? [],
                 'is_custom' => true,
+                'show_in_switcher' => (int)($row['show_in_switcher'] ?? 1),
                 'custom_id' => (int)$row['id'],
             ];
         }

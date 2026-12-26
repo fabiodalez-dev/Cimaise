@@ -1,3 +1,32 @@
+.site-footer-row, .site-footer-links { display:flex; flex-wrap:wrap; align-items:center; gap:0 20px; font-size:14px; }
+.site-footer-row { justify-content:space-between; flex-wrap:nowrap; align-items:flex-end; gap:12px; }
+.site-footer-row > .footer-access { margin-inline-start:auto; flex:none; padding-inline:0; }
+.site-footer-links { min-width:0; }
+.site-footer-links > span { opacity:.76; }
+.site-footer-links a { display:inline-flex; min-height:44px; align-items:center; }
+@media (max-width:640px) {
+    .site-footer-links { gap:0 12px; font-size:13px; }
+    .site-footer-links > span { width:100%; overflow-wrap:anywhere; }
+    .site-footer-row > .footer-access { font-size:13px; }
+}
+@media (max-width:365px) {
+    .site-footer-row, .site-footer-links { gap:0 8px; }
+    .site-footer-links, .site-footer-row > .footer-access { font-size:12px; }
+    .site-footer-row > .footer-access svg { display:none; }
+    .site-footer-row > .footer-access { min-width:44px; justify-content:flex-end; }
+}
+.footer-access { display:inline-flex; align-items:center; gap:7px; min-height:44px; padding:0 4px; font-size:14px; font-weight:500; color:inherit; white-space:nowrap; text-decoration:none; }
+.footer-access:hover, .footer-access:focus-visible { text-decoration:underline; text-underline-offset:4px; }
+.modern-access { padding:4px 16px; text-align:right; }
+@media (min-width:768px) {
+    .modern-access { position:fixed; bottom:6px; right:1.6vw; z-index:11; padding:0; }
+}
+html.mobile-menu-open, html.mobile-menu-open body { overflow:hidden; }
+#mobile-menu-toggle, .mobile-category-toggle { touch-action:manipulation; }
+#mobile-menu { overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+@media (pointer:coarse) {
+    .site-search-row .menu-btn, .menu-component .menu-close { min-width:44px; min-height:44px; }
+}
 /* Search occupies the existing header row instead of adding a second row. */
 .site-search-row { position: relative; min-width: 0; }
 .has-inline-search > .search-brand-navigation { flex: 1; min-width: 0; }
@@ -29,8 +58,12 @@ html.dark .site-search-row .inline-header-search.hidden {
 .inline-header-search > div { width: 100%; max-width: none; margin: 0; padding: 0; }
 .inline-header-search form { position: relative; width: 100%; }
 .inline-header-search .header-search-field,
-.inline-header-search .modern-search-field { min-height: 44px; height: 44px; }
-.inline-header-search #header-search { width: 100%; font-size: 16px; transition-property: color, background-color, border-color, box-shadow; }
+.inline-header-search .modern-search-field { min-height: 44px; height: 44px; padding-block: 0; }
+.inline-header-search #header-search { width: 100%; height: 100%; padding-block: 0; font-size: 16px; transition-property: color, background-color, border-color, box-shadow; }
+.inline-header-search #header-search-clear.hidden { display: none; }
+@media (pointer:coarse) {
+    .inline-header-search :is(.header-search-actions, .modern-search-actions) button { width: 40px; height: 40px; }
+}
 .inline-header-search #header-search:focus,
 .inline-header-search #header-search:focus-visible { outline: none; box-shadow: none; }
 .inline-header-search .header-search-field:focus-within,

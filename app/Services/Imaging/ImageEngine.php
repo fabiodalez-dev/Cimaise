@@ -10,7 +10,7 @@ use App\Support\Logger;
  * ImageEngine — modern, capability-detected variant encoder (#109).
  *
  * Foundation for the image-variant pipeline modernization. It provides:
- *   - a fast, low-memory libvips path (jcupitt/vips) when the extension is
+ *   - a fast, low-memory libvips path (jcupitt/vips) when the binding is
  *     available, with automatic fallback to the caller's existing Imagick/GD
  *     code when it is not (zero behaviour change on hosts without vips);
  *   - capability detection (vips, HEIC/HEIF read, AVIF/JPEG-XL write,
@@ -319,7 +319,20 @@ final class ImageEngine
 
     private static function vipsAvailable(): bool
     {
-        return \extension_loaded('vips') && class_exists(\Jcupitt\Vips\Image::class);
+        static $available = null;
+        if ($available !== null) {
+            return $available;
+        }
+        try {
+            // jcupitt/vips 2 uses FFI. The PHP class may be installed even
+            // when FFI is restricted or the native library cannot be loaded.
+            if (!class_exists(\Jcupitt\Vips\Image::class)) {
+                return $available = false;
+            }
+            return $available = (int) \Jcupitt\Vips\Image::black(1, 1)->width === 1;
+        } catch (\Throwable) {
+            return $available = false;
+        }
     }
 
     /** Can vips write the given file extension (e.g. '.avif')? Probed once. */

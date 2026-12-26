@@ -1,0 +1,11 @@
+{% set kind = template.is_custom|default(false) ? template.slug : (template.slug == 'grid-ampia' ? 'creative_layout' : template.settings.layout|default('grid')) %}
+<div class="layout-print" data-pattern="{{ kind }}" aria-hidden="true">
+  {% for i in 0..7 %}
+    {% set cover = covers ? covers[i % (covers|length)] : null %}
+    {% if cover %}
+      <img src="{{ cover starts with '/' ? base_path ~ cover : cover }}" alt="" decoding="async" loading="lazy">
+    {% else %}
+      <span></span>
+    {% endif %}
+  {% endfor %}
+</div>

@@ -1,11 +1,19 @@
 {% extends "frontend/_layout.twig" %}
+{% set needs_gsap = false %}
 
+{% set has_cover = (home_settings.hero_enabled ?? true) and ((home_settings.hero_show_title ?? true) or (home_settings.hero_show_text ?? true)) and all_images|length > 0 %}
+{# The cover prefers wide landscapes; the preload must name the same first photo. #}
+{% set wide_images = all_images|filter(i => i.width >= 1200 and i.width > i.height) %}
+{% set cover_slides = (wide_images|length ? wide_images : all_images)|slice(0, 6) %}
+{% block styles %}
+{% if has_cover %}{% include 'frontend/_lcp_preload.twig' with { lcp_sizes: '100vw', lcp_image: cover_slides|first } %}{% endif %}
+{% include 'frontend/home/_styles.twig' %}{% endblock %}
 {% block content %}
 {% include 'frontend/home/_preloader.twig' %}
 {# Hook: frontend_home_before - Before all home page content #}
 {{ do_action('frontend_home_before', {base_path: base_path}) }}
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+<div class="folio-home">
   {# Hook: frontend_home_hero_before - Before hero section #}
   {{ do_action('frontend_home_hero_before', {base_path: base_path}) }}
 
@@ -30,7 +38,6 @@
 
   {% include 'frontend/home/_gallery_text.twig' %}
 
-  <div class="home-infinite-spacer h-24"></div>
 
   {# Hook: frontend_home_carousel_before - Before albums carousel #}
   {{ do_action('frontend_home_carousel_before', {base_path: base_path}) }}
@@ -47,7 +54,6 @@
 
 
 {% block scripts %}
-  {% include 'frontend/home/_styles.twig' %}
   <script nonce="{{ csp_nonce() }}">window.basePath = '{{ base_path }}';</script>
   <script nonce="{{ csp_nonce() }}" type="module" src="{{ vite_asset('js/home.js') }}"></script>
 

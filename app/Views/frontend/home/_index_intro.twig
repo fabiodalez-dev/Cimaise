@@ -1,0 +1,13 @@
+{% set title = home_settings.hero_title|default(site_title|default('Portfolio')) %}
+<header class="home-intro {{ variant }}">
+  {% if variant in ['editorial-masthead','film-head'] and home_settings.albums_subtitle %}
+    <div class="home-kicker">{{ home_settings.albums_subtitle }}</div>
+  {% endif %}
+  <h1>{{ title }}</h1>
+  {% if home_settings.hero_subtitle %}
+    <p>{{ home_settings.hero_subtitle }}</p>
+  {% endif %}
+  {% if variant in ['film-head','masonry-head','justified-head'] %}
+    <a href="{{ base_path }}/{{ galleries_slug|default('galleries') }}">{{ trans('nav.galleries') }} <span aria-hidden="true">↗</span></a>
+  {% endif %}
+</header>

@@ -175,10 +175,18 @@ class GalleryController extends BaseController
                 'robots' => 'noindex,nofollow'
             ])->withHeader('Cache-Control', 'private, no-store, must-revalidate');
         }
+        // Locked albums must use their published page, including custom layouts.
+        if (!$isAdmin && !$templateService->canSwitch($album, $templateId)) {
+            return $response->withStatus(302)
+                ->withHeader('Location', $this->redirect('/album/' . rawurlencode((string) $album['slug'])))
+                ->withHeader('Cache-Control', 'private, no-store');
+        }
         $albumRef = $album['slug'] ?? (string)$album['id'];
 
         // Use selected template or album template as default
-        if ($templateId === null && !empty($album['template_id'])) {
+        if ($templateId === null && !empty($album['custom_template_id'])) {
+            $templateId = 1000 + (int) $album['custom_template_id'];
+        } elseif ($templateId === null && !empty($album['template_id'])) {
             $templateId = (int)$album['template_id'];
         }
         $fallbackTemplate = [
@@ -754,6 +762,10 @@ class GalleryController extends BaseController
 
             // Load template (core or custom)
             $templateService = new \App\Services\TemplateService($this->db);
+            if (!$isAdmin && !$templateService->canSwitch($album, $templateId)) {
+                return $response->withStatus(403)->withHeader('Cache-Control', 'private, no-store');
+            }
+
             $template = $templateService->getGalleryTemplateById($templateId);
             if (!$template) {
                 $response->getBody()->write('Template not found');
@@ -1035,11 +1047,11 @@ class GalleryController extends BaseController
                     }
 
                     $templateAssets['css'] = array_map(
-                        fn ($path) => rtrim($this->basePath, '/') . '/plugins/custom-templates-pro/' . ltrim((string) $path, '/'),
+                        fn ($path) => $integration->assetUrl((string) $path, $this->basePath),
                         (array)($metadata['css_paths'] ?? [])
                     );
                     $templateAssets['js'] = array_map(
-                        fn ($path) => rtrim($this->basePath, '/') . '/plugins/custom-templates-pro/' . ltrim((string) $path, '/'),
+                        fn ($path) => $integration->assetUrl((string) $path, $this->basePath),
                         (array)($metadata['js_paths'] ?? [])
                     );
                 }
@@ -1048,6 +1060,15 @@ class GalleryController extends BaseController
                 $templateFile = 'frontend/_gallery_magazine_content.twig';
                 $templateData['album'] = $album;
                 // Magazine template needs album data
+            }
+
+            // The public picker requests the same gallery root as a direct visit.
+            // Keep the original fragment contract for embedded galleries and plugins.
+            if (($params['series'] ?? null) === '1') {
+                $templateData['template_custom_twig'] = !empty($template['is_custom']) && isset($resolved) ? $resolved : '';
+                $templateData['series_assets'] = $templateAssets;
+                $response->getBody()->write($this->view->fetch('frontend/_album_series.twig', $templateData));
+                return $response->withHeader('Content-Type', 'text/html; charset=utf-8');
             }
 
             // Render the template

@@ -1,0 +1,30 @@
+{% set step = constant('App\\Services\\PageCacheService::GALLERIES_PER_PAGE') %}
+{% set pages = (gallery_total / step)|round(0, 'ceil') %}
+{% set page = gallery_page|default(1) %}
+{% set params = active_filters|default({})|filter((value,key) => value is not empty and not (key == 'sort' and value == default_sort)) %}
+{% if preview_page_template|default('') %}{% set params = params|merge({page_template:preview_page_template}) %}{% endif %}
+<nav class="folio-pages" id="gallery-pages" {{ pages < 2 ? 'hidden' : '' }} aria-label="{{ trans('nav.galleries') }}">
+  <a rel="prev" {{ page <= 1 ? 'hidden' : '' }} href="?{{ (page <= 2 ? params : params|merge({page: page - 1}))|url_encode }}" aria-label="{{ trans('general.previous') }}">←</a>
+  <span>{{ page }} / {{ pages }}</span>
+  <a rel="next" {{ page >= pages ? 'hidden' : '' }} href="?{{ params|merge({page: page + 1})|url_encode }}" aria-label="{{ trans('general.next') }}">→</a>
+</nav>
+<script nonce="{{ csp_nonce() }}">
+document.addEventListener('cimaise:archive', ({detail: {filters,total}}) => {
+    const pager = document.getElementById('gallery-pages');
+    const pages = Math.ceil(total / {{ step }});
+    const url = new URL(location.pathname, location.origin);
+    {% if preview_page_template|default('') %}url.searchParams.set('page_template', {{ preview_page_template|json_encode|raw }});{% endif %}
+    for (const [key, value] of Object.entries(filters)) {
+        if (Array.isArray(value)) value.forEach(v => url.searchParams.append(key + '[]', v));
+        else if (value && !(key === 'sort' && value === {{ default_sort|json_encode|raw }})) url.searchParams.set(key, value);
+    }
+    history.replaceState(history.state, '', url);
+    pager.hidden = pages < 2;
+    pager.querySelector('[rel=prev]').hidden = true;
+    pager.querySelector('span').textContent = '1 / ' + pages;
+    url.searchParams.set('page', '2');
+    const next = pager.querySelector('[rel=next]');
+    next.href = url.href;
+    next.hidden = pages < 2;
+});
+</script>

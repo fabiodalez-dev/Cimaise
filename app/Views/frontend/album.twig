@@ -146,7 +146,7 @@ function confirmNsfwAndShow() {
       confirmBtn.disabled = false;
       const errorMsg = document.createElement('p');
       errorMsg.className = 'text-red-500 text-sm mt-2';
-      errorMsg.textContent = '{{ trans("album.nsfw_error")|default("Verification failed. Please try again.")|e('js') }}';
+      errorMsg.textContent = '{{ trans("album.nsfw_error")|e('js') }}';
       confirmBtn.parentNode.appendChild(errorMsg);
       setTimeout(() => errorMsg.remove(), 5000);
     }
@@ -179,6 +179,7 @@ document.addEventListener('click', function(event) {
 
 {# ImageGallery Schema for SEO #}
 {% if images|length > 0 %}
+{% if schema.schema_enabled ?? true %}
 <script type="application/ld+json" nonce="{{ csp_nonce() }}">
 {
   "@context": "https://schema.org",
@@ -225,6 +226,7 @@ document.addEventListener('click', function(event) {
   ]
 }
 </script>
+{% endif %}
 {% endif %}
 <style nonce="{{ csp_nonce() }}">
 /* Keep content visible; no intro hides to avoid flicker */
@@ -313,7 +315,7 @@ document.addEventListener('click', function(event) {
                 <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
                 </svg>
-                {{ trans('album.photo_count', {count: album.images_count}) }}
+                {{ trans(album.images_count == 1 ? 'album.photo_count_one' : 'album.photo_count', {count: album.images_count}) }}
             </div>
         </div>
 
@@ -387,7 +389,7 @@ document.addEventListener('click', function(event) {
                 <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
                 </svg>
-                {{ trans('album.photo_count', {count: album.images_count}) }}
+                {{ trans(album.images_count == 1 ? 'album.photo_count_one' : 'album.photo_count', {count: album.images_count}) }}
             </div>
         </div>
 

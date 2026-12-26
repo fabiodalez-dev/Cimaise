@@ -28,8 +28,8 @@ polaroid-gallery.zip
 
 ## Caratteristiche
 
-- ✅ Griglia responsive (4 colonne desktop, 3 tablet, 2 mobile)
-- ✅ Rotazione casuale di ogni foto (-3° a +3°)
+- ✅ Griglia responsive (4 colonne desktop, 3 tablet, 1 mobile)
+- ✅ Leggera rotazione alternata delle foto
 - ✅ Effetto ombra realistico
 - ✅ Hover: raddrizza la foto e ingrandisce
 - ✅ Didascalia stile macchina da scrivere
@@ -48,8 +48,8 @@ polaroid-gallery.zip
 
 Puoi modificare:
 - **Colonne**: Cambia `columns` in metadata.json
-- **Gap**: Modifica `gap` per spaziatura
-- **Rotazioni**: Modifica array `[-3, -2, -1, 0, 1, 2, 3]` in template.twig
+- **Gap**: Modifica `gap` in styles.css
+- **Rotazioni**: Modifica le regole `.series-tile` in styles.css
 - **Colori**: Modifica CSS in styles.css
 
 ## Preview

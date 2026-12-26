@@ -6,11 +6,8 @@
   {# No-flash dark-mode init: apply the saved admin theme to <html> before first paint. #}
   <script nonce="{{ csp_nonce() }}">(function(){try{if(localStorage.getItem('cimaise-admin-theme')==='dark'){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
   <title>{% block title %}Admin — Cimaise{% endblock %}</title>
-  <!-- Favicon & App Icons -->
-  <link rel="icon" type="image/x-icon" href="{{ base_path }}/favicon.ico">
-  <link rel="icon" type="image/png" sizes="32x32" href="{{ base_path }}/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="{{ base_path }}/favicon-16x16.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="{{ base_path }}/apple-touch-icon.png">
+  {% include '_favicons.twig' %}
+  {% include 'frontend/_page_transitions.twig' %}
 
   <link href="{{ vite_asset('app.css') }}" rel="stylesheet">
   {# admin-app.css carries the admin-purged Tailwind utilities (app.css is purged against frontend views only) #}
@@ -141,148 +138,6 @@
     })();
   </script>
   <style nonce="{{ csp_nonce() }}">
-    body {
-      margin: 0;
-      padding: 0;
-    }
-    /* Pinakes nav rows — EXACT values:
-       row  bg-gray-100 #f3f4f6 / hover bg-gray-200 #e5e7eb / text-gray-700 #374151, no border
-       chip bg-gray-200 #e5e7eb / icon text-gray-600 #4b5563 / text-sm, w-8 h-8, rounded-lg
-       title font-medium text-sm / subtitle text-xs text-gray-500 #6b7280
-       padding px-4 py-3(=1rem), rounded-lg, transition-all 200ms */
-    .sidebar-link {
-      display: flex;
-      align-items: center;
-      padding: 1rem;
-      color: #374151;
-      text-decoration: none;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-      border-radius: 0.5rem;
-      font-weight: 500;
-      font-size: 0.875rem;
-      background-color: #f3f4f6;
-    }
-    .sidebar-link:hover {
-      background-color: #e5e7eb;
-      color: #374151;
-    }
-    .sidebar-link.active {
-      background-color: var(--color-accent-soft);
-      color: var(--color-accent);
-    }
-    .sidebar-link i {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 2rem;
-      height: 2rem;
-      min-width: 2rem;
-      margin-right: 0.75rem;
-      border-radius: 0.5rem;
-      background-color: #e5e7eb;
-      color: #4b5563;
-      font-size: 0.875rem;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    .sidebar-link.active i {
-      background-color: #ffffff;
-      color: var(--color-accent);
-    }
-    .nav-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
-    .nav-title { font-weight: 500; font-size: 0.875rem; }
-    .nav-sub { font-size: 0.75rem; color: #6b7280; margin-top: 2px; }
-    .sidebar-link.active .nav-sub { color: var(--color-accent); opacity: 0.72; }
-    /* Dark-mode equivalents */
-    html.dark .sidebar-link { background-color: #1f242b; color: #c2c7d0; }
-    html.dark .sidebar-link:hover { background-color: #2a2f37; color: #f3f4f6; }
-    html.dark .sidebar-link i { background-color: #2a2f37; color: #c2c7d0; }
-    html.dark .nav-sub { color: #9aa1ad; }
-    html.dark .sidebar-link.active i { background-color: #171a1f; }
-    #admin-header, #sidebar {
-      background-color: #1c322d;
-      border-color: #16271f;
-    }
-    /* Only the bar's own controls turn light: the user dropdown panel stays
-       white, so its items (Logout included) keep their dark/red text. */
-    #admin-header h1, #admin-header .fa-camera,
-    #admin-header button:not(.dropdown-item), #admin-header a[target="_blank"],
-    html.dark #admin-header h1, html.dark #admin-header .fa-camera {
-      color: #f8f3ee;
-    }
-    #admin-header button:not(.dropdown-item):hover, #admin-header a[target="_blank"]:hover {
-      color: #fff;
-      background-color: rgba(248, 243, 238, 0.1);
-    }
-    /* The avatar initials/icon in the bar follow the light button text. */
-    #admin-header .dropdown > button .user-avatar { color: inherit; }
-    /* Header logo: capped so the hamburger and the logo fit at 320px; a light
-       logo without a dark variant sits on a white plate in both themes (a
-       dedicated class, since html.dark .bg-white is repainted dark). */
-    #admin-header .admin-logo { max-width: 40vw; object-fit: contain; }
-    @media (min-width: 640px) { #admin-header .admin-logo { max-width: 14rem; } }
-    #admin-header .admin-logo-plate { background-color: #fff; border-radius: 0.25rem; padding: 0 0.25rem; }
-    /* Dark theme: the user dropdown panel was still white while the dark
-       theme turned its item titles light, leaving them unreadable. */
-    html.dark #admin-header .dropdown-content { background-color: var(--color-bg-secondary); border-color: var(--color-border); }
-    html.dark #admin-header .dropdown-item { color: var(--color-text-primary); border-color: var(--color-border); }
-    html.dark #admin-header .dropdown-item:hover { background-color: var(--color-bg-tertiary); }
-    #admin-header .dropdown > button .text-gray-500,
-    #admin-header [title][class*="text-gray-400"] { color: #c3d4ca; }
-    html.dark #page-content .text-gray-900 { color: var(--color-text-primary); }
-    html.dark #page-content .text-gray-700 { color: var(--color-text-secondary); }
-    html.dark #page-content .hover\:bg-gray-50:hover { background-color: var(--color-bg-tertiary); }
-
-    /* ── Editorial dark-green sidebar (#sidebar IDs win in light + dark) ── */
-    #sidebar .text-gray-400 { color: rgba(248, 243, 238, 0.42); }
-    #sidebar #sidebar-close { color: rgba(248, 243, 238, 0.6); }
-    #sidebar #sidebar-close:hover { color: #f8f3ee; background-color: rgba(248, 243, 238, 0.08); }
-    #sidebar .sidebar-link { background-color: transparent; color: rgba(248, 243, 238, 0.74); }
-    #sidebar .sidebar-link:hover { background-color: rgba(248, 243, 238, 0.06); color: #f8f3ee; }
-    #sidebar .sidebar-link i { background-color: rgba(248, 243, 238, 0.08); color: rgba(248, 243, 238, 0.7); }
-    #sidebar .sidebar-link:hover i { color: #f8f3ee; }
-    #sidebar .sidebar-link.active { background-color: rgba(162, 194, 179, 0.18); color: #ffffff; }
-    #sidebar .sidebar-link.active i { background-color: #a2c2b3; color: #1c322d; }
-    #sidebar .nav-sub { color: rgba(248, 243, 238, 0.5); }
-    #sidebar .sidebar-link.active .nav-sub { color: rgba(255, 255, 255, 0.82); }
-
-    /* Editorial page titles — Playfair on the main heading of each page. */
-    #page-content h1 {
-      font-family: 'Playfair Display', Georgia, serif;
-      font-weight: 500;
-      letter-spacing: -0.01em;
-    }
-    .btn-primary {
-      background-color: var(--color-accent);
-      color: var(--color-accent-contrast);
-      padding: 8px 24px;
-      border-radius: 6px;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      white-space: nowrap;
-      transition: background-color 0.2s;
-    }
-    .btn-primary:hover {
-      background-color: var(--color-accent-hover);
-    }
-    /* app.css recolours every `html.dark a` to the primary text token, which
-       outranks .btn-primary and left pale text on the sage button. */
-    html.dark a.btn-primary,
-    html.dark a.btn-primary:hover { color: var(--color-accent-contrast); }
-    .btn-secondary {
-      background-color: var(--color-bg-tertiary);
-      color: var(--color-text-primary);
-      padding: 8px 24px;
-      border-radius: 6px;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      white-space: nowrap;
-      transition: background-color 0.2s;
-    }
-    .btn-secondary:hover {
-      background-color: var(--color-border);
-    }
     /* Restrained destructive button: a normal (neutral) button with a quiet
        terracotta label — NOT a red box. It only fills with terracotta on hover
        so destructive actions are recognisable without flooding the UI with red. */
@@ -329,23 +184,6 @@
       transition: left 0.3s ease-in-out;
     }
 
-    /* Desktop: always start after sidebar */
-    @media (min-width: 1024px) {
-      .admin-sticky-actions {
-        left: 16rem !important;
-      }
-    }
-
-    /* Mobile: full width by default, shift when sidebar opens */
-    @media (max-width: 1023px) {
-      .admin-sticky-actions {
-        left: 0 !important;
-      }
-      body.sidebar-open .admin-sticky-actions {
-        left: 16rem !important;
-      }
-    }
-
     /* TinyMCE Toolbar Fix */
     .tox:not(.tox-tinymce-inline) .tox-editor-header {
       display: block !important;
@@ -380,45 +218,6 @@
       font-size: 0.875rem;
       line-height: 1.25rem;
     }
-    .card { 
-      background-color: #fff; 
-      border-radius: 8px; 
-      box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1); 
-      border: 1px solid #e5e7eb; 
-    }
-    .form-input {
-      width: 100%;
-      padding: 12px;
-      border: 1px solid #d1d5db;
-      border-radius: 6px;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }
-    .form-input:focus {
-      outline: none;
-      border-color: #000;
-      box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.1);
-    }
-    .input {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #d1d5db;
-      border-radius: 6px;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-      font-size: 14px;
-    }
-    .input:focus {
-      outline: none;
-      border-color: var(--color-accent);
-      box-shadow: 0 0 0 3px var(--color-focus-ring);
-    }
-    .table-row:hover {
-      background-color: #f7f4ef;
-    }
-    /* The light hover tint turned rows cream (with invisible light text) in
-       dark mode; lift to the dark subtle surface instead. */
-    html.dark .table-row:hover {
-      background-color: var(--color-bg-tertiary);
-    }
     .dropdown {
       position: relative;
       display: inline-block;
@@ -444,25 +243,6 @@
       opacity: 1;
       transform: translateY(0);
     }
-    /* Expanded hover area to prevent accidental closing */
-    .dropdown::after {
-      content: '';
-      position: absolute;
-      top: 0;
-      right: 0;
-      bottom: -10px;
-      left: 0;
-      z-index: 999;
-    }
-    .dropdown-content::before {
-      content: '';
-      position: absolute;
-      top: -10px;
-      right: 0;
-      left: 0;
-      height: 10px;
-      background: transparent;
-    }
     .dropdown-item {
       color: #374151;
       padding: 12px 16px;
@@ -487,18 +267,6 @@
       margin-right: 12px;
       text-align: center;
     }
-    .user-avatar {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background: transparent;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #1f2937;
-      font-weight: 400;
-      font-size: 14px;
-    }
     /* TomSelect: remove double border and align with form-input */
     .ts-wrapper.form-input { border: 0 !important; padding: 0 !important; background: transparent !important; }
     .ts-wrapper .ts-control { border: 1px solid #d1d5db !important; border-radius: 6px; min-height: 38px; }
@@ -509,174 +277,132 @@
   <!-- PhotoSwipe CSS -->
   <link rel="stylesheet" href="{{ base_path }}/assets/photoswipe/dist/photoswipe.css">
 </head>
-<body class="bg-gray-50">
+<body class="admin-shell">
+  {% from 'admin/_partials/icons.twig' import icon %}
+  {% set account_name = admin_name|default(session.admin_name|default(''))|default(trans('admin.header.admin_user')) %}
   {# Hook: admin_body_start - For banners at the very top of the admin panel #}
   {{ hook('admin_body_start', {'base_path': base_path}) }}
-  <!-- Header -->
-  <nav id="admin-header" class="border-b fixed w-full z-30 top-0">
-    <div class="px-4 sm:px-6 py-3 sm:py-4">
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex items-center min-w-0 flex-1">
-          <!-- Hamburger Menu Button (Mobile/Tablet) -->
-          <button id="sidebar-toggle" class="lg:hidden -ml-2 mr-2 w-11 h-11 inline-flex items-center justify-center shrink-0 rounded-md text-gray-600 hover:text-black hover:bg-gray-100 transition-colors" aria-label="{{ trans('admin.sidebar.open_menu', {}, 'Open menu') }}" aria-controls="sidebar">
-            <i class="fas fa-bars"></i>
-          </button>
-          
-          {% if logo_type == 'image' and (site_logo or site_logo_dark) %}
-            {% set admin_logo = site_logo_dark|default(site_logo, true) %}
-            <img src="{% if admin_logo starts with '/' %}{{ base_path }}{% endif %}{{ admin_logo }}" alt="{{ site_title|default('Cimaise')|e }}" class="admin-logo h-7 w-auto mr-3 shrink-0{% if not site_logo_dark %} admin-logo-plate{% endif %}">
-          {% else %}
-            <i class="fas fa-camera text-2xl text-black mr-3 shrink-0"></i>
-            <h1 class="font-serif text-xl sm:text-2xl font-medium text-black tracking-tight truncate min-w-0">{{ site_title|default('Cimaise') }}</h1>
-          {% endif %}
-          <span class="ml-3 hidden lg:inline self-center text-[11px] leading-none text-gray-400 font-normal border border-gray-200 rounded px-1.5 py-0.5" title="{{ trans('admin.version_label', {}, 'Application version') }}">v{{ app_version|default('1.0.0') }}</span>
-        </div>
-        
-        <!-- User Administration Area -->
-        <div class="flex items-center gap-2 sm:gap-6 shrink-0">
-          <!-- Dark-mode toggle -->
-          <button type="button" id="admin-theme-toggle" class="w-11 h-11 inline-flex items-center justify-center rounded-md text-gray-600 hover:text-black hover:bg-gray-100 transition-colors" title="{{ trans('admin.header.toggle_theme', {}, 'Toggle dark mode') }}" aria-label="{{ trans('admin.header.toggle_theme', {}, 'Toggle dark mode') }}">
-            <i class="fas fa-moon"></i>
-          </button>
-
-          <!-- Frontend Link -->
-          {# nosemgrep: generic.html-templates.security.var-in-href.var-in-href -- base_path is dirname(SCRIPT_NAME): empty or an absolute path, never a URL scheme #}
-          <a href="{{ base_path }}/" target="_blank" class="min-h-[44px] px-2 rounded-md text-gray-600 hover:text-black transition-colors flex items-center space-x-2" title="{{ trans('admin.header.view_frontend') }}">
-            <i class="fas fa-external-link-alt"></i>
-            <span class="hidden md:inline text-sm">{{ trans('admin.header.frontend') }}</span>
-          </a>
-          
-          <!-- User Dropdown -->
-          <div class="dropdown">
-            <button class="flex items-center space-x-3 text-gray-700 hover:text-black transition-colors cursor-pointer">
-              <!-- User Avatar -->
-              <div class="user-avatar">
-                {% if session.admin_name %}
-                  {{ session.admin_name|split(' ')|map(name => name|first)|join('')|upper|e }}
-                {% else %}
-                  <i class="fas fa-user"></i>
-                {% endif %}
-              </div>
-              
-              <!-- User Info -->
-              <div class="hidden md:block text-left">
-                <div class="text-sm font-medium">
-                  {% if session.admin_name %}
-                    {{ session.admin_name|e }}
-                  {% else %}
-                    {{ trans('admin.header.admin_user') }}
-                  {% endif %}
-                </div>
-                <div class="text-xs text-gray-500">
+  <header id="admin-header">
+    <button id="sidebar-toggle" class="icon-button lg:hidden" aria-label="{{ trans('admin.sidebar.open_menu') }}" aria-expanded="false" aria-controls="sidebar"><i class="fas fa-bars"></i></button>
+    <a class="admin-brand" href="{{ base_path }}/admin" data-spa-link>
+      {% if logo_type == 'image' and (site_logo or site_logo_dark) %}
+        {% set admin_logo = site_logo|default(site_logo_dark) %}
+        <img src="{% if admin_logo starts with '/' %}{{ base_path }}{% endif %}{{ admin_logo }}" alt="{{ site_title|default('Cimaise') }}" class="admin-logo{% if site_logo_dark %} logo-light{% endif %}">
+        {% if site_logo_dark %}
+          <img src="{% if site_logo_dark starts with '/' %}{{ base_path }}{% endif %}{{ site_logo_dark }}" alt="{{ site_title|default('Cimaise') }}" class="admin-logo logo-dark">
+        {% endif %}
+      {% else %}
+        {{ icon('mark', 32) }}<span>Cimaise</span>
+      {% endif %}
+    </a>
+    <div class="header-tools">
+      <button id="nav-collapse" class="icon-button" aria-label="{{ trans('admin.sidebar.collapse') }}" aria-expanded="true" aria-controls="sidebar">{{ icon('panel') }}</button>
+      <button id="nav-search" aria-haspopup="dialog" aria-label="{{ trans('admin.header.search_pages') }}">
+        {{ icon('search', 18) }}<span>{{ trans('admin.header.search_pages') }}</span><kbd>⌘ K</kbd>
+      </button>
+      <a href="{{ base_path }}/" target="_blank" rel="noopener" class="site-link" title="{{ trans('admin.header.view_frontend') }}" aria-label="{{ trans('admin.dashboard.view_site') }}">
+        <span>{{ trans('admin.dashboard.view_site') }}</span>{{ icon('external', 17) }}
+      </a>
+      <button type="button" id="admin-theme-toggle" class="icon-button" aria-label="{{ trans('admin.header.toggle_theme') }}" title="{{ trans('admin.header.toggle_theme') }}">
+        {{ icon('moon') }}{{ icon('sun') }}
+      </button>
+      <div class="dropdown">
+        <button id="account-toggle" aria-expanded="false" aria-controls="account-menu" aria-label="{{ account_name }}">
+          <span class="user-avatar">{{ account_name|split(' ')|map(name => name|first)|join('')|slice(0, 2)|upper }}</span>
+          <i class="fas fa-chevron-down"></i>
+        </button>
+        <!-- Dropdown Menu -->
+        <div class="dropdown-content" id="account-menu">
+          <!-- User Info Header -->
+          <div class="px-4 py-3 border-b border-gray-100 bg-gray-50">
+            <div class="flex items-center space-x-3">
+              <div class="user-avatar">{{ account_name|slice(0, 1)|upper }}</div>
+              <div>
+                <div class="font-medium text-gray-900">{{ account_name }}</div>
+                <div class="text-sm text-gray-500">
                   {% if session.admin_email %}
                     {{ session.admin_email|e }}
                   {% else %}
                     {{ trans('admin.header.administrator') }}
                   {% endif %}
                 </div>
-              </div>
-              
-              <i class="fas fa-chevron-down text-xs"></i>
-            </button>
-            
-            <!-- Dropdown Menu -->
-            <div class="dropdown-content">
-              <!-- User Info Header -->
-              <div class="px-4 py-3 border-b border-gray-100 bg-gray-50">
-                <div class="flex items-center space-x-3">
-                  <div class="user-avatar">
-                    {% if session.admin_name %}
-                      {{ session.admin_name|split(' ')|map(name => name|first)|join('')|upper|e }}
-                    {% else %}
-                      <i class="fas fa-user"></i>
-                    {% endif %}
-                  </div>
-                  <div>
-                    <div class="font-medium text-gray-900">
-                      {% if session.admin_name %}
-                        {{ session.admin_name|e }}
-                      {% else %}
-                        {{ trans('admin.header.admin_user') }}
-                      {% endif %}
-                    </div>
-                    <div class="text-sm text-gray-500">
-                      {% if session.admin_email %}
-                        {{ session.admin_email|e }}
-                      {% else %}
-                        {{ trans('admin.header.administrator') }}
-                      {% endif %}
-                    </div>
-                    <div class="text-xs text-gray-400 mt-1">
-                      <i class="fas fa-shield-alt mr-1"></i>{{ session.admin_role|default('admin')|title|e }}
-                    </div>
-                  </div>
+                <div class="text-xs text-gray-400 mt-1">
+                  <i class="fas fa-shield-alt mr-1"></i>{{ session.admin_role|default('admin')|title|e }}
                 </div>
               </div>
-              
-              <!-- Menu Items -->
-              <a href="#" data-action="open-profile-modal" class="dropdown-item">
-                <i class="fas fa-user-edit"></i>
-                <div>
-                  <div class="font-medium">{{ trans('admin.profile.my_profile') }}</div>
-                  <div class="text-xs text-gray-500">{{ trans('admin.profile.edit_personal_info') }}</div>
-                </div>
-              </a>
-
-              <a href="#" data-action="open-password-modal" class="dropdown-item">
-                <i class="fas fa-key"></i>
-                <div>
-                  <div class="font-medium">{{ trans('admin.profile.change_password') }}</div>
-                  <div class="text-xs text-gray-500">{{ trans('admin.profile.update_credentials') }}</div>
-                </div>
-              </a>
-
-              <div class="border-t border-gray-100 my-1"></div>
-
-              <a href="{{ base_path }}/admin/users" class="dropdown-item">
-                <i class="fas fa-users-cog"></i>
-                <div>
-                  <div class="font-medium">{{ trans('admin.users.title') }}</div>
-                  <div class="text-xs text-gray-500">{{ trans('admin.users.manage_all') }}</div>
-                </div>
-              </a>
-
-              <a href="{{ base_path }}/admin/settings" class="dropdown-item">
-                <i class="fas fa-cog"></i>
-                <div>
-                  <div class="font-medium">{{ trans('admin.system.settings') }}</div>
-                  <div class="text-xs text-gray-500">{{ trans('admin.system.configure') }}</div>
-                </div>
-              </a>
-
-              <div class="border-t border-gray-100 my-1"></div>
-
-              <form method="post" action="{{ base_path }}/admin/logout" class="m-0">
-                <input type="hidden" name="csrf" value="{{ csrf }}">
-                <button type="submit" class="dropdown-item text-red-600 hover:bg-red-50 w-full text-left border-0 bg-transparent cursor-pointer">
-                  <i class="fas fa-sign-out-alt"></i>
-                  <div>
-                    <div class="font-medium">{{ trans('admin.logout') }}</div>
-                    <div class="text-xs text-red-400">{{ trans('admin.logout.exit') }}</div>
-                  </div>
-                </button>
-              </form>
             </div>
           </div>
+
+          <!-- Menu Items -->
+          <a href="#" data-action="open-profile-modal" class="dropdown-item">
+            <i class="fas fa-user-edit"></i>
+            <div>
+              <div class="font-medium">{{ trans('admin.profile.my_profile') }}</div>
+              <div class="text-xs text-gray-500">{{ trans('admin.profile.edit_personal_info') }}</div>
+            </div>
+          </a>
+
+          <a href="#" data-action="open-password-modal" class="dropdown-item">
+            <i class="fas fa-key"></i>
+            <div>
+              <div class="font-medium">{{ trans('admin.profile.change_password') }}</div>
+              <div class="text-xs text-gray-500">{{ trans('admin.profile.update_credentials') }}</div>
+            </div>
+          </a>
+
+          <div class="border-t border-gray-100 my-1"></div>
+
+          <a href="{{ base_path }}/admin/users" class="dropdown-item">
+            <i class="fas fa-users-cog"></i>
+            <div>
+              <div class="font-medium">{{ trans('admin.users.title') }}</div>
+              <div class="text-xs text-gray-500">{{ trans('admin.users.manage_all') }}</div>
+            </div>
+          </a>
+
+          <a href="{{ base_path }}/admin/settings" class="dropdown-item">
+            <i class="fas fa-cog"></i>
+            <div>
+              <div class="font-medium">{{ trans('admin.system.settings') }}</div>
+              <div class="text-xs text-gray-500">{{ trans('admin.system.configure') }}</div>
+            </div>
+          </a>
+
+          <div class="border-t border-gray-100 my-1"></div>
+
+          <form method="post" action="{{ base_path }}/admin/logout" class="m-0">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="dropdown-item text-red-600 hover:bg-red-50 w-full text-left border-0 bg-transparent cursor-pointer">
+              <i class="fas fa-sign-out-alt"></i>
+              <div>
+                <div class="font-medium">{{ trans('admin.logout') }}</div>
+                <div class="text-xs text-red-400">{{ trans('admin.logout.exit') }}</div>
+              </div>
+            </button>
+          </form>
         </div>
       </div>
     </div>
-  </nav>
-
+  </header>
+  <dialog id="page-finder" aria-label="{{ trans('admin.header.search_pages') }}">
+    <div class="finder-field">
+      {{ icon('search') }}
+      <input type="search" autocomplete="off" placeholder="{{ trans('admin.header.search_pages') }}" aria-label="{{ trans('admin.header.search_pages') }}">
+      <button type="button" aria-label="{{ trans('admin.common.close') }}"><i class="fas fa-times"></i></button>
+    </div>
+    <nav aria-label="{{ trans('admin.sidebar.navigation') }}"></nav>
+    <p hidden role="status">{{ trans('admin.header.no_pages') }}</p>
+  </dialog>
   <div class="flex pt-16 relative">
     <!-- Sidebar Overlay (Mobile/Tablet) -->
     <div id="sidebar-overlay" class="fixed inset-0 bg-black bg-opacity-50 z-40 lg:hidden hidden"></div>
     
     <!-- Sidebar -->
-    <div id="sidebar" class="fixed top-0 left-0 lg:sticky lg:top-16 w-64 border-r h-screen lg:h-[calc(100vh-4rem)] overflow-y-auto overscroll-contain transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out z-50 lg:z-auto">
-      <div class="p-6">
+    <div id="sidebar" class="fixed top-0 left-0 lg:sticky lg:top-16 shrink-0 border-r h-screen lg:h-[calc(100vh-4rem)] overflow-y-auto overscroll-contain transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out z-50 lg:z-auto">
+      <div class="sidebar-inner">
         <!-- Close Button (Mobile/Tablet) -->
         <div class="lg:hidden flex justify-end mb-4">
-          <button id="sidebar-close" class="p-2 rounded-md text-gray-600 hover:text-black hover:bg-gray-100 transition-colors">
+          <button id="sidebar-close" type="button" aria-label="{{ trans('admin.common.close') }}" class="p-2 rounded-md text-gray-600 hover:text-black hover:bg-gray-100 transition-colors">
             <i class="fas fa-times"></i>
           </button>
         </div>
@@ -709,6 +435,9 @@
             <a href="{{ base_path }}/admin/tags" class="sidebar-link" data-spa-link>
               <i class="fas fa-tags"></i><span class="nav-text"><span class="nav-title">{{ trans('admin.sidebar.tags') }}</span><span class="nav-sub">{{ trans('admin.sidebar.tags_sub') }}</span></span>
             </a>
+            {% if session.admin_role|default('admin') == 'admin' %}
+            <a href="{{ base_path }}/admin/appearance" class="sidebar-link"><i class="fas fa-sliders-h"></i><span class="nav-text"><span class="nav-title">{{ trans('admin.appearance.appearance') }}</span><span class="nav-sub">{{ trans('admin.sidebar.appearance_sub') }}</span></span></a>
+            {% endif %}
             <a href="{{ base_path }}/admin/templates" class="sidebar-link" data-spa-link>
               <i class="fas fa-palette"></i><span class="nav-text"><span class="nav-title">{{ trans('admin.sidebar.templates') }}</span><span class="nav-sub">{{ trans('admin.sidebar.templates_sub') }}</span></span>
             </a>
@@ -814,11 +543,15 @@
         </div>
         {# Hook: admin_sidebar_after - After all sidebar sections #}
         {{ do_action('admin_sidebar_after', {base_path: base_path}) }}
+        <div class="admin-install">
+          {{ icon('website') }}
+          <div><strong>{{ site_title|default('Cimaise') }}</strong><span>Cimaise v{{ app_version }}</span></div>
+        </div>
       </div>
     </div>
 
     <!-- Main Content -->
-    <div class="flex-1 lg:flex-1 min-w-0 overflow-x-hidden">
+    <div class="flex-1 min-w-0 overflow-x-hidden admin-workspace">
       <main class="p-4 lg:p-8 max-w-full" id="main-content">
         <div id="image-job-progress" hidden class="card mb-4 p-4" role="status" aria-live="polite">
           <div data-job-text class="text-sm mb-2"></div>
@@ -883,7 +616,7 @@
           <h2 id="admin-section-title"></h2>
           <nav id="admin-section-tabs" aria-label="{{ trans('admin.sidebar.section_tools') }}"></nav>
         </section>
-        <div id="page-content">
+        <div id="page-content" data-empty="{{ trans('admin.workspace.empty') }}">
           {% block content %}{% endblock %}
         </div>
       </main>
@@ -967,7 +700,7 @@
     </div>
   </div>
 
-  <script src="{{ base_path }}/assets/js/admin-navigation.js?v={{ app_version|e('html_attr') }}" defer nonce="{{ csp_nonce() }}"></script>
+  <script src="{{ base_path }}/assets/js/admin-navigation.js?v={{ app_version|e('html_attr') }}-3" defer nonce="{{ csp_nonce() }}"></script>
   <script nonce="{{ csp_nonce() }}">
 
     // Simple toast helper
@@ -980,7 +713,7 @@
       // is via style.backgroundColor and the timeout below.
       const tone = 'text-white';
       inner.className = 'px-4 py-3 rounded-lg shadow-lg text-sm font-medium ' + tone;
-      inner.style.backgroundColor = type === 'error' ? '#b4452f' : (type === 'success' ? '#1c322d' : '#1c322d');
+      inner.style.backgroundColor = type === 'error' ? '#b4452f' : '#3730a3';
       // Error toasts are announced assertively; others politely.
       box.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
       // Toggle visibility/opacity (not Tailwind `hidden`/display:none) so the
@@ -1101,13 +834,6 @@
     // appear to "stop working". Bind once via a global guard + delegated
     // document listener; later re-runs only re-sync the icon and return.
     (function(){
-      function syncThemeIcon(){
-        var btn = document.getElementById('admin-theme-toggle');
-        if (!btn) return;
-        var i = btn.querySelector('i');
-        if (i) i.className = document.documentElement.classList.contains('dark') ? 'fas fa-sun' : 'fas fa-moon';
-      }
-      syncThemeIcon();
       if (window.__adminThemeToggleBound) return;
       window.__adminThemeToggleBound = true;
       document.addEventListener('click', function(e){
@@ -1115,7 +841,7 @@
         if (!btn) return;
         var dark = document.documentElement.classList.toggle('dark');
         try { localStorage.setItem('cimaise-admin-theme', dark ? 'dark' : 'light'); } catch(err){}
-        syncThemeIcon();
+
       });
     })();
 
@@ -1180,56 +906,24 @@
     // Re-init flash messages after SPA navigation
     window.initFlashMessages = initFlashMessages;
 
-    // Enhanced dropdown behavior with delays and expanded hover areas
+    // The trigger and menu survive SPA transitions.
     document.addEventListener('DOMContentLoaded', function() {
-      const dropdown = document.querySelector('.dropdown');
-      const dropdownContent = document.querySelector('.dropdown-content');
-      let showTimeout;
-      let hideTimeout;
-      
-      if (dropdown && dropdownContent) {
-        // Function to show dropdown
-        function showDropdown() {
-          clearTimeout(hideTimeout);
-          showTimeout = setTimeout(() => {
-            dropdownContent.classList.add('show');
-          }, 100); // Small delay to prevent accidental opening
-        }
-        
-        // Function to hide dropdown
-        function hideDropdown() {
-          clearTimeout(showTimeout);
-          hideTimeout = setTimeout(() => {
-            dropdownContent.classList.remove('show');
-          }, 300); // Longer delay to prevent accidental closing
-        }
-        
-        // Mouse events for dropdown button
-        dropdown.addEventListener('mouseenter', showDropdown);
-        dropdown.addEventListener('mouseleave', hideDropdown);
-        
-        // Mouse events for dropdown content (to keep it open when hovering over menu)
-        dropdownContent.addEventListener('mouseenter', () => {
-          clearTimeout(hideTimeout);
-          clearTimeout(showTimeout);
-        });
-        
-        dropdownContent.addEventListener('mouseleave', hideDropdown);
-        
-        // Click outside to close
-        document.addEventListener('click', function(e) {
-          if (!dropdown.contains(e.target)) {
-            clearTimeout(showTimeout);
-            clearTimeout(hideTimeout);
-            dropdownContent.classList.remove('show');
-          }
-        });
-        
-        // Prevent dropdown from closing when clicking inside
-        dropdown.addEventListener('click', function(e) {
-          e.stopPropagation();
-        });
+      const trigger = document.getElementById('account-toggle');
+      const menu = document.getElementById('account-menu');
+      function toggle(open) {
+        menu.classList.toggle('show', open);
+        trigger.setAttribute('aria-expanded', String(open));
       }
+      trigger.addEventListener('click', () => toggle(!menu.classList.contains('show')));
+      document.addEventListener('click', event => {
+        if (!trigger.contains(event.target)) toggle(false);
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && menu.classList.contains('show')) {
+          toggle(false);
+          trigger.focus();
+        }
+      });
     });
 
     // SPA Navigation System
@@ -1251,6 +945,8 @@
       
       function openSidebar() {
         sidebar.classList.remove('-translate-x-full');
+        sidebarToggle.setAttribute('aria-expanded', 'true');
+        sidebarClose.focus();
         sidebarOverlay.classList.remove('hidden');
         document.body.classList.add('overflow-hidden'); // Prevent background scrolling
         document.body.classList.add('sidebar-open'); // Shift fixed bottom bars
@@ -1258,11 +954,18 @@
 
       function closeSidebar() {
         sidebar.classList.add('-translate-x-full');
+        sidebarToggle.setAttribute('aria-expanded', 'false');
         sidebarOverlay.classList.add('hidden');
         document.body.classList.remove('overflow-hidden');
         document.body.classList.remove('sidebar-open');
       }
       
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && document.body.classList.contains('sidebar-open')) {
+          closeSidebar();
+          sidebarToggle.focus();
+        }
+      });
       // Mobile sidebar toggle events
       if (sidebarToggle) {
         sidebarToggle.addEventListener('click', openSidebar);
@@ -1402,6 +1105,8 @@
               if (load !== latestLoad) return;
               window.AdminPageScope.leave();
               pageContent.innerHTML = content.innerHTML;
+              window.AdminNavigation?.initLists?.();
+              if (doc.title) document.title = doc.title;
 
               // Run the page's scripts in order, wait for externals, then init
               (async () => {

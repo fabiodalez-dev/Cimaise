@@ -113,6 +113,26 @@ PHP);
         self::assertFileDoesNotExist($this->site->root . '/version.json.new');
     }
 
+    public function testAMissingMigrationCannotBeMaskedByAnOldLocalCopy(): void
+    {
+        $this->site->database()->exec('ALTER TABLE analytics_pageviews DROP COLUMN view_id');
+        $this->copyAnalyticsMigration();
+        $result = $this->update();
+        self::assertFalse($result['success']);
+        self::assertStringContainsString('migrate_1.5.2_sqlite.sql', $result['error']);
+        self::assertFalse($this->hasTable('probe_160'));
+        self::assertSame([], $this->migrations());
+        self::assertSame('1.5.0', $this->version());
+    }
+
+    public function testAnEmptyMigrationDoesNotAdvanceTheVersion(): void
+    {
+        $this->put('database/migrations/migrate_1.6.0_sqlite.sql', '');
+        self::assertFalse($this->update()['success']);
+        self::assertSame('1.5.0', $this->version());
+        self::assertSame([], $this->migrations());
+    }
+
     public function testAFailedMigrationPutsEveryFileBack(): void
     {
         $this->put('database/migrations/migrate_1.6.0_sqlite.sql', "CREATE TABLE probe_160 (id INTEGER PRIMARY KEY);\nINSERT INTO nowhere VALUES (1);\n");
@@ -361,6 +381,52 @@ PHP);
         self::assertSame('fingerprint', $this->repair());
         self::assertTrue($this->hasTable('probe_160'));
         self::assertFalse($this->hasTable('probe_140'));
+    }
+
+    private function copyAnalyticsMigration(): void
+    {
+        $path = '/database/migrations/migrate_1.5.2_sqlite.sql';
+        copy(dirname(__DIR__, 2) . $path, $this->site->root . $path);
+    }
+
+    public function testMissingSchemaIsRepairedWithoutAnyUpdateLogs(): void
+    {
+        $this->setVersion('1.5.2');
+        $db = $this->site->database();
+        $db->exec('ALTER TABLE analytics_pageviews DROP COLUMN view_id');
+        $this->copyAnalyticsMigration();
+        self::assertSame('fingerprint', $this->repair());
+        self::assertContains('view_id', array_column($db->query('PRAGMA table_info(analytics_pageviews)')->fetchAll(PDO::FETCH_ASSOC), 'name'));
+        self::assertSame(['1.5.2'], $this->migrations());
+        self::assertSame('fingerprint', $this->repair());
+        self::assertSame(['1.5.2'], $this->migrations());
+    }
+
+    public function testARecordedMigrationCannotHideAnIncompleteSchema(): void
+    {
+        $this->setVersion('1.5.2');
+        $this->copyAnalyticsMigration();
+        $db = $this->site->database();
+        $db->exec('ALTER TABLE analytics_pageviews DROP COLUMN view_id');
+        $db->exec("INSERT INTO migrations (version,filename,batch) VALUES ('1.5.2','migrate_1.5.2_sqlite.sql',1)");
+        self::assertSame('', $this->repair());
+        self::assertFileExists($this->site->root . '/storage/tmp/.migrations-checked.failed');
+    }
+
+    public function testManualUpgradeUsesTheLastVerifiedVersionForPendingChanges(): void
+    {
+        $this->setVersion('1.5.2');
+        [$exit, $output] = $this->site->php(<<<'PHP'
+$db = new App\Support\Database(database: __DIR__ . '/database/database.sqlite', isSqlite: true);
+file_put_contents(__DIR__ . '/storage/tmp/.migrations-checked', App\Support\Updater::migrationFingerprint($db, __DIR__));
+PHP);
+        self::assertSame(0, $exit, $output);
+        $this->simulateInterruptedUpdate();
+        $this->site->database()->exec('DELETE FROM update_logs');
+        self::assertSame('fingerprint', $this->repair());
+        self::assertTrue($this->hasTable('probe_160'));
+        self::assertFalse($this->hasTable('probe_140'));
+        self::assertSame(['1.6.0'], $this->migrations());
     }
 
     public function testAFreshSiteWithoutHistoryRunsNothing(): void

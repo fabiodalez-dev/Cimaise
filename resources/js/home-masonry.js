@@ -26,53 +26,11 @@ import { getBasePath, normalizeBasePath } from './utils/base-path.js';
     return sources.join(', ');
   }
 
-  /**
-   * Calculate and set the optimal grid height so that CSS column-fill: auto
-   * distributes items across ALL columns (prevents empty rightmost columns).
-   */
-  function balanceColumns(grid) {
-    const cols = parseInt(getComputedStyle(grid).columnCount, 10) || 1;
-    const items = grid.querySelectorAll('.masonry-item');
-    if (items.length === 0 || items.length <= cols) return;
-
-    // Reset height so items flow naturally for measurement
-    grid.style.height = '';
-
-    const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
-    const gridWidth = grid.offsetWidth;
-    const colWidth = (gridWidth - gap * (cols - 1)) / cols;
-
-    // marginBottom is uniform across items (set by CSS) — read it once instead
-    // of calling getComputedStyle() for every item inside the loop.
-    const mb = parseFloat(getComputedStyle(items[0]).marginBottom) || 0;
-
-    // Calculate total visual height from aspect ratios (no layout thrash)
-    let totalHeight = 0;
-    items.forEach(item => {
-      const img = item.querySelector('img');
-      const w = parseFloat(img?.getAttribute('width')) || 1;
-      const h = parseFloat(img?.getAttribute('height')) || 1;
-      totalHeight += (colWidth * h / w) + mb;
-    });
-
-    // Optimal height = total / cols, with a small buffer for rounding
-    const optimalHeight = Math.ceil(totalHeight / cols) + 2;
-    grid.style.height = optimalHeight + 'px';
-  }
-
   onReady(() => {
     document.documentElement.classList.add('no-lenis');
 
     const grid = document.querySelector('.masonry-grid');
     if (!grid) return;
-
-    // Balance columns on load and resize
-    balanceColumns(grid);
-    let resizeTimer;
-    window.addEventListener('resize', () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => balanceColumns(grid), 150);
-    });
 
     const config = window.homeLoaderConfig || null;
     if (!config || !config.hasMore) {
@@ -192,8 +150,6 @@ import { getBasePath, normalizeBasePath } from './utils/base-path.js';
           loader.hasMore = false;
           loader.disconnect();
         }
-        // Rebalance columns after new images are added
-        balanceColumns(grid);
         setLoading(false);
       }
     };

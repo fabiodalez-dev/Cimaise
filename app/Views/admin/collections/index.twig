@@ -21,7 +21,8 @@
       <p class="text-sm text-gray-500">{{ trans('admin.collections.empty_hint', [], 'Create one and start adding photos from your albums.') }}</p>
     </div>
   {% else %}
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <input type="search" class="input" data-filter-items=".collection-list > .card" placeholder="{{ trans('admin.workspace.find') }}" aria-label="{{ trans('admin.workspace.find') }}">
+  <div class="collection-list grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {% for c in collections %}
         <div class="card p-4 flex flex-col gap-3">
           <div class="flex items-start justify-between gap-3">

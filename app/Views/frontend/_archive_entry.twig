@@ -1,0 +1,42 @@
+{% set index = offset + loop.index %}
+{% set featured = ap.rhythm is defined and loop.index0 % ap.rhythm == 0 %}
+{% set lead = index == 1 or (gallery_page|default(1) > 1 and loop.first and archive != 'filmstrip') %}
+{% set locked = album.is_locked|default(false) %}
+{% set gated = album.is_nsfw and not is_admin|default(false) and not nsfw_consent|default(false) %}
+{% set photo = album.cover_image %}
+{% set url = base_path ~ '/album/' ~ album.slug %}
+{% set date = ap.dateSource|default('')=='published' ? album.published_at : album.shoot_date|default(album.published_at|default('')) %}
+<article class="archive-entry"{% if featured %} data-large{% endif %} data-album-id="{{ album.id }}" data-album-slug="{{ album.slug }}">
+  <a class="archive-link" href="{{ url }}" aria-label="{{ album.title }}" data-action="open-album" data-album-title="{{ album.title|e('html_attr') }}" data-album-url="{{ url }}"
+     data-nsfw="{{ gated ? 1 : 0 }}" data-password-protected="{{ album.is_password_protected ? 1 : 0 }}">
+    <div class="archive-image">
+      {% if locked or gated %}
+        {% set blur = photo.blur_path|default('/media/blur-placeholder.jpg') %}
+        <img src="{{ blur starts with '/' ? base_path ~ blur : blur }}" class="nsfw-blur" alt="" width="600" height="400" loading="lazy" decoding="async">
+        <span class="archive-gate"><i aria-hidden="true" class="fas {{ locked ? 'fa-lock' : 'fa-eye-slash' }}"></i>
+          {{ locked ? trans('album.password_protected') : trans('album.nsfw_warning_short') }}</span>
+      {% else %}
+        {% include 'frontend/_folio_cover.twig' %}
+        {% if album.is_password_protected %}<i class="fas fa-lock archive-lock" aria-label="{{ trans('album.password_protected') }}"></i>{% endif %}
+      {% endif %}
+    </div>
+    {% if ap.numbers|default('index')!='off' %}<span class="archive-number" aria-hidden="true">{{ '%02d'|format(index) }}{% if ap.numbers|default('')=='total' %} / {{ gallery_total|default(offset + albums|length) }}{% endif %}</span>{% endif %}
+    <div class="archive-copy">
+      <h3>{{ ap.source|default('')=='caption' and not locked and not gated ? album.excerpt|default(album.title)|striptags : album.title }}</h3>
+      {% if ap.excerpt|default('on')!='off' and ap.source|default('')!='caption' and not locked and not gated and album.excerpt and (archive in ['classic','editorial-index','chronicle','panorama','split-showcase'] or (archive == 'filmstrip' and loop.length == 1 and not locked and not gated)) %}<p>{{ album.excerpt|striptags }}</p>{% endif %}
+    </div>
+    <div class="archive-spec">
+      {% if date and ap.year|default('on')!='off' %}<time datetime="{{ date }}">{% if ap.dateFormat|default('')=='full' %}{{ date|date_format }}{% elseif ap.dateFormat|default('')=='month' %}{{ date|date('m/Y') }}{% else %}{{ date|date('Y') }}{% endif %}</time>{% endif %}
+      {% set shown = album.images_count|default(0) %}
+      {% if shown and ap.count|default('on')!='off' %}<span>{{ trans(shown == 1 ? 'album.photo_count_one' : 'album.photo_count', {count:shown}) }}</span>{% endif %}
+      {% set view = page_texts.view_button_text|default('') %}
+      <span aria-hidden="true" class="archive-go">{% if view not in ['','View','Vedi','Voir'] %}<span class="archive-view">{{ view }}</span> {% endif %}↗</span>
+    </div>
+  </a>
+  {% if archive in ['classic','chronicle','editorial-index'] and (album.category_slug or album.tags|length) %}
+    <div class="archive-topics">
+      {% if album.category_slug and ap.category|default('on')!='off' %}<a href="{{ base_path }}/category/{{ album.category_slug }}">{{ album.category_name }}</a>{% endif %}
+      {% for tag in (ap.tags|default('on')!='off'?album.tags:[])|slice(0,3) %}<a href="{{ base_path }}/tag/{{ tag.slug }}">#{{ tag.name }}</a>{% endfor %}
+    </div>
+  {% endif %}
+</article>

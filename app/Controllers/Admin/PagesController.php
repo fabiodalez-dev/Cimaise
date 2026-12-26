@@ -53,22 +53,22 @@ class PagesController extends BaseController
         $pages = [
             [
                 'slug' => 'home',
-                'title' => 'Home',
-                'description' => 'Homepage: hero section, gallery and albums carousel',
+                'title' => trans('admin.workspace.home'),
+                'description' => trans('admin.workspace.home_desc'),
                 'edit_url' => '/admin/pages/home',
                 'public_url' => '/',
             ],
             [
                 'slug' => 'about',
-                'title' => 'About',
-                'description' => 'About page: bio, photo, social links, contacts',
+                'title' => trans('admin.workspace.about'),
+                'description' => trans('admin.workspace.about_desc'),
                 'edit_url' => '/admin/pages/about',
                 'public_url' => '/' . $aboutSlug,
             ],
             [
                 'slug' => 'galleries',
-                'title' => 'Galleries',
-                'description' => 'Galleries page with advanced filters and text management',
+                'title' => trans('admin.workspace.galleries'),
+                'description' => trans('admin.workspace.galleries_desc'),
                 'edit_url' => '/admin/pages/galleries',
                 'public_url' => '/' . $galleriesSlug,
             ],
@@ -107,6 +107,7 @@ class PagesController extends BaseController
             'home.hero_enabled' => SettingsService::boolean($svc->get('home.hero_enabled', true), true),
             'home.hero_show_title' => SettingsService::boolean($svc->get('home.hero_show_title', true), true),
             'home.hero_show_text' => SettingsService::boolean($svc->get('home.hero_show_text', true), true),
+            'home.content_mode' => $svc->get('home.content_mode', (new \App\Services\Appearance($svc))->resolve('home','all')['profile'] === 'modern' ? 'albums' : 'photos'),
             'home.gallery_per_album' => (int)$svc->get('home.gallery_per_album', 0),
             'home.hero_title' => (string)($svc->get('home.hero_title', 'Portfolio') ?? 'Portfolio'),
             'home.hero_subtitle' => (string)($svc->get('home.hero_subtitle', 'A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.') ?? 'A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.'),
@@ -127,6 +128,8 @@ class PagesController extends BaseController
             'home.masonry_max_images' => (int)($svc->get('home.masonry_max_images', 0) ?? 0),
         ];
         return $this->view->render($response, 'admin/pages/home.twig', [
+            'covers' => array_column((new \App\Services\TemplateService($this->db))->previewAlbums(), 'path'),
+            'built_in_templates' => HomeTemplates::BUILT_IN,
             'settings' => $settings,
             'custom_home_templates' => HomeTemplates::custom(),
             'csrf' => $_SESSION['csrf'] ?? ''
@@ -150,15 +153,18 @@ class PagesController extends BaseController
         if (!in_array($homeTemplate, HomeTemplates::BUILT_IN, true) && HomeTemplates::find($homeTemplate) === null) {
             $homeTemplate = 'classic';
         }
-        $svc->set('home.template', $homeTemplate);
+        $values['home.template'] = $homeTemplate;
+        if (in_array($data['content_mode'] ?? null, ['albums', 'photos'], true)) {
+            $values['home.content_mode'] = $data['content_mode'];
+        }
 
         // Pure Masonry settings
         $masonryGapH = (int)($data['masonry_gap_h'] ?? 0);
         $masonryGapV = (int)($data['masonry_gap_v'] ?? 0);
         $masonryGapH = max(0, min(40, $masonryGapH)); // 0-40px (matches UI slider)
         $masonryGapV = max(0, min(40, $masonryGapV)); // 0-40px (matches UI slider)
-        $svc->set('home.masonry_gap_h', $masonryGapH);
-        $svc->set('home.masonry_gap_v', $masonryGapV);
+        $values['home.masonry_gap_h'] = $masonryGapH;
+        $values['home.masonry_gap_v'] = $masonryGapV;
 
         // Masonry columns per device
         $masonryColDesktop = (int)($data['masonry_col_desktop'] ?? 5);
@@ -167,48 +173,55 @@ class PagesController extends BaseController
         $masonryColDesktop = max(2, min(8, $masonryColDesktop)); // 2-8 columns (matches UI)
         $masonryColTablet = max(1, min(6, $masonryColTablet)); // 1-6 columns (matches UI)
         $masonryColMobile = max(1, min(4, $masonryColMobile)); // 1-4 columns
-        $svc->set('home.masonry_col_desktop', $masonryColDesktop);
-        $svc->set('home.masonry_col_tablet', $masonryColTablet);
-        $svc->set('home.masonry_col_mobile', $masonryColMobile);
+        $values['home.masonry_col_desktop'] = $masonryColDesktop;
+        $values['home.masonry_col_tablet'] = $masonryColTablet;
+        $values['home.masonry_col_mobile'] = $masonryColMobile;
 
         // Masonry layout mode (fullwidth or boxed)
         $masonryLayoutMode = (string)($data['masonry_layout_mode'] ?? 'fullwidth');
         if (!in_array($masonryLayoutMode, ['fullwidth', 'boxed'], true)) {
             $masonryLayoutMode = 'fullwidth';
         }
-        $svc->set('home.masonry_layout_mode', $masonryLayoutMode);
+        $values['home.masonry_layout_mode'] = $masonryLayoutMode;
 
         // Masonry max images (0 = no limit)
         $masonryMaxImages = (int)($data['masonry_max_images'] ?? 0);
         $masonryMaxImages = max(0, min(5000, $masonryMaxImages));
-        $svc->set('home.masonry_max_images', $masonryMaxImages);
+        $values['home.masonry_max_images'] = $masonryMaxImages;
 
         // Hero section (visibility toggle currently applies to the Classic homepage)
-        $svc->set('home.hero_enabled', isset($data['hero_enabled']));
-        $svc->set('home.hero_show_title', isset($data['hero_show_title']));
-        $svc->set('home.hero_show_text', isset($data['hero_show_text']));
-        $svc->set('home.gallery_per_album', max(0, min(100, (int)($data['gallery_per_album'] ?? 0))));
-        $svc->set('home.hero_title', trim((string)($data['hero_title'] ?? 'Portfolio')) ?: 'Portfolio');
-        $svc->set('home.hero_subtitle', trim((string)($data['hero_subtitle'] ?? '')));
+        $values['home.hero_enabled'] = isset($data['hero_enabled']);
+        $values['home.hero_show_title'] = isset($data['hero_show_title']);
+        $values['home.hero_show_text'] = isset($data['hero_show_text']);
+        $values['home.gallery_per_album'] = max(0, min(100, (int)($data['gallery_per_album'] ?? 0)));
+        $values['home.hero_title'] = trim((string)($data['hero_title'] ?? 'Portfolio')) ?: 'Portfolio';
+        $values['home.hero_subtitle'] = trim((string)($data['hero_subtitle'] ?? ''));
 
         // Albums carousel section
-        $svc->set('home.albums_title', trim((string)($data['albums_title'] ?? 'Latest Albums')) ?: 'Latest Albums');
-        $svc->set('home.albums_subtitle', trim((string)($data['albums_subtitle'] ?? '')));
+        $values['home.albums_title'] = trim((string)($data['albums_title'] ?? 'Latest Albums')) ?: 'Latest Albums';
+        $values['home.albums_subtitle'] = trim((string)($data['albums_subtitle'] ?? ''));
 
         // Empty state
-        $svc->set('home.empty_title', trim((string)($data['empty_title'] ?? 'No albums yet')) ?: 'No albums yet');
-        $svc->set('home.empty_text', trim((string)($data['empty_text'] ?? 'Check back soon for new work.')) ?: 'Check back soon for new work.');
+        $values['home.empty_title'] = trim((string)($data['empty_title'] ?? 'No albums yet')) ?: 'No albums yet';
+        $values['home.empty_text'] = trim((string)($data['empty_text'] ?? 'Check back soon for new work.')) ?: 'Check back soon for new work.';
 
         // Gallery scroll direction
         $scrollDirection = (string)($data['gallery_scroll_direction'] ?? 'vertical');
         if (!in_array($scrollDirection, ['vertical', 'horizontal'], true)) {
             $scrollDirection = 'vertical';
         }
-        $svc->set('home.gallery_scroll_direction', $scrollDirection);
+        $values['home.gallery_scroll_direction'] = $scrollDirection;
 
         // Gallery text section (sanitize HTML content to prevent XSS)
-        $svc->set('home.gallery_text_title', trim((string)($data['gallery_text_title'] ?? '')));
-        $svc->set('home.gallery_text_content', \App\Support\Sanitizer::html((string)($data['gallery_text_content'] ?? '')));
+        $values['home.gallery_text_title'] = trim((string)($data['gallery_text_title'] ?? ''));
+        $values['home.gallery_text_content'] = \App\Support\Sanitizer::html((string)($data['gallery_text_content'] ?? ''));
+
+        // Partial submissions must not reset other templates, including unchecked fields.
+        foreach (array_keys($values) as $key) {
+            $field = $key === 'home.template' ? 'home_template' : substr($key, 5);
+            if (!array_key_exists($field, $data) && !isset($data[$field . '_submitted'])) unset($values[$key]);
+        }
+        if ($values) $svc->setMany($values);
 
         // Invalidate home page cache and related caches
         $pageCache = new PageCacheService($svc, $this->db);
@@ -387,12 +400,8 @@ class PagesController extends BaseController
             $albumPageTemplates = [];
         }
 
-        // Get current filter settings for reference
-        $filterSettings = $this->getFilterSettings();
-
         return $this->view->render($response, 'admin/pages/galleries.twig', [
             'settings' => $settings,
-            'filter_settings' => $filterSettings,
             'templates' => $templates,
             'album_page_templates' => $albumPageTemplates,
             'galleries_page_templates' => $galleriesPageTemplates,
@@ -610,51 +619,6 @@ class PagesController extends BaseController
 
         $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.cookie_saved')];
         return $response->withHeader('Location', $this->redirect('/admin/pages/cookie'))->withStatus(302);
-    }
-
-    private function getFilterSettings(): array
-    {
-        $pdo = $this->db->pdo();
-
-        try {
-            $stmt = $pdo->prepare('SELECT setting_key, setting_value FROM filter_settings ORDER BY sort_order ASC');
-            $stmt->execute();
-            $rawSettings = $stmt->fetchAll(\PDO::FETCH_KEY_PAIR);
-
-            return [
-                'enabled' => (bool)($rawSettings['enabled'] ?? true),
-                'show_categories' => (bool)($rawSettings['show_categories'] ?? true),
-                'show_tags' => (bool)($rawSettings['show_tags'] ?? true),
-                'show_cameras' => (bool)($rawSettings['show_cameras'] ?? true),
-                'show_lenses' => (bool)($rawSettings['show_lenses'] ?? true),
-                'show_films' => (bool)($rawSettings['show_films'] ?? true),
-                'show_locations' => (bool)($rawSettings['show_locations'] ?? true),
-                'show_year' => (bool)($rawSettings['show_year'] ?? true),
-                'grid_columns_desktop' => (int)($rawSettings['grid_columns_desktop'] ?? 3),
-                'grid_columns_tablet' => (int)($rawSettings['grid_columns_tablet'] ?? 2),
-                'grid_columns_mobile' => (int)($rawSettings['grid_columns_mobile'] ?? 1),
-                'grid_gap' => $rawSettings['grid_gap'] ?? 'normal',
-                'animation_enabled' => (bool)($rawSettings['animation_enabled'] ?? true),
-                'animation_duration' => (float)($rawSettings['animation_duration'] ?? 0.6),
-            ];
-        } catch (\Exception) {
-            return [
-                'enabled' => true,
-                'show_categories' => true,
-                'show_tags' => true,
-                'show_cameras' => true,
-                'show_lenses' => true,
-                'show_films' => true,
-                'show_locations' => true,
-                'show_year' => true,
-                'grid_columns_desktop' => 3,
-                'grid_columns_tablet' => 2,
-                'grid_columns_mobile' => 1,
-                'grid_gap' => 'normal',
-                'animation_enabled' => true,
-                'animation_duration' => 0.6,
-            ];
-        }
     }
 
     /**

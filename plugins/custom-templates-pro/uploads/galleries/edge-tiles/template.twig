@@ -1,21 +1,9 @@
-<div class="edge-tiles">
-  {% if images|length > 0 %}
-    {% for image in images %}
-      {% set href = image.lightbox_url|default(image.url) %}
-      {% set img_src = image.fallback_src|default(image.url) %}
-      <a href="{% if href starts with '/' %}{{ base_path }}{{ href }}{% else %}{{ href }}{% endif %}"
-         class="pswp-link edge-tiles-item"
-         data-image-id="{{ image.id }}"
-         data-pswp-width="{{ image.width|default(1600) }}"
-         data-pswp-height="{{ image.height|default(1067) }}"
-         data-pswp-caption="{{ image.caption|default('')|e('html_attr') }}">
-        <img src="{% if img_src starts with '/' %}{{ base_path }}{{ img_src }}{% else %}{{ img_src }}{% endif %}"
-             alt="{{ image.alt_text|default(image.alt)|default('')|e('html_attr') }}"
-             loading="lazy"
-             decoding="async">
-      </a>
-    {% endfor %}
+{% set kind = 'edge-tiles' %}
+{% set sizes = '(min-width:1024px) 36vw, (min-width:640px) 50vw, 100vw' %}
+<div class="series-sheet edge-tiles" data-view="{{ kind }}">
+  {% for image in images %}
+    {% include 'frontend/_series_photo.twig' %}
   {% else %}
-    <p class="edge-tiles-empty">{{ trans('album.empty_message')|default('No images available.') }}</p>
-  {% endif %}
+    <p>{{ trans('album.empty_message') }}</p>
+  {% endfor %}
 </div>

@@ -1,138 +1,45 @@
-:root {
-  --ss-ink: #0c0d12;
-  --ss-muted: #5a5d66;
-  --ss-paper: #f6f4f1;
-  --ss-accent: #e87c5b;
-  --ss-card: #ffffff;
-  --ss-border: rgba(12, 13, 18, 0.06);
+.folio-album:has([data-edition="signal-stack"]) { background:#10110f; color:#f8f8f3; }
+[data-edition="signal-stack"] { --signal:#ccf65b; --folio-rule:#ffffff42; padding-bottom:clamp(24px,4vw,85px); }
+[data-edition="signal-stack"] > nav { color:#b5b6b0; }
+[data-edition="signal-stack"] > nav a:hover { color:white; }
+[data-edition="signal-stack"] .edition-opener {
+    grid-template-columns:minmax(0,1fr) auto; gap:1.5rem 2rem;
+    align-items:center; padding-bottom:1.2rem; border-bottom:1px solid var(--folio-rule); margin:2rem 0 1.25rem;
 }
-html.dark {
-  --ss-ink: #f5f5f5;
-  --ss-muted: #b5b5b5;
-  --ss-paper: #111;
-  --ss-accent: #e87c5b;
-  --ss-card: #151515;
-  --ss-border: rgba(255, 255, 255, 0.08);
+[data-edition="signal-stack"] .edition-copy { grid-area:1/1; }
+[data-edition="signal-stack"] .folio-title {
+    --font-headings:var(--font-body,system-ui); --font-headings-weight:800;
+    font-size:clamp(3.2rem,9vw,12rem); text-transform:uppercase; line-height:.92; letter-spacing:-.075em; color:#f8f8f3;
 }
-
-.ss-album {
-  background: var(--ss-paper);
-  padding: 3rem 1.5rem 4rem;
-  color: var(--ss-ink);
+[data-edition="signal-stack"] .edition-kicker:not(:empty) { color:var(--signal); margin-bottom:1.4rem; }
+[data-edition="signal-stack"] .edition-summary { grid-area:2/1; font-size:clamp(.94rem,1.15vw,1.3rem); }
+[data-edition="signal-stack"] .edition-count { grid-area:2/2; justify-self:end; }
+[data-edition="signal-stack"] .signal-jump { grid-area:1/2; align-self:end; color:var(--signal); width:clamp(48px,6.8vw,130px); justify-self:end; }
+[data-edition="signal-stack"] .signal-jump:hover { color:white; }
+[data-edition="signal-stack"] .social-btn { color:white; }
+[data-edition="signal-stack"] .social-btn:hover { color:var(--signal); }
+[data-edition="signal-stack"] #images-gallery { scroll-margin-top:calc(var(--header-height,76px) + 1rem); }
+[data-edition="signal-stack"] .edition-count,[data-view="signal"] .series-legend {
+    font:normal .77rem/1.3 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.09em;
 }
-
-.ss-hero {
-  max-width: 860px;
-  margin: 0 auto 2.5rem;
-  text-align: center;
+[data-view="signal"].series-sheet { --signal-gap:clamp(10px,1.2vw,24px); align-items:start; gap:calc(var(--signal-gap) * 1.3) var(--signal-gap); }
+[data-view="signal"] .series-legend { align-items:center; padding:.75rem 0 0; gap:1rem; }
+[data-view="signal"] .series-legend span:first-child { opacity:1; color:var(--signal); }
+[data-view="signal"] .series-legend::after { content:''; flex:1; height:1px; background:var(--folio-rule); }
+[data-view="signal"] .series-legend span:not(:first-child) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:75%; }
+@media(min-width:768px) {
+    [data-view="signal"].series-sheet { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    [data-view="signal"] .series-tile:is(:nth-child(10n+1),:nth-child(10n+7)) { grid-column:span 2; }
+    [data-view="signal"] .series-link { height:min(34vw,670px); aspect-ratio:auto; }
+    [data-view="signal"] .series-tile:is(:only-child,:last-child:nth-child(5n+1),:last-child:nth-child(5n+3)) { grid-column:1/-1; }
+    [data-view="signal"] .series-tile:only-child .series-link { height:65svh; }
+    [data-view="signal"] .series-tile:only-child .series-link img { object-fit:contain; }
 }
-
-.ss-kicker {
-  font-family: var(--font-captions), system-ui, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.25em;
-  font-size: 0.7rem;
-  color: var(--ss-muted);
-  margin-bottom: 1rem;
-}
-
-.ss-title {
-  font-family: var(--font-headings), serif;
-  font-size: clamp(2.5rem, 4vw, 3.75rem);
-  margin-bottom: 1rem;
-}
-
-.ss-excerpt {
-  font-size: 1.05rem;
-  line-height: 1.7;
-  color: var(--ss-muted);
-  font-family: var(--font-body), system-ui, sans-serif;
-}
-
-.ss-meta {
-  margin-top: 1.2rem;
-  font-size: 0.9rem;
-  color: var(--ss-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-family: var(--font-captions), system-ui, sans-serif;
-}
-
-.ss-dot {
-  color: var(--ss-accent);
-}
-
-.ss-grid {
-  column-count: var(--ss-cols-mobile);
-  column-gap: var(--ss-gap);
-  column-fill: balance;
-}
-
-@media (min-width: 768px) {
-  .ss-grid {
-    column-count: var(--ss-cols-tablet);
-  }
-}
-
-@media (min-width: 1100px) {
-  .ss-grid {
-    column-count: var(--ss-cols-desktop);
-  }
-}
-
-.ss-frame {
-  background: var(--ss-card);
-  border: 1px solid var(--ss-border);
-  box-shadow: 0 12px 24px rgba(12, 13, 18, 0.08);
-  overflow: hidden;
-  border-radius: 0;
-  break-inside: avoid;
-  margin-bottom: var(--ss-gap);
-  opacity: 0;
-  transform: translateY(20px);
-  transition: opacity 0.6s ease, transform 0.6s ease;
-}
-
-.ss-frame.is-visible {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.ss-link {
-  display: block;
-  text-decoration: none;
-  color: inherit;
-}
-
-.ss-img {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
-.ss-caption {
-  padding: 0.85rem 1rem 1.1rem;
-  font-size: 0.9rem;
-  color: var(--ss-muted);
-  font-family: var(--font-captions), system-ui, sans-serif;
-}
-
-@media (max-width: 768px) {
-  .ss-album {
-    padding: 2.5rem 1.25rem 3rem;
-  }
-  .ss-title {
-    font-size: 2rem;
-  }
-  .ss-excerpt {
-    font-size: 1rem;
-  }
-}
-
-@media (max-width: 640px) {
-  .ss-album .gallery-grid,
-  .ss-album .gallery-masonry {
-    grid-template-columns: 1fr !important;
-  }
+@media(max-width:767px) {
+    [data-edition="signal-stack"] .edition-opener { gap:1.25rem .75rem; margin-block:1.25rem; }
+    [data-edition="signal-stack"] .folio-title { font-size:clamp(2rem,11vw,5.25rem); }
+    [data-view="signal"].series-sheet { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    [data-view="signal"] .series-link { aspect-ratio:4/5; }
+    [data-view="signal"] .series-tile:is(:nth-child(3n+1),:last-child:nth-child(3n+2)) { grid-column:1/-1; }
+    [data-view="signal"] .series-tile:is(:nth-child(3n+1),:last-child:nth-child(3n+2)) .series-link { aspect-ratio:var(--ratio); }
 }

@@ -1,0 +1,90 @@
+{# A single image/link per photo, including on mobile and after a layout change. #}
+{% import 'frontend/_seo_macros.twig' as Seo %}
+{% import 'frontend/_caption.twig' as Caption %}
+{% import 'frontend/_image_macros.twig' as Img %}
+{% set target = image.lightbox_url|default(image.url|default('')) %}
+{% set fallback = image.fallback_src|default(image.url|default('')) %}
+{% set alt = Img.smart_alt(image, album, site_title)|trim %}
+{% set title = Seo.seo_title(image, album, site_title)|trim %}
+{% set details = {
+  title:image.caption, alt:alt, camera:image.custom_camera|default(image.camera_name),
+  lens:image.custom_lens|default(image.lens_name), film:image.custom_film|default(image.film_name),
+  developer:image.developer_name, lab:image.lab_name, location:image.location_name,
+  iso:image.iso, shutter:image.shutter_speed, aperture:image.aperture, 'focal-length':image.focal_length,
+  'exif-make':image.exif_make, 'exif-model':image.exif_model, 'exif-lens':image.exif_lens_model,
+  'gps-lat':image.gps_lat, 'gps-lng':image.gps_lng, 'date-original':image.date_original,
+  artist:image.artist, copyright:image.copyright
+} %}
+{% set number = '%02d'|format(loop.index) %}
+{% set label = image.caption|default(image.alt_text|default('')) %}
+{% set horizontal = image.width >= image.height %}
+{% set width = max(1,image.width|default(1600)) %}
+{% set height = max(1,image.height|default(1067)) %}
+{% set featured = kind == 'gallery_wall' and loop.index0 % max(1,pic.rhythm ?? wall.mobile.wide_every ?? 5) == 0 and horizontal %}
+{% set lazy = not loop.first and (lazy_load_images ?? true) %}
+{% if kind == 'signal' %}
+  {% set sizes = loop.length == 1 ? '80vw' : (loop.index % 5 == 1 ? '(min-width:768px) 60vw, 100vw' : '(min-width:768px) 33vw, 48vw') %}
+{% elseif kind == 'masonry_portfolio' and loop.length == 1 %}
+  {% set sizes = '(min-width:960px) 50vw, 100vw' %}
+{% elseif kind == 'gallery_wall' %}
+  {% set sizes = horizontal ? '(min-width:769px) 90vw, ' ~ (featured ? '100vw' : (100 / max(1,wall.mobile.columns|default(2)))|round ~ 'vw') : '(min-width:769px) min(88vw, 67vh), 50vw' %}
+{% elseif kind == 'creative_layout' %}
+  {% set span = loop.last and loop.index is odd ? 90 : (loop.index % 6 in [1,4] ? 60 : (loop.index % 6 in [5,0] ? 45 : 30)) %}
+  {% set sizes = '(min-width:701px) ' ~ span ~ 'vw, ' ~ (loop.index % 3 == 1 or loop.last ? '95vw' : '46vw') %}
+{% elseif kind == 'prism-weave' and loop.index % 4 in [2,3] %}
+  {% set sizes = '(min-width:651px) 37vw, 88vw' %}
+{% elseif kind == 'drift-scape' and not horizontal %}
+  {% set sizes = '(min-width:701px) 38vw, 78vw' %}
+{% endif %}
+{% set sizes = (lazy ? 'auto, ' : '') ~ sizes %}
+{# Keep the lightbox anchor in sequence. The viewer already renders this picture. #}
+{% set inViewer = featuredImageId is defined and featuredImageId == image.id %}
+<figure{% if pic.rhythm is defined and loop.index0 % pic.rhythm == 0 %} data-large{% endif %}{% if inViewer %} hidden data-grid-sizes="{{ sizes }}"{% endif %} class="series-tile {{ horizontal ? 'landscape' : 'portrait' }}{{ featured ? ' wide' : '' }}"
+        style="--ratio:{{ width }}/{{ height }};--width:{{ width }};--height:{{ height }}">
+  <a class="pswp-link series-link" href="{{ target starts with '/' ? base_path ~ target : target }}"
+     data-image-id="{{ image.id }}" data-series-index="{{ loop.index0 }}" data-pswp-width="{{ width }}" data-pswp-height="{{ height }}"
+     data-pswp-caption="{{ Caption.build(image)|e('html_attr') }}"
+     {% for key,value in details %}{% if value is not empty %}data-{{ key }}="{{ value|e('html_attr') }}" {% endif %}{% endfor %}
+     {% if image.custom_fields|default([])|length %}data-custom-fields="{{ image.custom_fields|json_encode|e('html_attr') }}"{% endif %}
+     {% if title %}title="{{ title }}"{% endif %}>
+    {% if not inViewer %}
+    <picture>
+      {% for format, mime in {'avif':'avif','jxl':'jxl','webp':'webp','jpg':'jpeg'} %}
+        {% if image.sources[format]|default([])|length %}
+          <source type="image/{{ mime }}" sizes="{{ sizes }}" srcset="{% for src in image.sources[format] %}{{ src starts with '/' ? base_path ~ src : src }}{% if not loop.last %}, {% endif %}{% endfor %}">
+        {% endif %}
+      {% endfor %}
+      <img src="{{ fallback starts with '/' ? base_path ~ fallback : fallback }}" {% if edition|default('') == 'hero' and loop.length == 1 %}data-hero-image="1" {% endif %}width="{{ width }}" height="{{ height }}"
+           alt="{{ alt|default(album.title ~ ' · ' ~ number) }}" decoding="async" data-fallback="hide"
+           {% if lazy %}loading="lazy" sizes="auto"{% else %}loading="eager"{% if loop.first %} fetchpriority="high"{% endif %}{% endif %}>
+    </picture>
+    {% endif %}
+    {% set nativeOverlay = kind in ['creative_layout','magazine','drift-scape','strip-grid'] %}
+    {% set nativeLegend = kind in ['caption-rail','polaroid-gallery','masonry_portfolio','signal'] or (kind=='grid' and template_settings.show_captions and label) %}
+    {% set below = pic.position is defined ? pic.position=='below' : nativeLegend %}
+    {% set hasNumber = pic.numbers is defined ? pic.numbers!='off' : nativeOverlay or nativeLegend %}
+    {% set indexText = number ~ ((pic.numbers ?? (nativeOverlay ? 'total' : 'index'))=='total' ? ' / '~('%02d'|format(loop.length)) : '') %}
+    {% set display = pic.caption ?? pic.title ?? 'default' %}
+    {% set text = {album:album.title,photo:image.title|default(image.alt_text),caption:image.caption}[pic.source|default('')]|default(label) %}
+    {% if display=='off' or (display=='default' and not (template_settings.show_captions ?? kind not in ['polaroid-gallery','signal'])) %}{% set text = '' %}{% endif %}
+    {% if display=='default' and not below and not pic.source|default('') %}{% set text=image.caption %}{% endif %}
+    {% if not below and (hasNumber or text) %}
+      <span class="series-overlay" aria-hidden="true">
+        {% if hasNumber %}<span class="ap-index">{{ indexText }}</span>{% endif %}
+        {% if text %}<span class="ap-label">{{ text }}</span>{% endif %}
+      </span>
+    {% endif %}
+  </a>
+  {% if album.allow_downloads and pic.download|default('on')!='off' %}
+    <button type="button" class="series-download" data-action="download-image" data-download-url="{{ base_path }}/download/image/{{ image.id }}" aria-label="{{ trans('image.download') }} · {{ number }}">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+    </button>
+  {% endif %}
+  {% if below and (hasNumber or text) %}
+    <figcaption class="series-legend">
+      {% if hasNumber %}<span class="ap-index">{{ indexText }}</span>{% endif %}
+      {% if text %}<span class="ap-label">{{ text }}</span>{% endif %}
+      {% if (pic.arrow ?? (kind=='caption-rail'?'on':'off'))=='on' %}<span aria-hidden="true">↗</span>{% endif %}
+    </figcaption>
+  {% endif %}
+</figure>

@@ -1,6 +1,7 @@
 {% extends 'admin/_layout.twig' %}
 {% block title %}{{ trans('admin.lenses.edit') }} — Cimaise{% endblock %}
 {% block content %}
+<div class="record-editor">
   <div class="flex items-center justify-between mb-4"><h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.lenses.edit') }}</h1></div>
   <form method="post" action="{{ base_path }}/admin/lenses/{{ item.id }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -160,4 +161,5 @@
     }
   });
   </script>
+</div>
 {% endblock %}

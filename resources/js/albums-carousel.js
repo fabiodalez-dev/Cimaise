@@ -8,6 +8,15 @@ onReady(() => {
   const items = carousel.querySelectorAll('.album-carousel-item');
   if (!items.length) return;
 
+  // Fill the seam at the widest breakpoint without repeating the full list.
+  for (let i = 0; i < 5; i++) {
+    const copy = items[i % items.length].cloneNode(true);
+    copy.setAttribute('aria-hidden', 'true');
+    copy.querySelectorAll('a,button').forEach(el => el.tabIndex = -1);
+    copy.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    carousel.appendChild(copy);
+  }
+
   let currentTranslate = 0; let previousTranslate = 0; let isDragging = false; let startPosX = 0; let startPosY = 0; let autoPlayId = null;
   let hasMoved = false; // Track if user actually dragged
   const DRAG_THRESHOLD = 8; // Minimum pixels to consider it a drag
@@ -19,8 +28,7 @@ onReady(() => {
   const measure = () => {
     const item = items[0];
     if (!item) return;
-    const styles = getComputedStyle(item);
-    cachedItemWidth = item.offsetWidth + parseFloat(styles.marginLeft) + parseFloat(styles.marginRight);
+    cachedItemWidth = item.nextElementSibling.offsetLeft - item.offsetLeft;
     cachedTotalWidth = cachedItemWidth * items.length;
   };
   const getItemWidth = () => { if (!cachedItemWidth) measure(); return cachedItemWidth; };
@@ -28,7 +36,7 @@ onReady(() => {
   const setSliderPosition = () => { carousel.style.transform = `translate3d(${currentTranslate}px, 0, 0)`; };
   const prefersReduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   measure();
-  carousel.style.willChange = 'transform';
+
   window.addEventListener('load', measure);
   const getPosition = (e) => {
     if (e.type.includes('mouse')) return { x: e.clientX, y: e.clientY };
@@ -38,10 +46,13 @@ onReady(() => {
   let isMobile = window.matchMedia && window.matchMedia('(max-width: 767px)').matches;
   const mobileQuery = window.matchMedia('(max-width: 767px)');
 
-  const autoPlay = () => {
+  let visible = !('IntersectionObserver' in window);
+  let lastFrame = 0;
+  const autoPlay = (time) => {
     const totalWidth = cachedTotalWidth || getTotalWidth(); // cached; recomputed on resize/load
-    currentTranslate -= 0.6;
-    if (Math.abs(currentTranslate) >= totalWidth) currentTranslate = 0;
+    currentTranslate -= Math.min(50, time - lastFrame) * 0.036;
+    lastFrame = time;
+    if (totalWidth && Math.abs(currentTranslate) >= totalWidth) currentTranslate %= totalWidth;
     setSliderPosition();
     autoPlayId = requestAnimationFrame(autoPlay);
   };
@@ -49,18 +60,35 @@ onReady(() => {
   // PERFORMANCE: Defer autoplay start using requestIdleCallback
   const startAutoPlay = () => {
     // Respect reduced-motion: no autoplay (drag + arrows still work).
-    if (prefersReduced) return;
+    if (prefersReduced || !visible || container.matches(':hover, :focus-within')) return;
     // Check isDragging to prevent starting autoplay during a drag
     if (!isMobile && !autoPlayId && !document.hidden && !isDragging) {
       autoPlayId = requestAnimationFrame(autoPlay);
     }
   };
 
+  const pause = () => {
+    cancelAnimationFrame(autoPlayId);
+    autoPlayId = null;
+  };
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) startAutoPlay();
+      else pause();
+    }).observe(container);
+  }
+  container.addEventListener('focusin', pause);
+  container.addEventListener('focusout', () => requestAnimationFrame(startAutoPlay));
+
   // Handle resize and orientation changes
   const handleResize = () => {
     const wasIsMobile = isMobile;
     isMobile = mobileQuery.matches;
-    measure(); // refresh cached widths on resize
+    const previousWidth = cachedItemWidth;
+    measure();
+    if (previousWidth) currentTranslate *= cachedItemWidth / previousWidth;
+    setSliderPosition();
     // If switched to mobile, stop autoplay
     if (isMobile && autoPlayId) {
       cancelAnimationFrame(autoPlayId);
@@ -121,6 +149,7 @@ onReady(() => {
         carousel.classList.add('dragging'); // Only add class when actually dragging
       }
       currentTranslate = previousTranslate + diffX;
+      wrap();
       setSliderPosition();
     }
   };
@@ -139,7 +168,7 @@ onReady(() => {
 
   // Prevent link clicks only if user dragged
   carousel.addEventListener('click', (e) => {
-    if (hasMoved) {
+    if (hasMoved && e.detail !== 0) {
       e.preventDefault();
       e.stopPropagation();
     }

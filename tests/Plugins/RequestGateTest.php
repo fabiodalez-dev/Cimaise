@@ -111,8 +111,20 @@ final class RequestGateTest extends TestCase
     public function testDemoUserCannotReachBlockedPagesOrWrite(): void
     {
         $this->activate('demo-mode', true);
-        self::$sandbox->request('/');
+        $home = self::$sandbox->request('/?template=classic')['body'];
+        $document = new DOMDocument();
+        @$document->loadHTML($home);
+        $xpath = new DOMXPath($document);
+        $templates = $xpath->query('//*[@id="template-switcher-menu"]//a/@href');
+        self::assertSame(
+            array_map(static fn(string $slug): string => '/?template=' . $slug, \App\Support\HomeTemplates::BUILT_IN),
+            array_map(static fn(DOMAttr $href): string => $href->value, iterator_to_array($templates))
+        );
+        self::assertCount(1, $xpath->query('//footer//a[@href="/admin/login"]'));
+        self::assertCount(0, $xpath->query('//header//a[@href="/admin/login"]'));
         $csrf = $this->login('demo@cimaise.local', 'password123');
+        self::assertSame(403, self::$sandbox->request('/admin/demo-seed', ['csrf' => $csrf])['status']);
+        self::assertStringNotContainsString('Demo Data Seeder', self::$sandbox->request('/admin/settings')['body']);
 
         foreach (['/admin/users', '//admin/users', '///admin/users', '/%61dmin/users', '/admin%2Fusers', '/admin/users/', '/ADMIN/users', '/admin//users'] as $path) {
             self::assertSame(403, self::$sandbox->request($path)['status'], $path);

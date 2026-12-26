@@ -1,5 +1,8 @@
+{% set af = ap_page is defined ? 'page' : (archive is defined ? 'archive' : (home_settings.template is defined ? 'home' : 'section')) %}
+{% set am = ap_page ?? archive ?? home_settings.template ?? ap_section ?? 'generic' %}
+{% set ap = appearance is defined ? appearance.resolve(af,am,album.id|default(0)) : {} %}
 <!DOCTYPE html>
-<html lang="{{ site_language|default(lang|default('en'))|e('html_attr') }}" class="no-js{% if dark_mode|default(false) %} dark{% endif %}">
+<html{% if appearance_preview|default(false) %} data-ap-preview{% endif %} data-surface="{{ af }}" data-model="{{ am }}" {% include 'frontend/_appearance_attrs.twig' with {options:ap} only %} lang="{{ site_language|default(lang|default('en'))|e('html_attr') }}" class="no-js{% if dark_mode|default(false) %} dark{% endif %}">
 <head>
     <!-- JS flag class on <html> for no-JS fallbacks + visitor theme (runs before paint to avoid FOUC) -->
     <script nonce="{{ csp_nonce() }}">(function(){ var d=document.documentElement; d.classList.remove('no-js'); d.classList.add('js'); window.basePath = '{{ base_path|e("js") }}'; window.__showExifInLightbox = {{ lightbox_show_exif ? 'true' : 'false' }}; var allow={{ (allow_theme_toggle ?? true) ? 'true' : 'false' }}; if(allow){ try{ var t=localStorage.getItem('cimaise-theme'); if(t==='dark'){d.classList.add('dark');} else if(t==='light'){d.classList.remove('dark');} }catch(e){} } })();</script>
@@ -14,13 +17,7 @@
     <meta name="keywords" content="{{ site_keywords|e('html_attr') }}">
     {% endif %}
 
-    <!-- Favicon & App Icons -->
-    {# FaviconService writes /favicon.ico as a PNG (GD imagepng, .ico extension for
-       legacy compatibility), so declare the accurate MIME to satisfy validators. #}
-    <link rel="icon" type="image/png" href="{{ base_path }}/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ base_path }}/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="{{ base_path }}/favicon-16x16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ base_path }}/apple-touch-icon.png">
+    {% include '_favicons.twig' %}
 
     <!-- PWA Manifest & Meta Tags -->
     <link rel="manifest" href="{{ base_path }}/site.webmanifest">
@@ -92,6 +89,10 @@
     {# Search engine site verification (optional) #}
     {% if google_verification|default('') %}<meta name="google-site-verification" content="{{ google_verification|e('html_attr') }}">{% endif %}
     {% if bing_verification|default('') %}<meta name="msvalidate.01" content="{{ bing_verification|e('html_attr') }}">{% endif %}
+
+    {% if galleries_listing|default(false) and (schema.schema_enabled ?? true) %}
+      {% include 'frontend/_gallery_listing_schema.twig' %}
+    {% endif %}
 
     {# Organization/Person JSON-LD from SEO settings (if provided).
        Built as a Twig map + json_encode so the @id is a STABLE site identity
@@ -201,8 +202,8 @@
     <!-- Custom styles (Vite-bundled) -->
     <link href="{{ vite_asset('frontend.css') }}" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}">
-    <script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/header-search.js?v={{ app_version }}"></script>
+    <link rel="stylesheet" href="{{ base_path }}/assets/css/header-search.css?v={{ app_version }}-footer2">
+    <script nonce="{{ csp_nonce() }}" defer src="{{ base_path }}/assets/js/header-search.js?v={{ app_version }}-mobile"></script>
 
     <!-- Custom CSS (Frontend Only) -->
     {% if custom_css|default('') is not empty %}
@@ -224,13 +225,6 @@
         [data-theme-icon="dark"] { display: inline-block !important; }
         html.dark [data-theme-icon="dark"] { display: none !important; }
         html.dark [data-theme-icon="light"] { display: inline-block !important; }
-
-        /* Mobile menu scroll lock: while the menu is open, freeze the page
-           behind it so only the menu scrolls (and stop scroll-chaining from
-           the menu to the body when it reaches its end). */
-        html.mobile-menu-open,
-        html.mobile-menu-open body { overflow: hidden; }
-        #mobile-menu { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
     </style>
 
     {% if page_custom_css is defined and page_custom_css %}
@@ -241,10 +235,12 @@
     {{ template_custom_css|raw }}
     {% endif %}
 
-    {% include 'frontend/_page_transitions.twig' %}
+    {% if not appearance_preview|default(false) %}{% include 'frontend/_page_transitions.twig' %}{% endif %}
     {% block styles %}{% endblock %}
+    <link rel="stylesheet" href="{{ base_path }}/assets/css/appearance.css?v={{ app_version }}-ap2">
+    <script defer nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/appearance.js?v={{ app_version }}-ap2"></script>
 </head>
-<body class="min-h-full bg-white text-black font-sans antialiased{% if admin_logged_in|default(false) and not (layout_preview ?? false) %} has-admin-bar{% endif %}">
+<body{% if home_settings.template|default('') %} data-home-template="{{ home_settings.template }}"{% endif %} class="min-h-full bg-white text-black font-sans antialiased{% if admin_logged_in|default(false) and not (layout_preview ?? false) %} has-admin-bar{% endif %}">
     {# Keyboard/screen-reader users: jump past header + nav straight to content #}
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[10000] focus:bg-white focus:text-black focus:px-4 focus:py-2 focus:rounded-md focus:shadow-lg">{{ trans('nav.skip_to_content', {}, 'Skip to content') }}</a>
     {# The layout editor preview shows the page as visitors see it, and never counts as a visit. #}
@@ -255,8 +251,10 @@
     {# A category is visible if it has albums OR has children with albums #}
     {% set filtered_parent_categories = parent_categories|default([])|filter(c => c.albums_count > 0 or c.children|filter(ch => ch.albums_count > 0)|length > 0) %}
 
+    {% set home_link = base_path ~ '/' ~ (preview_home|default('') ? '?template=' ~ preview_home|url_encode : '') %}
     <!-- Header -->
-    <header class="border-b border-gray-200 sticky top-0 bg-white/95 backdrop-blur-md z-50" id="main-header">
+    {% set navStyle = appearance is defined ? appearance.resolve('section','navigation') : {} %}
+    <header {% include 'frontend/_appearance_attrs.twig' with {options:navStyle} only %} class="border-b border-gray-200 sticky top-0 bg-white z-50" id="main-header">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between items-center py-5 site-search-row">
                 <!-- Left: Logo and Desktop Navigation -->
@@ -264,7 +262,7 @@
                     {# div, not h1: the page content provides the single per-page h1;
                        a second h1 in the site header breaks the heading outline #}
                     <div class="text-xl font-semibold">
-                        <a href="{{ base_path }}/" class="hover:text-gray-600 transition-colors duration-200 flex items-center gap-3">
+                        <a href="{{ home_link }}" class="hover:text-gray-600 transition-colors duration-200 flex items-center gap-3">
                             {% if logo_type == 'image' and site_logo %}
                               {% include 'frontend/_site_logo.twig' with { logo_class: 'h-12 w-auto' } %}
                             {% else %}
@@ -275,25 +273,25 @@
                     
                     <!-- Desktop Navigation -->
                     <nav class="hidden lg:flex items-center gap-6" id="desktop-nav">
-                        <a href="{{ base_path }}/" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.home') }}</a>
+                        <a href="{{ home_link }}" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.home') }}</a>
                         <a href="{{ base_path }}/galleries" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ trans('nav.galleries') }}</a>
                         <a href="{% if about_url starts with '/' %}{{ base_path }}{{ about_url }}{% else %}{{ about_url }}{% endif %}" class="text-sm font-medium hover:text-gray-600 transition-colors duration-200 py-2">{{ about_menu_label|default(trans('nav.about'), true)|e }}</a>
 
-                        {{ hook('frontend_nav_after_about', {'base_path': base_path, 'location': 'desktop', 'csp_nonce': csp_nonce()}) }}
+                        {{ hook('frontend_nav_after_about', {'base_path': base_path, 'album_page': album is defined, 'layout_label': trans('album.choose_layout'), 'home_template': home_settings.template|default(''), 'location': 'desktop', 'csp_nonce': csp_nonce()}) }}
 
                         <!-- Categories Mega Menu -->
-                        <div class="static" id="categories-dropdown">
+                        <div class="relative" id="categories-dropdown">
                             <button id="categories-toggle" class="text-sm font-medium inline-flex items-center gap-2 hover:text-gray-600 transition-all duration-200 py-2 px-1 rounded-md" aria-haspopup="true" aria-expanded="false" aria-controls="categories-mega-menu">
                                 {{ trans('filter.categories') }}
                                 <i class="fas fa-chevron-down text-xs transition-transform duration-200" id="categories-icon"></i>
                             </button>
 
-                            <!-- Mega Menu Panel - fixed positioning to center in viewport -->
+                            <!-- Anchor the panel to the Categories button, including with the admin bar. -->
                             {# Dynamic width based on category count: responsive from 1 to 5+ columns #}
                             {# Column width ~160px + gap 24px = ~184px per column #}
                             {% set cat_count = filtered_parent_categories|length %}
                             {% set menu_width = cat_count <= 1 ? 'min(90vw, 240px)' : (cat_count == 2 ? 'min(90vw, 420px)' : (cat_count == 3 ? 'min(90vw, 600px)' : (cat_count == 4 ? 'min(90vw, 780px)' : 'min(95vw, 960px)'))) %}
-                            <div id="categories-mega-menu" class="fixed left-1/2 top-[80px] -translate-x-1/2 bg-white border border-gray-200 shadow-2xl rounded-2xl z-50 overflow-hidden opacity-0 invisible transform translate-y-2 transition-all duration-300 ease-out" style="width: {{ menu_width }};">
+                            <div id="categories-mega-menu" class="absolute right-0 top-full mt-2 bg-white border border-gray-200 shadow-2xl rounded-2xl z-50 overflow-hidden opacity-0 invisible transform translate-y-2 transition-all duration-300 ease-out" style="width: {{ menu_width }};">
                                 <div class="p-6 max-h-[70vh] overflow-y-auto">
                                     <!-- Parent Categories Grid - up to 5 columns on large screens -->
                                     <div class="grid gap-6" id="parent-categories-grid" style="grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); justify-content: center;">
@@ -302,7 +300,7 @@
                                             <a href="{{ base_path }}/category/{{ category.slug }}" class="block hover:no-underline">
                                                 <div class="relative aspect-[4/3] overflow-hidden rounded-lg mb-3 bg-gray-50 transition-all duration-300 group-hover:shadow-lg">
                                                     {% if category.image_path and category.image_path != '' %}
-                                                        <img src="{{ base_path }}{{ category.image_path }}" alt="{{ category.name|e }}" 
+                                                        <img src="{{ base_path }}{{ category.image_path }}" loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}" decoding="async" alt="{{ category.name|e }}"
                                                              class="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
                                                              data-fallback="hide">
                                                     {% else %}
@@ -371,7 +369,7 @@
                 <div class="flex items-center gap-4">
                     {% if is_admin %}
                     <!-- Admin Dashboard Button -->
-                    <a href="{{ base_path }}/admin" class="flex items-center gap-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 transition-colors duration-200 py-2 px-4 rounded-md">
+                    <a href="{{ base_path }}/admin" class="hidden lg:flex items-center gap-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 transition-colors duration-200 py-2 px-4 rounded-md">
                         <i class="fas fa-cog text-xs"></i>
                         <span>Admin</span>
                     </a>
@@ -443,11 +441,11 @@
             <div class="px-2 py-4 space-y-4">
                 <!-- Main Navigation -->
                 <div class="px-2 space-y-1">
-                    <a href="{{ base_path }}/" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.home') }}</a>
+                    <a href="{{ home_link }}" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.home') }}</a>
                     <a href="{{ base_path }}/galleries" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ trans('nav.galleries') }}</a>
                     <a href="{% if about_url starts with '/' %}{{ base_path }}{{ about_url }}{% else %}{{ about_url }}{% endif %}" class="block text-sm font-medium text-gray-900 hover:bg-gray-100 rounded-md p-3 transition-colors duration-200">{{ about_menu_label|default(trans('nav.about'), true)|e }}</a>
 
-                    {{ hook('frontend_nav_after_about', {'base_path': base_path, 'location': 'mobile', 'csp_nonce': csp_nonce()}) }}
+                    {{ hook('frontend_nav_after_about', {'base_path': base_path, 'album_page': album is defined, 'layout_label': trans('album.choose_layout'), 'home_template': home_settings.template|default(''), 'location': 'mobile', 'csp_nonce': csp_nonce()}) }}
 
                     {% if is_admin %}
                     <a href="{{ base_path }}/admin" class="block text-sm font-medium text-white bg-gray-900 hover:bg-gray-700 rounded-md p-3 transition-colors duration-200">
@@ -468,7 +466,7 @@
                                     <a href="{{ base_path }}/category/{{ category.slug }}" class="flex-grow flex items-center gap-4 p-3 w-full">
                                         {% if category.image_path and category.image_path != '' %}
                                             <div class="w-10 h-10 rounded-md overflow-hidden bg-gray-100 flex-shrink-0">
-                                                <img src="{{ base_path }}{{ category.image_path }}" alt="{{ category.name|e }}" class="w-full h-full object-cover" data-fallback="hide">
+                                                <img src="{{ base_path }}{{ category.image_path }}" loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}" decoding="async" alt="{{ category.name|e }}" class="w-full h-full object-cover" data-fallback="hide">
                                             </div>
                                         {% else %}
                                             <div class="w-10 h-10 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
@@ -498,7 +496,7 @@
                                 <a href="{{ base_path }}/category/{{ category.slug }}" class="flex items-center gap-4 text-sm font-medium text-gray-900 hover:bg-gray-50 transition-colors duration-200 p-3 rounded-md">
                                     {% if category.image_path and category.image_path != '' %}
                                         <div class="w-10 h-10 rounded-md overflow-hidden bg-gray-100 flex-shrink-0">
-                                            <img src="{{ base_path }}{{ category.image_path }}" alt="{{ category.name|e }}" class="w-full h-full object-cover" data-fallback="hide">
+                                            <img src="{{ base_path }}{{ category.image_path }}" loading="{{ (lazy_load_images ?? true) ? 'lazy' : 'eager' }}" decoding="async" alt="{{ category.name|e }}" class="w-full h-full object-cover" data-fallback="hide">
                                         </div>
                                     {% else %}
                                         <div class="w-10 h-10 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
@@ -559,33 +557,39 @@
     </script>
 
     <!-- Main content -->
-    <main id="main-content">
+    <main id="main-content"{% if galleries_listing|default(false) %} class="folio-archive"{% elseif home_settings is defined %} class="folio-index"{% elseif album is defined %} class="folio-album"{% endif %}>
         {% block content %}{% endblock %}
+        {% if galleries_listing|default(false) and gallery_total is defined %}
+            {% include 'frontend/_gallery_pages.twig' %}
+        {% endif %}
     </main>
 
     <!-- Footer -->
-    <footer class="border-t border-neutral-200 mt-16">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            <div class="flex flex-col md:flex-row justify-between items-center">
-                <div class="text-sm text-neutral-600 flex items-center flex-wrap gap-3">
+    <footer {% include 'frontend/_appearance_attrs.twig' with {options:navStyle} only %} class="border-t border-neutral-200 mt-16 site-footer">
+        {% if home_settings.template|default('') == 'snap' %}
+            {% include 'frontend/_footer_access.twig' %}
+            {{ hook('frontend_footer', {'base_path': base_path, 'csp_nonce': csp_nonce()}) }}
+        {% else %}
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="site-footer-row">
+                <div class="site-footer-links">
                     <span>{{ site_copyright|replace_year }}</span>
                     {% if license_show_in_footer|default(false) %}
-                    <span class="text-neutral-300">|</span>
                     <a href="{{ license_url|default(base_path ~ '/license') }}" class="inline-block py-2 hover:text-black transition-colors">{{ license_title_footer|default(trans('nav.license')) }}</a>
                     {% endif %}
                     {% if privacy_show_in_footer|default(false) %}
-                    <span class="text-neutral-300">|</span>
                     <a href="{{ privacy_url|default(base_path ~ '/privacy-policy') }}" class="inline-block py-2 hover:text-black transition-colors">{{ privacy_title_footer|default(trans('nav.privacy')) }}</a>
                     {% endif %}
                     {% if cookie_show_in_footer|default(false) %}
-                    <span class="text-neutral-300">|</span>
                     <a href="{{ cookie_url|default(base_path ~ '/cookie-policy') }}" class="inline-block py-2 hover:text-black transition-colors">{{ cookie_title_footer|default(trans('nav.cookie')) }}</a>
                     {% endif %}
                 </div>
+                {% include 'frontend/_footer_access.twig' %}
             </div>
             {# Hook: frontend_footer - For plugins to add footer notices #}
             {{ hook('frontend_footer', {'base_path': base_path, 'csp_nonce': csp_nonce()}) }}
         </div>
+        {% endif %}
     </footer>
 
     <!-- PhotoSwipe lightbox (local) loaded dynamically in JS -->
@@ -643,9 +647,9 @@
             }|json_encode|raw }}
         };
     </script>
-    <script nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/frontend-layout.js?v={{ app_version|default('0')|e('url') }}"></script>
+    <script nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/js/frontend-layout.js?v={{ app_version|default('0')|e('url') }}-appearance3"></script>
 
-    <!-- Smooth Scroll (Lenis) - Deferred (progressive enhancement) -->
+    <!-- Link prefetch -->
     <script nonce="{{ csp_nonce() }}" type="module" src="{{ vite_asset('js/smooth-scroll.js') }}"></script>
 
     <!-- Analytics Tracking (Cookieless) - Deferred (not critical for initial render) -->

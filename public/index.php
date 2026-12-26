@@ -159,11 +159,10 @@ try {
     $container = ['db' => null];
 }
 
-// Migrations an interrupted update may have skipped. One check per installed
-// version; afterwards this costs two small reads.
+// Reconcile manual and interrupted upgrades once per database and release.
 if ($container['db'] !== null) {
     $migrationMarker = $root . '/storage/tmp/.migrations-checked';
-    $versionFingerprint = md5((string) @file_get_contents($root . '/version.json'));
+    $versionFingerprint = \App\Support\Updater::migrationFingerprint($container['db'], $root);
     if (@file_get_contents($migrationMarker) !== $versionFingerprint) {
         \App\Support\Updater::repairMissedMigrations($container['db'], $root, $migrationMarker, $versionFingerprint);
     }
@@ -441,6 +440,7 @@ if (file_exists($versionFile)) {
     $appVersion = $versionData['version'] ?? '1.0.0';
 }
 $twig->getEnvironment()->addGlobal('app_version', $appVersion);
+$twig->getEnvironment()->addGlobal('favicon_version', @filemtime(__DIR__ . '/favicon-32x32.png') ?: $appVersion);
 $twig->getEnvironment()->addGlobal('image_generation_revision', \App\Services\ImageGenerationRevision::current());
 $twig->getEnvironment()->addGlobal('image_generation_pending', \App\Services\ImageGenerationRevision::pending());
 
@@ -452,6 +452,11 @@ $twig->getEnvironment()->addGlobal('image_generation_pending', \App\Services\Ima
 // TypographyService. Error pages for media requests render fine with defaults.
 if (!$isInstallerRoute && !$isMediaRequest && $container['db'] !== null) {
     try {
+        if (!$isAdminRoute) {
+            $draft = \App\Services\Appearance::preview();
+            $twig->getEnvironment()->addGlobal('appearance', new \App\Services\Appearance(new \App\Services\SettingsService($container['db']), $draft));
+            $twig->getEnvironment()->addGlobal('appearance_preview', $draft !== null);
+        }
         // Load cached globals (most settings come from here)
         $cachedGlobals = \App\Services\TwigGlobalsCache::getGlobals(
             $container['db'],
