@@ -1,0 +1,54 @@
+{% set ap=appearance is defined ? appearance.resolve('archive',archive) : {} %}
+{% set step = constant('App\\Services\\PageCacheService::GALLERIES_PER_PAGE') %}
+{% set offset = (gallery_page|default(1) - 1) * step %}
+{% set sizes = {
+  'mosaic':'(min-width:900px) 46vw, 100vw', 'filmstrip':'(min-width:1025px) 32vw, (min-width:701px) 42vw, 76vw',
+  'split-showcase':'(min-width:800px) 50vw, 40vw', 'editorial-index':'(min-width:800px) 18vw, 34vw',
+  'contact-sheet':'(min-width:900px) 18vw, 48vw', 'chronicle':'(min-width:800px) 48vw, 100vw',
+  'panorama':'100vw', 'bento':'(min-width:800px) 60vw, 100vw',
+  'index-minimal':'14vw', 'polaroid':'(min-width:900px) 24vw, 50vw'
+}[archive]|default('(min-width:1024px) 31vw, (min-width:640px) 46vw, 100vw') %}
+{% if albums|length == 0 %}
+  <div id="empty-state" role="status">
+    <h2>{{ page_texts.no_results_title|default(trans('filter.no_galleries_title')) }}</h2>
+    <p>{{ page_texts.no_results_text|default(trans('filter.no_galleries_text')) }}</p>
+    {% if filter_settings.enabled %}<button type="button" data-reset>{{ trans('filter.clear') }}</button>{% endif %}
+  </div>
+{% elseif archive == 'filmstrip' %}
+  {% set groups = {} %}
+  {% for album in albums %}
+    {% set key = ap.grouping|default('')=='none' ? 'all' : 'group-' ~ album.category_slug|default('') %}
+    {% set groups = groups|merge({(key):groups[key]|default([])|merge([album])}) %}
+  {% endfor %}
+  {% for group in groups %}
+    <section class="film-row">
+      <div class="film-tools">
+        {% if ap.grouping|default('')!='none' %}<h2>{{ (group|first).category_name|default(trans('galleries.tpl.other')) }}</h2>{% endif %}
+        {% if group|length > 1 %}
+          <span>{% if ap.count|default('on')!='off' %}{{ '%02d'|format(group|length) }}{% endif %}</span>
+          {% include 'frontend/_film_controls.twig' %}
+        {% endif %}
+      </div>
+      <div class="archive-cards" data-lenis-prevent-horizontal>
+        {% for album in group %}
+          {% include 'frontend/_archive_entry.twig' with {sizes: group|length == 1 ? '(min-width:701px) 52vw, 90vw' : sizes} %}
+        {% endfor %}
+      </div>
+    </section>
+    {% set offset = offset + group|length %}
+  {% endfor %}
+{% else %}
+  <div class="archive-cards">
+    {% set last_year = null %}
+    {% for album in albums %}
+      {% set date = ap.dateSource|default('')=='published' ? album.published_at : album.shoot_date|default(album.published_at|default('')) %}
+      {% set year = date ? date|date('Y') : trans('galleries.tpl.undated') %}
+      {% if archive == 'chronicle' and ap.grouping|default('')!='none' and year != last_year %}
+        <h2 class="archive-year">{{ year }}</h2>
+        {% set last_year = year %}
+      {% endif %}
+      {% include 'frontend/_archive_entry.twig' %}
+    {% endfor %}
+  </div>
+  {% if archive == 'split-showcase' %}<div class="archive-preview" aria-hidden="true"></div>{% endif %}
+{% endif %}

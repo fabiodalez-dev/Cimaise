@@ -1,0 +1,7 @@
+{% for step in [-1, 1] %}
+  <button class="film-move" type="button" data-step="{{ step }}" aria-label="{{ trans(step < 0 ? 'general.previous' : 'general.next') }}"{% if step < 0 %} disabled{% endif %}>
+    <svg aria-hidden="true" width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M2 12h21m-8-8 8 8-8 8"{% if step < 0 %} transform="rotate(180 13 12)"{% endif %}/>
+    </svg>
+  </button>
+{% endfor %}

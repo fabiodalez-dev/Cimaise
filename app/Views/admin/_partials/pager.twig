@@ -1,0 +1,10 @@
+{% if pages > 1 %}
+<nav class="catalog-pager" aria-label="{{ trans('admin.pagination.label') }}">
+  {% if page > 1 %}<a href="?{{ filters|merge({page:page-1})|url_encode }}">{{ trans('admin.albums.previous') }}</a>{% endif %}
+  {% for n in range(max(1,page-2),min(pages,page+2)) %}
+    {% if n == page %}<strong aria-current="page">{{ n }}</strong>
+    {% else %}<a href="?{{ filters|merge({page:n})|url_encode }}">{{ n }}</a>{% endif %}
+  {% endfor %}
+  {% if page < pages %}<a href="?{{ filters|merge({page:page+1})|url_encode }}">{{ trans('admin.albums.next') }}</a>{% endif %}
+</nav>
+{% endif %}

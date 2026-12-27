@@ -1,186 +1,66 @@
 {% extends 'admin/_layout.twig' %}
 {% block title %}{{ trans('admin.pages.home.page_title') }}{% endblock %}
 {% block content %}
-  <div class="pb-48">
-  <div class="flex items-center justify-between mb-8">
+{% set active = settings['home.template']|default('classic') %}
+<header class="preferences-header">
+  <h1>{{ trans('admin.workspace.home') }}</h1>
+{% if session.admin_role|default('admin') == 'admin' %}<a class="btn-secondary" href="{{ base_path }}/admin/appearance?family=home">{{ trans('admin.appearance.appearance') }}</a>{% endif %}
+  <a href="{{ base_path }}/" class="btn-secondary" target="_blank" rel="noopener">{{ trans('admin.pages.home.view_page') }} ↗</a>
+</header>
+<form method="post" action="{{ base_path }}/admin/pages/home" id="home-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset class="home-layouts">
+    <legend>{{ trans('admin.pages.home.template_selection') }}</legend>
     <div>
-      <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.pages.title') }}</h1>
-      <p class="text-gray-600 mt-1">{{ trans('admin.pages.home.edit')|raw }}</p>
+      {% for name in built_in_templates|merge(custom_home_templates|keys) %}
+        {% set custom = custom_home_templates[name] is defined %}
+        {% set title = custom ? custom_home_templates[name].label|default(name) : trans('admin.pages.home.template_' ~ name) %}
+        {% set description = custom ? custom_home_templates[name].description|default('') : trans('admin.pages.home.template_' ~ name ~ '_desc') %}
+        <label class="home-template-option" data-template="{{ name }}" data-description="{{ description }}" {% if custom %}data-custom="1"{% endif %}>
+          <input type="radio" name="home_template" value="{{ name }}" {% if active == name %}checked{% endif %}>
+          {% include 'admin/templates/_diagram.twig' with {pattern: name} %}
+          <span>{{ title }}</span>
+        </label>
+      {% endfor %}
     </div>
-    <div class="flex items-center gap-3">
-      <a href="{{ base_path }}/admin/pages" class="btn-secondary"><i class="fas fa-arrow-left mr-2"></i>{{ trans('admin.pages.back') }}</a>
-      <a href="{{ base_path }}/" class="btn-secondary" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt mr-2"></i>{{ trans('admin.pages.home.view_page') }}</a>
+  </fieldset>
+  <aside class="home-preview">
+    <div class="flex items-center justify-between mb-3">
+      <h2 id="sample-name">{{ trans('admin.workspace.preview') }}</h2>
+      <span class="order-switch">
+        {% for device, glyph in {desktop:'desktop', mobile:'mobile-alt'} %}
+          <button type="button" aria-pressed="{{ loop.first ? 'true' : 'false' }}" data-size="{{ device }}" aria-label="{{ trans('admin.filter_settings.' ~ device ~ '_columns') }}"><i class="fas fa-{{ glyph }}"></i></button>
+        {% endfor %}
+      </span>
     </div>
-  </div>
-
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-    <!-- Editor -->
-    <div class="lg:col-span-2">
-      <form method="post" action="{{ base_path }}/admin/pages/home" class="space-y-6" id="home-form">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-
-        <!-- Template Selector -->
-        <div class="card">
-          <div class="p-6">
-            <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-              <i class="fas fa-palette mr-3 text-gray-600"></i>
-              {{ trans('admin.pages.home.template_selection') }}
-            </h3>
-            <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.template_selection_desc') }}</p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == 'classic' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="classic">
-                <input type="radio" name="home_template" value="classic" class="sr-only" {{ settings['home.template']|default('classic') == 'classic' ? 'checked' : '' }}>
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:#1f2937">
-                    <i class="fas fa-images text-white text-sm"></i>
-                  </div>
-                  <div>
-                    <span class="font-semibold text-gray-900">{{ trans('admin.pages.home.template_classic') }}</span>
-                    <span class="block text-xs text-gray-500">{{ trans('admin.pages.home.template_classic_subtitle') }}</span>
-                  </div>
-                </div>
-                <p class="text-xs text-gray-600">{{ trans('admin.pages.home.template_classic_desc') }}</p>
-                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == 'classic' ? '' : 'hidden' }}">
-                  <i class="fas fa-check-circle text-black"></i>
-                </div>
-              </label>
-              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == 'modern' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="modern">
-                <input type="radio" name="home_template" value="modern" class="sr-only" {{ settings['home.template']|default('classic') == 'modern' ? 'checked' : '' }}>
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:#4f46e5">
-                    <i class="fas fa-th-large text-white text-sm"></i>
-                  </div>
-                  <div>
-                    <span class="font-semibold text-gray-900">{{ trans('admin.pages.home.template_modern') }}</span>
-                    <span class="block text-xs text-gray-500">{{ trans('admin.pages.home.template_modern_subtitle') }}</span>
-                  </div>
-                </div>
-                <p class="text-xs text-gray-600">{{ trans('admin.pages.home.template_modern_desc') }}</p>
-                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == 'modern' ? '' : 'hidden' }}">
-                  <i class="fas fa-check-circle text-black"></i>
-                </div>
-              </label>
-              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == 'parallax' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="parallax">
-                <input type="radio" name="home_template" value="parallax" class="sr-only" {{ settings['home.template']|default('classic') == 'parallax' ? 'checked' : '' }}>
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:#0891b2">
-                    <i class="fas fa-layer-group text-white text-sm"></i>
-                  </div>
-                  <div>
-                    <span class="font-semibold text-gray-900">{{ trans('admin.pages.home.template_parallax') }}</span>
-                    <span class="block text-xs text-gray-500">{{ trans('admin.pages.home.template_parallax_subtitle') }}</span>
-                  </div>
-                </div>
-                <p class="text-xs text-gray-600">{{ trans('admin.pages.home.template_parallax_desc') }}</p>
-                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == 'parallax' ? '' : 'hidden' }}">
-                  <i class="fas fa-check-circle text-black"></i>
-                </div>
-              </label>
-              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == 'masonry' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="masonry">
-                <input type="radio" name="home_template" value="masonry" class="sr-only" {{ settings['home.template']|default('classic') == 'masonry' ? 'checked' : '' }}>
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:#e11d48">
-                    <i class="fas fa-grip-vertical text-white text-sm"></i>
-                  </div>
-                  <div>
-                    <span class="font-semibold text-gray-900">{{ trans('admin.pages.home.template_masonry') }}</span>
-                    <span class="block text-xs text-gray-500">{{ trans('admin.pages.home.template_masonry_subtitle') }}</span>
-                  </div>
-                </div>
-                <p class="text-xs text-gray-600">{{ trans('admin.pages.home.template_masonry_desc') }}</p>
-                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == 'masonry' ? '' : 'hidden' }}">
-                  <i class="fas fa-check-circle text-black"></i>
-                </div>
-              </label>
-              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == 'snap' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="snap">
-                <input type="radio" name="home_template" value="snap" class="sr-only" {{ settings['home.template']|default('classic') == 'snap' ? 'checked' : '' }}>
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:#f59e0b">
-                    <i class="fas fa-layer-group text-white text-sm"></i>
-                  </div>
-                  <div>
-                    <span class="font-semibold text-gray-900">{{ trans('admin.pages.home.template_snap') }}</span>
-                    <span class="block text-xs text-gray-500">{{ trans('admin.pages.home.template_snap_subtitle') }}</span>
-                  </div>
-                </div>
-                <p class="text-xs text-gray-600">{{ trans('admin.pages.home.template_snap_desc') }}</p>
-                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == 'snap' ? '' : 'hidden' }}">
-                  <i class="fas fa-check-circle text-black"></i>
-                </div>
-              </label>
-              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == 'gallery' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="gallery">
-                <input type="radio" name="home_template" value="gallery" class="sr-only" {{ settings['home.template']|default('classic') == 'gallery' ? 'checked' : '' }}>
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:#059669">
-                    <i class="fas fa-grip-horizontal text-white text-sm"></i>
-                  </div>
-                  <div>
-                    <span class="font-semibold text-gray-900">{{ trans('admin.pages.home.template_gallery') }}</span>
-                    <span class="block text-xs text-gray-500">{{ trans('admin.pages.home.template_gallery_subtitle') }}</span>
-                  </div>
-                </div>
-                <p class="text-xs text-gray-600">{{ trans('admin.pages.home.template_gallery_desc') }}</p>
-                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == 'gallery' ? '' : 'hidden' }}">
-                  <i class="fas fa-check-circle text-black"></i>
-                </div>
-              </label>
-              {# Visual properties only; labels come from translations (admin scope). #}
-              {% set new_templates = {
-                'editorial':  {icon: 'fa-newspaper',      color: '#7c3aed'},
-                'justified':  {icon: 'fa-align-justify',  color: '#557667'},
-                'slideshow':  {icon: 'fa-film',           color: '#111827'},
-                'split':      {icon: 'fa-table-columns',  color: '#ea580c'},
-                'bento':      {icon: 'fa-border-all',     color: '#0d9488'},
-                'filmstrip':  {icon: 'fa-clapperboard',   color: '#be123c'}
-              } %}
-              {% for tname, t in new_templates %}
-              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == tname ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="{{ tname }}">
-                <input type="radio" name="home_template" value="{{ tname }}" class="sr-only" {{ settings['home.template']|default('classic') == tname ? 'checked' : '' }}>
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:{{ t.color }}">
-                    <i class="fas {{ t.icon }} text-white text-sm"></i>
-                  </div>
-                  <div>
-                    <span class="font-semibold text-gray-900">{{ trans('admin.pages.home.template_' ~ tname) }}</span>
-                    <span class="block text-xs text-gray-500">{{ trans('admin.pages.home.template_' ~ tname ~ '_subtitle') }}</span>
-                  </div>
-                </div>
-                <p class="text-xs text-gray-600">{{ trans('admin.pages.home.template_' ~ tname ~ '_desc') }}</p>
-                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == tname ? '' : 'hidden' }}">
-                  <i class="fas fa-check-circle text-black"></i>
-                </div>
-              </label>
-              {% endfor %}
-              {# Added by plugins through the available_home_templates filter. #}
-              {% for tname, t in custom_home_templates|default({}) %}
-              <label class="relative flex flex-col cursor-pointer rounded-lg border-2 p-4 transition-all home-template-option {{ settings['home.template']|default('classic') == tname ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300' }}" data-template="{{ tname }}" data-custom="1">
-                <input type="radio" name="home_template" value="{{ tname }}" class="sr-only" {{ settings['home.template']|default('classic') == tname ? 'checked' : '' }}>
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color:#4b5563">
-                    <i class="fas fa-palette text-white text-sm"></i>
-                  </div>
-                  <div>
-                    <span class="font-semibold text-gray-900">{{ t.label|default(tname) }}</span>
-                  </div>
-                </div>
-                <p class="text-xs text-gray-600">{{ t.description|default('') }}</p>
-                <div class="absolute top-2 right-2 template-check {{ settings['home.template']|default('classic') == tname ? '' : 'hidden' }}">
-                  <i class="fas fa-check-circle text-black"></i>
-                </div>
-              </label>
-              {% endfor %}
-            </div>
-          </div>
+    <div class="home-stage" aria-hidden="true">
+      <div class="home-sample">
+        <div class="sample-heading"><strong></strong><p></p></div>
+        <div class="sample-photos">
+          {% for cover in covers %}
+            <img src="{{ cover starts with '/' ? base_path ~ cover : cover }}" alt="">
+          {% else %}
+            {% for i in 1..9 %}<span></span>{% endfor %}
+          {% endfor %}
         </div>
-
+      </div>
+    </div>
+    <p class="home-caption" aria-live="polite"></p>
+    <a class="open-layout" target="_blank" rel="noopener" href="{{ base_path }}/?template={{ active|url_encode }}">{{ trans('admin.templates.saved_preview') }} ↗</a>
+  </aside>
+  <div class="home-options">
+    <div class="home-section p-4" id="home-content-setting">
+      <label class="block text-sm font-medium mb-2" for="home-content-mode">{{ trans('admin.pages.home.content_mode') }}</label>
+      <select class="form-select w-full" id="home-content-mode" name="content_mode">
+        <option value="albums">{{ trans('admin.pages.home.content_albums') }}</option>
+        <option value="photos" {{ settings['home.content_mode']|default('albums') == 'photos' ? 'selected' : '' }}>{{ trans('admin.pages.home.content_photos') }}</option>
+      </select>
+    </div>
         <!-- ========== PURE MASONRY SETTINGS ========== -->
         <div id="masonry-home-settings" class="{{ settings['home.template']|default('classic') != 'masonry' ? 'hidden' : '' }}">
-          <div class="card">
-            <div class="p-6">
-              <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-                <i class="fas fa-grip-vertical mr-3 text-gray-600"></i>
-                {{ trans('admin.pages.home.masonry_settings') }}
-              </h3>
+          <details class="home-section" data-section="masonry_settings" open>
+            <summary>{{ trans('admin.pages.home.masonry_settings') }}</summary>
+            <div class="home-fields">
               <div class="space-y-6">
                 <!-- Gap Settings -->
                 <div>
@@ -246,7 +126,7 @@
                 <div>
                   <label class="block text-sm font-medium text-gray-700 mb-3">{{ trans('admin.pages.home.masonry_layout_mode') }}</label>
                   <div class="grid grid-cols-2 gap-4">
-                    <label class="relative flex items-center p-4 border rounded-lg cursor-pointer hover:bg-gray-50 transition-colors {{ settings['home.masonry_layout_mode']|default('fullwidth') == 'fullwidth' ? 'border-black bg-gray-50' : 'border-gray-200' }}">
+                    <label class="home-width">
                       <input type="radio" name="masonry_layout_mode" value="fullwidth" class="sr-only" {{ settings['home.masonry_layout_mode']|default('fullwidth') == 'fullwidth' ? 'checked' : '' }}>
                       <div class="flex items-center">
                         <i class="fas fa-arrows-alt-h text-lg text-gray-600 mr-3"></i>
@@ -256,7 +136,7 @@
                         </div>
                       </div>
                     </label>
-                    <label class="relative flex items-center p-4 border rounded-lg cursor-pointer hover:bg-gray-50 transition-colors {{ settings['home.masonry_layout_mode']|default('fullwidth') == 'boxed' ? 'border-black bg-gray-50' : 'border-gray-200' }}">
+                    <label class="home-width">
                       <input type="radio" name="masonry_layout_mode" value="boxed" class="sr-only" {{ settings['home.masonry_layout_mode']|default('fullwidth') == 'boxed' ? 'checked' : '' }}>
                       <div class="flex items-center">
                         <i class="fas fa-compress-alt text-lg text-gray-600 mr-3"></i>
@@ -279,25 +159,22 @@
 
               </div>
             </div>
-          </div>
+          </details>
         </div>
 
         <!-- ========== CLASSIC HOME SETTINGS ========== -->
         {# Hero/title fields are shared by classic + the new hero-based templates. #}
         {% set hero_based = ['classic', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip']|merge(custom_home_templates|default({})|keys) %}
         <div id="classic-home-settings" class="{{ settings['home.template']|default('classic') not in hero_based ? 'hidden' : '' }}">
-          <div class="card">
-            <div class="p-6">
-              <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-                <i class="fas fa-star mr-3 text-gray-600"></i>
-                {{ trans('admin.pages.home.hero_section') }}
-              </h3>
+          <details class="home-section" data-section="hero_section" open>
+            <summary>{{ trans('admin.pages.home.hero_section') }}</summary>
+            <div class="home-fields">
               <div class="space-y-4">
                 {# Only the Classic homepage has a hero block that can be switched off;
                    the other hero-based templates build their layout around the title.
                    Hidden, not removed, so the saved value survives a template change. #}
                 <label id="classic-hero-toggle" class="flex items-start gap-3 cursor-pointer {{ settings['home.template']|default('classic') != 'classic' ? 'hidden' : '' }}">
-                  <input type="checkbox" name="hero_enabled" value="1"
+                  <input type="hidden" name="hero_enabled_submitted" value="1"><input type="checkbox" name="hero_enabled" value="1"
                          {% if settings['home.hero_enabled'] ?? true %}checked{% endif %}
                          class="mt-1 w-4 h-4 text-black border-gray-300 rounded focus:ring-black">
                   <span>
@@ -305,32 +182,31 @@
                     <span class="block text-xs text-gray-500 mt-1">{{ trans('admin.pages.home.hero_enabled_hint') }}</span>
                   </span>
                 </label>
-                <label class="flex items-center gap-2"><input type="checkbox" name="hero_show_title" {{ (settings['home.hero_show_title'] ?? true) ? 'checked' : '' }}> {{ trans('admin.pages.home.show_title', {}, 'Show title') }}</label>
-                <label class="flex items-center gap-2"><input type="checkbox" name="hero_show_text" {{ (settings['home.hero_show_text'] ?? true) ? 'checked' : '' }}> {{ trans('admin.pages.home.show_text', {}, 'Show text') }}</label>
+                <label class="flex items-center gap-2"><input type="hidden" name="hero_show_title_submitted" value="1"><input type="checkbox" name="hero_show_title" {{ (settings['home.hero_show_title'] ?? true) ? 'checked' : '' }}> {{ trans('admin.pages.home.show_title', {}, 'Show title') }}</label>
+                <label class="flex items-center gap-2"><input type="hidden" name="hero_show_text_submitted" value="1"><input type="checkbox" name="hero_show_text" {{ (settings['home.hero_show_text'] ?? true) ? 'checked' : '' }}> {{ trans('admin.pages.home.show_text', {}, 'Show text') }}</label>
                 <div>
-                  <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.home.title') }}</label>
-                  <input type="text" name="hero_title" class="form-input" placeholder="{{ trans('admin.pages.home.hero_title_placeholder')|e('html_attr') }}" value="{{ settings['home.hero_title']|default(trans('admin.pages.home.hero_title_default'))|e('html_attr') }}">
+                  <label class="block text-sm text-gray-700 mb-1" for="home-hero_title">{{ trans('admin.pages.home.title') }}</label>
+                  <input type="text" name="hero_title" id="home-hero_title" class="form-input" placeholder="{{ trans('admin.pages.home.hero_title_placeholder')|e('html_attr') }}" value="{{ settings['home.hero_title']|default(trans('admin.pages.home.hero_title_default'))|e('html_attr') }}">
                   <p class="text-xs text-gray-500 mt-1">{{ trans('admin.pages.home.title_hint') }}</p>
                 </div>
                 <div>
-                  <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.home.subtitle') }}</label>
-                  <textarea name="hero_subtitle" rows="3" class="form-input" placeholder="{{ trans('admin.pages.home.hero_subtitle_placeholder')|e('html_attr') }}">{{ settings['home.hero_subtitle']|default('') }}</textarea>
+                  <label class="block text-sm text-gray-700 mb-1" for="home-hero_subtitle">{{ trans('admin.pages.home.subtitle') }}</label>
+                  <textarea name="hero_subtitle" id="home-hero_subtitle" rows="3" class="form-input" placeholder="{{ trans('admin.pages.home.hero_subtitle_placeholder')|e('html_attr') }}">{{ settings['home.hero_subtitle']|default('') }}</textarea>
                   <p class="text-xs text-gray-500 mt-1">{{ trans('admin.pages.home.subtitle_hint') }}</p>
                 </div>
               </div>
             </div>
-          </div>
+          </details>
 
-          <div class="card mt-6">
-            <div class="p-6">
-              <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-                <i class="fas fa-th mr-3 text-gray-600"></i>
-                {{ trans('admin.pages.home.infinite_gallery') }}
-              </h3>
+          <details class="home-section" data-section="infinite_gallery" open>
+            <summary>{{ trans('admin.pages.home.infinite_gallery') }}</summary>
+            <div class="home-fields">
               <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.infinite_gallery_desc') }}</p>
+              <div id="home-photo-limit">
               <label class="block text-sm text-gray-700 mb-2" for="gallery-per-album">{{ trans('admin.pages.home.per_album', {}, 'Maximum unique photos per album') }}</label>
               <input id="gallery-per-album" class="form-input mb-2" type="number" min="0" max="100" name="gallery_per_album" value="{{ settings['home.gallery_per_album']|default(0) }}">
               <p class="text-xs text-gray-500 mb-4">{{ trans('admin.pages.home.per_album_hint', {}, '0 keeps the current selection. The animation may repeat selected photos to loop smoothly.') }}</p>
+              </div>
               <div class="space-y-4">
                 <div>
                   <label class="block text-sm text-gray-700 mb-2">{{ trans('admin.pages.home.scroll_direction') }}</label>
@@ -356,385 +232,129 @@
                 </div>
               </div>
             </div>
-          </div>
+          </details>
 
-          <div class="card mt-6">
-            <div class="p-6">
-              <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-                <i class="fas fa-align-left mr-3 text-gray-600"></i>
-                {{ trans('admin.pages.home.gallery_text_section') }}
-              </h3>
+          <details class="home-section" data-section="gallery_text_section" open>
+            <summary>{{ trans('admin.pages.home.gallery_text_section') }}</summary>
+            <div class="home-fields">
               <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.gallery_text_desc') }}</p>
               <div class="space-y-4">
                 <div>
-                  <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.home.title') }}</label>
-                  <input type="text" name="gallery_text_title" class="form-input" placeholder="{{ trans('admin.pages.home.gallery_text_title_placeholder')|e('html_attr') }}" value="{{ settings['home.gallery_text_title']|default('')|e('html_attr') }}">
+                  <label class="block text-sm text-gray-700 mb-1" for="home-gallery_text_title">{{ trans('admin.pages.home.title') }}</label>
+                  <input type="text" name="gallery_text_title" id="home-gallery_text_title" class="form-input" placeholder="{{ trans('admin.pages.home.gallery_text_title_placeholder')|e('html_attr') }}" value="{{ settings['home.gallery_text_title']|default('')|e('html_attr') }}">
                 </div>
                 <div>
-                  <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.home.content') }}</label>
-                  <textarea name="gallery_text_content" rows="8" class="form-input richtext" placeholder="{{ trans('admin.pages.home.gallery_text_content_placeholder')|e('html_attr') }}">{{ settings['home.gallery_text_content']|default('') }}</textarea>
+                  <label class="block text-sm text-gray-700 mb-1" for="home-gallery_text_content">{{ trans('admin.pages.home.content') }}</label>
+                  <textarea name="gallery_text_content" id="home-gallery_text_content" rows="8" class="form-input richtext" placeholder="{{ trans('admin.pages.home.gallery_text_content_placeholder')|e('html_attr') }}">{{ settings['home.gallery_text_content']|default('') }}</textarea>
                   <p class="text-xs text-gray-500 mt-1">{{ trans('admin.pages.home.content_hint') }}</p>
                 </div>
               </div>
             </div>
-          </div>
+          </details>
 
-          <div class="card mt-6">
-            <div class="p-6">
-              <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-                <i class="fas fa-images mr-3 text-gray-600"></i>
-                {{ trans('admin.pages.home.albums_carousel_section') }}
-              </h3>
+          <details class="home-section" data-section="albums_carousel_section">
+            <summary>{{ trans('admin.pages.home.albums_carousel_section') }}</summary>
+            <div class="home-fields">
               <div class="space-y-4">
                 <div>
-                  <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.home.section_title') }}</label>
-                  <input type="text" name="albums_title" class="form-input" placeholder="{{ trans('admin.pages.home.albums_title_placeholder')|e('html_attr') }}" value="{{ settings['home.albums_title']|default(trans('admin.pages.home.albums_title_default'))|e('html_attr') }}">
+                  <label class="block text-sm text-gray-700 mb-1" for="home-albums_title">{{ trans('admin.pages.home.section_title') }}</label>
+                  <input type="text" name="albums_title" id="home-albums_title" class="form-input" placeholder="{{ trans('admin.pages.home.albums_title_placeholder')|e('html_attr') }}" value="{{ settings['home.albums_title']|default(trans('admin.pages.home.albums_title_default'))|e('html_attr') }}">
                 </div>
                 <div>
-                  <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.home.section_subtitle') }}</label>
-                  <textarea name="albums_subtitle" rows="2" class="form-input" placeholder="{{ trans('admin.pages.home.albums_subtitle_placeholder')|e('html_attr') }}">{{ settings['home.albums_subtitle']|default('') }}</textarea>
+                  <label class="block text-sm text-gray-700 mb-1" for="home-albums_subtitle">{{ trans('admin.pages.home.section_subtitle') }}</label>
+                  <textarea name="albums_subtitle" id="home-albums_subtitle" rows="2" class="form-input" placeholder="{{ trans('admin.pages.home.albums_subtitle_placeholder')|e('html_attr') }}">{{ settings['home.albums_subtitle']|default('') }}</textarea>
                 </div>
               </div>
             </div>
-          </div>
+          </details>
         </div>
         <!-- END CLASSIC HOME SETTINGS -->
 
         <!-- ========== SHARED SETTINGS (Empty State) ========== -->
-        <div class="card">
-          <div class="p-6">
-            <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-center">
-              <i class="fas fa-folder-open mr-3 text-gray-600"></i>
-              {{ trans('admin.pages.home.empty_state') }}
-            </h3>
+        <details class="home-section" data-section="empty_state">
+            <summary>{{ trans('admin.pages.home.empty_state') }}</summary>
+            <div class="home-fields">
             <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.empty_state_desc') }}</p>
             <div class="space-y-4">
               <div>
-                <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.home.empty_state_title') }}</label>
-                <input type="text" name="empty_title" class="form-input" placeholder="{{ trans('admin.pages.home.empty_title_placeholder')|e('html_attr') }}" value="{{ settings['home.empty_title']|default(trans('admin.pages.home.empty_title_default'))|e('html_attr') }}">
+                <label class="block text-sm text-gray-700 mb-1" for="home-empty_title">{{ trans('admin.pages.home.empty_state_title') }}</label>
+                <input type="text" name="empty_title" id="home-empty_title" class="form-input" placeholder="{{ trans('admin.pages.home.empty_title_placeholder')|e('html_attr') }}" value="{{ settings['home.empty_title']|default(trans('admin.pages.home.empty_title_default'))|e('html_attr') }}">
               </div>
               <div>
-                <label class="block text-sm text-gray-700 mb-1">{{ trans('admin.pages.home.empty_state_message') }}</label>
-                <input type="text" name="empty_text" class="form-input" placeholder="{{ trans('admin.pages.home.empty_text_placeholder')|e('html_attr') }}" value="{{ settings['home.empty_text']|default(trans('admin.pages.home.empty_text_default'))|e('html_attr') }}">
+                <label class="block text-sm text-gray-700 mb-1" for="home-empty_text">{{ trans('admin.pages.home.empty_state_message') }}</label>
+                <input type="text" name="empty_text" id="home-empty_text" class="form-input" placeholder="{{ trans('admin.pages.home.empty_text_placeholder')|e('html_attr') }}" value="{{ settings['home.empty_text']|default(trans('admin.pages.home.empty_text_default'))|e('html_attr') }}">
               </div>
             </div>
           </div>
-        </div>
+        </details>
 
-      </form>
-    </div>
-
-    <!-- Info panel -->
-    <div class="lg:col-span-1">
-      <!-- Classic Home Info -->
-      <div id="classic-home-info" class="card {{ settings['home.template']|default('classic') != 'classic' ? 'hidden' : '' }}">
-        <div class="p-6">
-          <h3 class="text-lg font-medium text-gray-900 mb-2">{{ trans('admin.pages.home.structure_title') }}</h3>
-          <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.structure_desc') }}</p>
-          <ul class="text-sm text-gray-600 space-y-2">
-            <li class="flex items-start">
-              <i class="fas fa-star text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.hero_label') }}</strong> - {{ trans('admin.pages.home.hero_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-th text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.infinite_gallery') }}</strong> - {{ trans('admin.pages.home.infinite_gallery_info') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-align-left text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.gallery_text_section') }}</strong> - {{ trans('admin.pages.home.gallery_text_info') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-images text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.albums_carousel_section') }}</strong> - {{ trans('admin.pages.home.albums_carousel_info') }}</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Modern Home Info -->
-      <div id="modern-home-info" class="card {{ settings['home.template']|default('classic') != 'modern' ? 'hidden' : '' }}">
-        <div class="p-6">
-          <h3 class="text-lg font-medium text-gray-900 mb-2">{{ trans('admin.pages.home.modern_structure_title') }}</h3>
-          <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.modern_structure_desc') }}</p>
-          <ul class="text-sm text-gray-600 space-y-2">
-            <li class="flex items-start">
-              <i class="fas fa-bars text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.modern_sidebar') }}</strong> - {{ trans('admin.pages.home.modern_sidebar_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-th-large text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.modern_grid') }}</strong> - {{ trans('admin.pages.home.modern_grid_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-mouse-pointer text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.modern_hover') }}</strong> - {{ trans('admin.pages.home.modern_hover_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-mobile-alt text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.modern_mobile') }}</strong> - {{ trans('admin.pages.home.modern_mobile_desc') }}</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Parallax Home Info -->
-      <div id="parallax-home-info" class="card {{ settings['home.template']|default('classic') != 'parallax' ? 'hidden' : '' }}">
-        <div class="p-6">
-          <h3 class="text-lg font-medium text-gray-900 mb-2">{{ trans('admin.pages.home.parallax_structure_title') }}</h3>
-          <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.parallax_structure_desc') }}</p>
-          <ul class="text-sm text-gray-600 space-y-2">
-            <li class="flex items-start">
-              <i class="fas fa-th text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.parallax_grid') }}</strong> - {{ trans('admin.pages.home.parallax_grid_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-layer-group text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.parallax_scroll') }}</strong> - {{ trans('admin.pages.home.parallax_scroll_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-link text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.parallax_links') }}</strong> - {{ trans('admin.pages.home.parallax_links_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-mouse-pointer text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.parallax_hover') }}</strong> - {{ trans('admin.pages.home.parallax_hover_desc') }}</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Masonry Home Info -->
-      <div id="masonry-home-info" class="card {{ settings['home.template']|default('classic') != 'masonry' ? 'hidden' : '' }}">
-        <div class="p-6">
-          <h3 class="text-lg font-medium text-gray-900 mb-2">{{ trans('admin.pages.home.masonry_structure_title') }}</h3>
-          <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.masonry_structure_desc') }}</p>
-          <ul class="text-sm text-gray-600 space-y-2">
-            <li class="flex items-start">
-              <i class="fas fa-grip-vertical text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.masonry_layout') }}</strong> - {{ trans('admin.pages.home.masonry_layout_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-expand-alt text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.masonry_proportions') }}</strong> - {{ trans('admin.pages.home.masonry_proportions_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-magic text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.masonry_animation') }}</strong> - {{ trans('admin.pages.home.masonry_animation_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-mobile-alt text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.masonry_responsive') }}</strong> - {{ trans('admin.pages.home.masonry_responsive_desc') }}</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Snap Home Info -->
-      <div id="snap-home-info" class="card {{ settings['home.template']|default('classic') != 'snap' ? 'hidden' : '' }}">
-        <div class="p-6">
-          <h3 class="text-lg font-medium text-gray-900 mb-2">{{ trans('admin.pages.home.snap_structure_title') }}</h3>
-          <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.snap_structure_desc') }}</p>
-          <ul class="text-sm text-gray-600 space-y-2">
-            <li class="flex items-start">
-              <i class="fas fa-columns text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.snap_split') }}</strong> - {{ trans('admin.pages.home.snap_split_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-mouse-pointer text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.snap_scroll') }}</strong> - {{ trans('admin.pages.home.snap_scroll_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-info-circle text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.snap_info') }}</strong> - {{ trans('admin.pages.home.snap_info_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-mobile-alt text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.snap_mobile') }}</strong> - {{ trans('admin.pages.home.snap_mobile_desc') }}</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Gallery Home Info -->
-      <div id="gallery-home-info" class="card {{ settings['home.template']|default('classic') != 'gallery' ? 'hidden' : '' }}">
-        <div class="p-6">
-          <h3 class="text-lg font-medium text-gray-900 mb-2">{{ trans('admin.pages.home.gallery_structure_title') }}</h3>
-          <p class="text-sm text-gray-600 mb-4">{{ trans('admin.pages.home.gallery_structure_desc') }}</p>
-          <ul class="text-sm text-gray-600 space-y-2">
-            <li class="flex items-start">
-              <i class="fas fa-arrows-alt-h text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.gallery_horizontal') }}</strong> - {{ trans('admin.pages.home.gallery_horizontal_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-expand text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.gallery_fullheight') }}</strong> - {{ trans('admin.pages.home.gallery_fullheight_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-link text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.gallery_links') }}</strong> - {{ trans('admin.pages.home.gallery_links_desc') }}</span>
-            </li>
-            <li class="flex items-start">
-              <i class="fas fa-mobile-alt text-gray-400 mr-2 mt-1"></i>
-              <span><strong>{{ trans('admin.pages.home.gallery_mobile') }}</strong> - {{ trans('admin.pages.home.gallery_mobile_desc') }}</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-    </div>
   </div>
-  </div>
-
-  <!-- Sticky Footer with Action Buttons -->
-  <div class="fixed bottom-0 left-0 lg:left-64 right-0 bg-white border-t border-gray-200 shadow-lg admin-sticky-actions">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-          <button type="submit" form="home-form" class="btn-primary">
-            <i class="fas fa-save mr-2"></i>
-            {{ trans('admin.pages.home.save') }}
-          </button>
-          <a href="{{ base_path }}/admin/pages" class="btn-secondary">
-            <i class="fas fa-times mr-2"></i>
-            {{ trans('admin.pages.home.cancel') }}
-          </a>
-        </div>
-        <a href="{{ base_path }}/" class="btn-secondary" target="_blank" rel="noopener noreferrer">
-          <i class="fas fa-external-link-alt mr-2"></i>
-          {{ trans('admin.pages.home.view_page') }}
-        </a>
-      </div>
-    </div>
-  </div>
-
-  <script nonce="{{ csp_nonce() }}" src="{{ base_path }}/assets/vendor/tinymce/tinymce.min.js"></script>
+</form>
+<div class="admin-sticky-actions preferences-actions">
+  <a href="{{ base_path }}/admin/pages" class="btn-secondary">{{ trans('admin.pages.home.cancel') }}</a>
+  <button type="submit" form="home-form" class="btn-primary">{{ trans('admin.pages.home.save') }}</button>
+</div>
   <script nonce="{{ csp_nonce() }}">
-    // Run immediately (works with SPA navigation)
-    (function initHomePageSettings() {
-      // Template selector toggle
-      const templateOptions = document.querySelectorAll('.home-template-option');
-      const classicSettings = document.getElementById('classic-home-settings');
-      const masonrySettings = document.getElementById('masonry-home-settings');
-      const classicInfo = document.getElementById('classic-home-info');
-      const modernInfo = document.getElementById('modern-home-info');
-      const parallaxInfo = document.getElementById('parallax-home-info');
-      const masonryInfo = document.getElementById('masonry-home-info');
-      const snapInfo = document.getElementById('snap-home-info');
-      const galleryInfo = document.getElementById('gallery-home-info');
+  (() => {
+    const form = document.getElementById('home-form');
+    const sample = form.querySelector('.home-sample');
+    const input = name => form.elements.namedItem(name);
+    function render() {
+      const current = form.querySelector('[name=home_template]:checked')?.closest('label');
+      if (!current) return;
+      const layout = current.dataset.template;
+      const classic = layout === 'classic';
+      const custom = !!current.dataset.custom;
+      form.querySelector('#home-content-setting').hidden = custom || layout === 'snap';
+      form.querySelector('#home-photo-limit').hidden = !custom && input('content_mode').value !== 'photos';
+      const hero = custom || classic || ['editorial','justified','split','filmstrip','slideshow','bento','masonry','parallax','modern'].includes(layout);
+      const subtitle = custom || classic || ['editorial','justified','bento','filmstrip','masonry','parallax'].includes(layout);
+      const kicker = ['editorial','split','filmstrip'].includes(layout);
+      form.querySelector('#classic-home-settings').classList.toggle('hidden', !hero);
+      form.querySelector('#masonry-home-settings').classList.toggle('hidden', layout !== 'masonry');
+      form.querySelector('#classic-hero-toggle').classList.toggle('hidden', !classic);
+      for (const name of ['hero_show_title', 'hero_show_text']) input(name).closest('label').hidden = !classic;
+      input('hero_subtitle').parentElement.hidden = !subtitle;
+      input('gallery_per_album').closest('details').hidden = !classic && !custom;
+      input('gallery_text_title').closest('details').hidden = !classic && !custom;
+      input('albums_title').closest('details').hidden = !classic && !custom && !kicker;
+      input('albums_title').parentElement.hidden = kicker;
 
-      if (!templateOptions.length) return; // Guard if elements not found
-
-      templateOptions.forEach(option => {
-        // Remove any existing listeners to avoid duplicates on SPA reload
-        option.replaceWith(option.cloneNode(true));
-      });
-
-      // Re-query after cloning
-      document.querySelectorAll('.home-template-option').forEach(option => {
-        option.addEventListener('click', function(e) {
-          e.preventDefault(); // Prevent default label behavior
-          const template = this.dataset.template;
-          const radio = this.querySelector('input[type="radio"]');
-          if (radio) radio.checked = true;
-
-          // Update visual states
-          document.querySelectorAll('.home-template-option').forEach(opt => {
-            opt.classList.remove('border-black', 'bg-gray-50');
-            opt.classList.add('border-gray-200');
-            const check = opt.querySelector('.template-check');
-            if (check) check.classList.add('hidden');
-          });
-          this.classList.remove('border-gray-200');
-          this.classList.add('border-black', 'bg-gray-50');
-          const thisCheck = this.querySelector('.template-check');
-          if (thisCheck) thisCheck.classList.remove('hidden');
-
-          // Toggle settings and info visibility based on template.
-          // Hero/title fields are shared by classic + the new hero-based templates.
-          const heroBased = ['classic', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip'];
-          if (classicSettings) classicSettings.classList.toggle('hidden', !heroBased.includes(template) && !this.dataset.custom);
-          const heroToggle = document.getElementById('classic-hero-toggle');
-          if (heroToggle) heroToggle.classList.toggle('hidden', template !== 'classic');
-          if (masonrySettings) masonrySettings.classList.toggle('hidden', template !== 'masonry');
-          if (classicInfo) classicInfo.classList.toggle('hidden', template !== 'classic');
-          if (modernInfo) modernInfo.classList.toggle('hidden', template !== 'modern');
-          if (parallaxInfo) parallaxInfo.classList.toggle('hidden', template !== 'parallax');
-          if (masonryInfo) masonryInfo.classList.toggle('hidden', template !== 'masonry');
-          if (snapInfo) snapInfo.classList.toggle('hidden', template !== 'snap');
-          if (galleryInfo) galleryInfo.classList.toggle('hidden', template !== 'gallery');
-        });
-      });
-
-      // Masonry gap sliders - update value display
-      const gapHSlider = document.getElementById('masonry-gap-h-slider');
-      const gapHValue = document.getElementById('masonry-gap-h-value');
-      const gapVSlider = document.getElementById('masonry-gap-v-slider');
-      const gapVValue = document.getElementById('masonry-gap-v-value');
-
-      if (gapHSlider && gapHValue) {
-        gapHSlider.addEventListener('input', function() {
-          gapHValue.textContent = this.value + 'px';
-        });
+      sample.dataset.layout = layout;
+      form.querySelector('#sample-name').textContent = current.querySelector('span').textContent;
+      form.querySelector('.open-layout').search = '?template=' + encodeURIComponent(layout);
+      const visible = hero && (!classic || input('hero_enabled').checked) && layout !== 'slideshow';
+      sample.querySelector('.sample-heading').hidden = !visible;
+      sample.querySelector('strong').textContent = !classic || input('hero_show_title').checked ? input('hero_title').value : '';
+      sample.querySelector('p').textContent = subtitle && (!classic || input('hero_show_text').checked) ? input('hero_subtitle').value : '';
+      form.querySelector('.home-caption').textContent = current.dataset.description;
+      const mobile = sample.classList.contains('mobile');
+      sample.style.setProperty('--cols', layout === 'masonry' ? input('masonry_col_' + (mobile ? 'mobile' : 'desktop')).value : mobile ? 2 : 3);
+      sample.classList.toggle('boxed', layout === 'masonry' && input('masonry_layout_mode').value === 'boxed');
+      for (const axis of ['h','v']) {
+        const value = input('masonry_gap_' + axis).value;
+        form.querySelector('#masonry-gap-' + axis + '-value').textContent = value + 'px';
+        sample.style.setProperty('--gap-' + axis, layout === 'masonry' ? value / 3 + 'px' : '4px');
       }
-      if (gapVSlider && gapVValue) {
-        gapVSlider.addEventListener('input', function() {
-          gapVValue.textContent = this.value + 'px';
-        });
+    }
+    form.querySelectorAll('[data-size]').forEach(button => button.addEventListener('click', () => {
+      form.querySelectorAll('[data-size]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+      sample.classList.toggle('mobile', button.dataset.size === 'mobile');
+      render();
+    }));
+    form.addEventListener('input', render);
+    form.addEventListener('invalid', event => {
+      // The field may belong to another layout and be out of sight.
+      const details = event.target.closest('details');
+      if (details) {
+        details.hidden = false;
+        details.open = true;
       }
+      event.target.closest('.hidden')?.classList.remove('hidden');
+      event.target.parentElement.hidden = false;
+    }, true);
+    render();
 
-      // Masonry layout mode radio buttons
-      const layoutModeLabels = document.querySelectorAll('input[name="masonry_layout_mode"]').forEach(radio => {
-        const label = radio.closest('label');
-        if (label) {
-          label.addEventListener('click', function(e) {
-            e.preventDefault();
-            radio.checked = true;
-            // Update visual state of all layout mode options
-            document.querySelectorAll('input[name="masonry_layout_mode"]').forEach(r => {
-              const lbl = r.closest('label');
-              if (lbl) {
-                if (r.checked) {
-                  lbl.classList.remove('border-gray-200');
-                  lbl.classList.add('border-black', 'bg-gray-50');
-                } else {
-                  lbl.classList.remove('border-black', 'bg-gray-50');
-                  lbl.classList.add('border-gray-200');
-                }
-              }
-            });
-          });
-        }
-      });
-
-      // TinyMCE init
-      if (window.tinymce) {
-        // Destroy existing instances first (for SPA)
-        document.querySelectorAll('textarea.richtext').forEach(ta => {
-          const existingEditor = tinymce.get(ta.id);
-          if (existingEditor) existingEditor.remove();
-        });
-
-        tinymce.init({
-          license_key: 'gpl', // required by self-hosted TinyMCE 7+ (GPL build)
-          selector: 'textarea.richtext',
-          base_url: (window.basePath || '') + '/assets/vendor/tinymce',
-          menubar: false,
-          statusbar: true,
-          branding: false,
-          plugins: 'link lists autoresize code fullscreen emoticons table charmap',
-          toolbar: 'undo redo | styles | bold italic underline strikethrough | alignleft aligncenter alignright | bullist numlist | blockquote | link | table | charmap emoticons | code fullscreen | removeformat',
-          block_formats: 'Paragraph=p; Heading 2=h2; Heading 3=h3; Heading 4=h4',
-          default_link_target: '_blank',
-          link_default_protocol: 'https',
-          rel_list: [{title: 'noopener', value: 'noopener'},{title:'noreferrer', value:'noreferrer'}],
-          content_css: false,
-          content_style: 'body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:#111; line-height:1.7; padding:1rem;} a{color:#000; text-decoration:underline} blockquote{border-left:3px solid #e5e7eb; margin:1rem 0; padding-left:.75rem; color:#444}',
-          valid_elements: 'p,br,strong/b,em/i,u,s,ul,ol,li,blockquote,a[href|target|rel],h2,h3,h4,hr,table,thead,tbody,tr,th,td,span[style]',
-          height: 350,
-          autoresize_min_height: 250,
-          autoresize_max_height: 600
-        });
-      }
     })();
   </script>
 {% endblock %}

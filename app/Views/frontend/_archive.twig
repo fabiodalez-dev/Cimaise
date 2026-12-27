@@ -1,0 +1,22 @@
+{% extends 'frontend/_layout.twig' %}
+{% set needs_gsap = false %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ vite_asset('archive.css') }}">
+{% endblock %}
+{% block content %}
+  {% set total = gallery_total ?? albums|length %}
+  <div class="folio-bound archive" data-archive="{{ archive }}"
+       style="--column-d:{{ max(1,filter_settings.grid_columns_desktop|default(3)|round) }};--column-t:{{ max(1,filter_settings.grid_columns_tablet|default(2)|round) }};--column-m:{{ max(1,filter_settings.grid_columns_mobile|default(1)|round) }};--grid-gap:{{ {none:0,small:10,tight:10,normal:22,large:38,wide:38}[filter_settings.grid_gap]|default(22) }}px;--reveal:{{ (filter_settings.animation_enabled ?? true) ? min(2,max(0,filter_settings.animation_duration|default(0.3)|round(2))) : 0 }}s">
+    {% include 'frontend/_breadcrumbs.twig' %}
+    <header class="archive-heading">
+      <h1>{{ page_texts.title|default(trans('galleries.title')) }}</h1>
+      {% if page_texts.subtitle %}<p>{{ page_texts.subtitle }}</p>{% endif %}
+    </header>
+    {% include 'frontend/_galleries_filters.twig' %}
+    <div id="galleries-grid">{% include 'frontend/_archive_results.twig' %}</div>
+  </div>
+  {% include 'frontend/_galleries_album_nav.twig' %}
+{% endblock %}
+{% block scripts %}
+  <script nonce="{{ csp_nonce() }}" type="module" src="{{ vite_asset('js/archive.js') }}"></script>
+{% endblock %}

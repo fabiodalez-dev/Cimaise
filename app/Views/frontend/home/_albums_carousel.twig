@@ -1,21 +1,17 @@
-<section class="pt-8 pb-16 relative z-10 overflow-x-clip">
-  <div class="text-center mb-12">
+<section class="folio-latest relative overflow-x-clip">
+  <div class="folio-heading">
     <h2 class="text-3xl md:text-4xl font-light text-black mb-4">{{ home_settings.albums_title|default('Latest Albums')|e }}</h2>
-    <p class="text-lg text-neutral-600 max-w-xl mx-auto">{{ home_settings.albums_subtitle|default('Discover my recent photographic work, from analog experiments to digital explorations.')|e }}</p>
+    {% if home_settings.albums_subtitle|default('') %}<p class="text-lg text-neutral-600 max-w-xl mx-auto">{{ home_settings.albums_subtitle }}</p>{% endif %}
   </div>
 
   {% if albums|length > 0 %}
   <div class="albums-carousel-container relative overflow-hidden">
     <div class="albums-carousel-track cursor-grab active:cursor-grabbing" id="albums-carousel">
-      {% set repeats = 6 %}
-      {% for r in 1..repeats %}
-        {% for album in albums %}
-          <div class="album-carousel-item flex-shrink-0 w-80 md:w-96">
-            {% include "frontend/_album_card.twig" %}
-          </div>
-        {% endfor %}
+      {% for album in albums %}
+        <div class="album-carousel-item flex-shrink-0 w-80 md:w-96">
+          {% include "frontend/_album_card.twig" %}
+        </div>
       {% endfor %}
-      <div class="album-carousel-item flex-shrink-0 w-16 md:w-24"></div>
     </div>
     <div class="albums-edge-left"></div>
     <div class="albums-edge-right"></div>

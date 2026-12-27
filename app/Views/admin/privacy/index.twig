@@ -3,55 +3,13 @@
 {% block title %}{{ trans('admin.privacy.title') }} — Cimaise{% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-gray-50">
-  <!-- Header -->
-  <div class="bg-white shadow-sm border-b border-gray-200">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div class="min-w-0">
-          <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.privacy.title') }}</h1>
-          <p class="mt-2 text-gray-600 text-sm sm:text-base">{{ trans('admin.privacy.description') }}</p>
-        </div>
-        <div class="flex items-center gap-3 flex-shrink-0">
-          <button type="submit" form="privacy-form" class="btn-primary text-sm sm:text-base">
-            <i class="fas fa-save mr-2"></i>
-            {{ trans('admin.privacy.save_settings') }}
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Sticky Footer with Action Buttons -->
-  <div class="fixed bottom-0 left-0 lg:left-64 right-0 bg-white border-t border-gray-200 shadow-lg admin-sticky-actions">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-          <button type="submit" form="privacy-form" class="btn-primary">
-            <i class="fas fa-save mr-2"></i>
-            {{ trans('admin.privacy.save_settings') }}
-          </button>
-          <a href="{{ base_path }}/admin" class="btn-secondary">
-            <i class="fas fa-arrow-left mr-2"></i>
-            {{ trans('admin.common.dashboard') }}
-          </a>
-        </div>
-
-        <div class="text-sm text-gray-500">
-          <i class="fas fa-info-circle mr-1"></i>
-          {{ trans('admin.privacy.configure_hint') }}
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Content -->
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-48">
-    <form id="privacy-form" method="post" action="{{ base_path }}/admin/privacy" class="space-y-8">
+  {% include 'admin/_partials/preferences_header.twig' with {title: trans('admin.privacy.title')} %}
+  <div class="preferences">
+    <form id="privacy-form" method="post" action="{{ base_path }}/admin/privacy" class="preferences-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
 
       <!-- Cookie Banner Settings -->
-      <div class="card">
+      <div class="card" data-settings-panel="banner">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fas fa-cookie-bite mr-3 text-amber-600"></i>
@@ -83,7 +41,7 @@
       </div>
 
       <!-- Essential JavaScript -->
-      <div class="card">
+      <div class="card" data-settings-panel="essential">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fas fa-shield-alt mr-3 text-green-600"></i>
@@ -106,7 +64,7 @@
       </div>
 
       <!-- Analytics JavaScript -->
-      <div class="card">
+      <div class="card" data-settings-panel="analytics">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fas fa-chart-line mr-3 text-accent-600"></i>
@@ -129,7 +87,7 @@
       </div>
 
       <!-- Marketing JavaScript -->
-      <div class="card">
+      <div class="card" data-settings-panel="marketing">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fas fa-bullhorn mr-3 text-purple-600"></i>
@@ -153,5 +111,5 @@
 
     </form>
   </div>
-</div>
+  {% include 'admin/_partials/preferences_controls.twig' with {formId: 'privacy-form'} %}
 {% endblock %}

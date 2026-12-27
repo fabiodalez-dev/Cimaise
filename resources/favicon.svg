@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <title>Cimaise</title>
+  <rect width="24" height="24" rx="5.5" fill="#404de8"/>
+  <g fill="#fff" stroke="#404de8" stroke-width="1.15" stroke-linejoin="round" transform="translate(2.4 2.4) scale(.8)">
+    <path id="blade" d="M14.178.606A11.6 11.6 0 0 1 22.956 8.189H9.8Z"/>
+    <use href="#blade" transform="rotate(60 12 12)"/>
+    <use href="#blade" transform="rotate(120 12 12)"/>
+    <use href="#blade" transform="rotate(180 12 12)"/>
+    <use href="#blade" transform="rotate(240 12 12)"/>
+    <use href="#blade" transform="rotate(300 12 12)"/>
+  </g>
+</svg>

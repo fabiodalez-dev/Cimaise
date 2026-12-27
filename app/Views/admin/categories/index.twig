@@ -74,7 +74,7 @@
           .categories-container {
             min-height: 300px;
             padding: 20px;
-            background: #fafafa;
+            background: var(--rail);
           }
 
           /* Nested list containers */
@@ -97,8 +97,8 @@
 
           /* The actual draggable content */
           .category-item {
-            background: white;
-            border: 1px solid #e5e7eb;
+            background: var(--color-bg-secondary);
+            border: 1px solid var(--color-border);
             border-radius: 6px;
             min-height: 52px;
             display: flex;
@@ -116,7 +116,7 @@
           /* SortableJS states */
           .sortable-ghost {
             opacity: 0.4;
-            background: #f3f4f6;
+            background: var(--color-bg-tertiary);
           }
 
           .sortable-ghost .nested-list {
@@ -125,7 +125,7 @@
 
           .sortable-chosen > .category-item {
             box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-            border-color: #000;
+            border-color: var(--color-text-primary);
           }
 
           .sortable-drag {
@@ -148,11 +148,11 @@
           }
 
           .drag-active .nested-list:empty {
-            border-color: #d1d5db;
+            border-color: var(--field-edge);
           }
 
           .drag-active .nested-list:empty:hover {
-            border-color: #000;
+            border-color: var(--color-text-primary);
             background: rgba(0, 0, 0, 0.05);
           }
 
@@ -170,17 +170,17 @@
             right: 0;
             height: 50px;
             background: rgba(0, 0, 0, 0.03);
-            border: 2px dashed #9ca3af;
+            border: 2px dashed var(--field-edge);
             border-radius: 6px;
             display: flex;
             align-items: center;
             justify-content: center;
             font-size: 12px;
-            color: #6b7280;
+            color: var(--color-text-secondary);
           }
 
           .drag-active > .nested-list#root-list:hover::after {
-            border-color: #000;
+            border-color: var(--color-text-primary);
             background: rgba(0, 0, 0, 0.06);
           }
           
@@ -188,12 +188,12 @@
             width: 24px;
             height: 24px;
             margin: 0 12px;
-            background: #f3f4f6;
+            background: var(--color-bg-tertiary);
             border-radius: 4px;
             display: flex;
             align-items: center;
             justify-content: center;
-            color: #9ca3af;
+            color: var(--color-text-tertiary);
             font-size: 12px;
             flex-shrink: 0;
             cursor: grab;
@@ -204,8 +204,8 @@
           }
           
           .drag-handle:hover {
-            background: #e5e7eb;
-            color: #6b7280;
+            background: var(--color-border);
+            color: var(--color-text-secondary);
           }
           
           .category-icon {
@@ -215,8 +215,8 @@
             border-radius: 4px;
             overflow: hidden;
             flex-shrink: 0;
-            background: #f9fafb;
-            border: 1px solid #e5e7eb;
+            background: var(--color-bg-tertiary);
+            border: 1px solid var(--color-border);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -231,7 +231,7 @@
           }
           
           .category-icon .placeholder {
-            color: #9ca3af;
+            color: var(--color-text-tertiary);
             font-size: 14px;
             width: 100%;
             height: 100%;
@@ -243,7 +243,7 @@
           .category-name {
             font-size: 14px;
             font-weight: 500;
-            color: #374151;
+            color: var(--color-text-primary);
             flex: 1;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -274,12 +274,12 @@
             align-items: center;
             justify-content: center;
             transition: all 0.2s ease;
-            background: #f3f4f6;
-            color: #374151;
+            background: var(--color-bg-tertiary);
+            color: var(--color-text-primary);
           }
           
           .action-btn:hover {
-            background: #e5e7eb;
+            background: var(--color-border);
             transform: scale(1.1);
           }
           
@@ -319,13 +319,13 @@
           .empty-state {
             text-align: center;
             padding: 60px 20px;
-            color: #6b7280;
+            color: var(--color-text-secondary);
           }
           
           .empty-state i {
             font-size: 40px;
             margin-bottom: 12px;
-            color: #d1d5db;
+            color: var(--field-edge);
           }
           
           /* Enhanced upload area styles */
@@ -335,13 +335,13 @@
           }
           
           .upload-zone:hover {
-            border-color: #9ca3af;
-            background-color: #f9fafb;
+            border-color: var(--color-text-tertiary);
+            background-color: var(--color-bg-tertiary);
           }
           
           .upload-zone.border-accent-400 {
-            border-color: #a2c2b3 !important;
-            background-color: #e7eee9 !important;
+            border-color: var(--color-accent) !important;
+            background-color: var(--color-bg-tertiary) !important;
           }
           
           #upload-preview img {
@@ -426,18 +426,18 @@
           <input type="hidden" name="id" id="cat-id" value="">
 
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.categories.category_name') }}</label>
+            <label for="cat-name" class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.categories.category_name') }}</label>
             <input class="form-input" type="text" name="name" id="cat-name" placeholder="{{ trans('admin.categories.enter_name') }}" required>
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.categories.url_slug') }}</label>
+            <label for="cat-slug" class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.categories.url_slug') }}</label>
             <input class="form-input" type="text" name="slug" id="cat-slug" placeholder="{{ trans('admin.categories.auto_generated') }}">
             <small class="text-gray-500 text-xs mt-1">{{ trans('admin.categories.slug_hint') }}</small>
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.categories.parent') }}</label>
+            <label for="cat-parent" class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.categories.parent') }}</label>
             <select class="form-input" name="parent_id" id="cat-parent">
               <option value="">{{ trans('admin.categories.none_main') }}</option>
               {% for parent in categories|default([]) %}
@@ -484,7 +484,7 @@
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.categories.sort_order') }}</label>
+            <label for="cat-sort" class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.categories.sort_order') }}</label>
             <input class="form-input" type="number" name="sort_order" id="cat-sort" value="0" min="0">
           </div>
 
@@ -546,22 +546,22 @@
 
           <div class="px-6 py-5 space-y-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.categories.name') }}</label>
+              <label for="modal-cat-name" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.categories.name') }}</label>
               <input id="modal-cat-name" class="form-input" type="text" name="name" required>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.categories.slug') }}</label>
+                <label for="modal-cat-slug" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.categories.slug') }}</label>
                 <input id="modal-cat-slug" class="form-input" type="text" name="slug" placeholder="{{ trans('admin.categories.auto_generated') }}">
               </div>
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.categories.sort_order') }}</label>
+                <label for="modal-cat-sort" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.categories.sort_order') }}</label>
                 <input id="modal-cat-sort" class="form-input" type="number" name="sort_order" value="0" min="0">
               </div>
             </div>
 
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.categories.parent') }}</label>
+              <label for="modal-cat-parent" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.categories.parent') }}</label>
               <select id="modal-cat-parent" class="form-input" name="parent_id">
                 <option value="">{{ trans('admin.categories.no_parent') }}</option>
                 {% for parent in categories|default([]) %}

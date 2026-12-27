@@ -57,7 +57,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y jq rsync zip unzip
+          sudo apt-get install -y jq rsync zip unzip python3-fonttools python3-brotli
 
       - name: Install Composer dependencies
         run: composer install --no-dev --optimize-autoloader --no-interaction
@@ -67,6 +67,8 @@ jobs:
 
       - name: Build frontend assets
         run: npm run build
+        env:
+          FA_SUBSET_FONTS: required
 
       - name: Verify version.json matches tag
         run: |

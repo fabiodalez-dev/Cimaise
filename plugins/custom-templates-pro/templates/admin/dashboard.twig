@@ -4,14 +4,14 @@
 
 {% block content %}
 <div class="mb-6">
-  <div class="flex justify-between items-center">
+  <div class="flex flex-col gap-4 lg:flex-row lg:justify-between lg:items-center">
     <div>
       <h1 class="text-3xl font-bold text-gray-900">
         <i class="fas fa-palette text-purple-600 mr-3"></i>{{ plugin_trans('ctp.title') }}
       </h1>
       <p class="text-gray-600 mt-2">{{ plugin_trans('ctp.subtitle') }}</p>
     </div>
-    <div class="flex gap-3">
+    <div class="flex flex-wrap gap-3">
       <a href="{{ base_path }}/admin/custom-templates/guides" class="btn btn-outline">
         <i class="fas fa-book mr-2"></i>{{ plugin_trans('ctp.llm_guides') }}
       </a>
@@ -125,8 +125,8 @@
   <div class="divide-y divide-gray-200">
     {% for template in recent_templates %}
     <div class="p-6 hover:bg-gray-50 transition-colors">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center space-x-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-4">
           <!-- Icon based on type -->
           {% if template.type == 'gallery' %}
             <div class="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
@@ -142,9 +142,9 @@
             </div>
           {% endif %}
 
-          <div>
+          <div class="min-w-0 break-words">
             <h3 class="font-semibold text-gray-900">{{ template.name }}</h3>
-            <div class="flex items-center space-x-3 mt-1">
+            <div class="flex flex-wrap items-center gap-2 mt-1">
               <span class="text-sm text-gray-500">v{{ template.version }}</span>
               {% if template.author %}
               <span class="text-sm text-gray-500">• {{ template.author }}</span>

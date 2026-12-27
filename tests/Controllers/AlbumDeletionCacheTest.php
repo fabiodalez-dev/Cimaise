@@ -83,6 +83,21 @@ final class AlbumDeletionCacheTest extends TestCase
         self::assertNull($cache->get('galleries_mosaic'));
     }
 
+    public function testDeleteOnlyRemovesAppearanceAndBackupForDeletedAlbum(): void
+    {
+        $db = $this->db->pdo();
+        $db->exec("REPLACE INTO settings (`key`,value,type) VALUES ('seo.sitemap_enabled','false','boolean')");
+        $db->exec("INSERT INTO settings (`key`,value,type) VALUES
+            ('appearance.album.876540.photo.quiet-masonry','{}','string'),
+            ('appearance.previous.album.876540.page.hero','{}','string'),
+            ('appearance.album.876541.page.hero','{}','string')");
+        $response = $this->deleteFixtureAlbum();
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame(['appearance.album.876541.page.hero'], $db->query(
+            "SELECT `key` FROM settings WHERE `key` LIKE 'appearance.%album.87654%'"
+        )->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     public function testDeletingAnAlbumPreservesSharedOriginalAndPreviewBytes(): void
     {
         $root = dirname(__DIR__, 2);

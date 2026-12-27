@@ -23,6 +23,22 @@ use App\Support\Logger;
  */
 class PageCacheService
 {
+    // Keep multi-photo series first in both the live archive and its warmed pages.
+    public const SERIES_ORDER = '(SELECT COUNT(*) FROM images series_image WHERE series_image.album_id = a.id) DESC, a.published_at DESC';
+
+    /** ORDER BY of each archive order. An album without a shooting date is shown under its publication date. */
+    public const GALLERY_ORDERS = [
+        'series' => self::SERIES_ORDER,
+        'published_desc' => 'a.published_at DESC',
+        'published_asc' => 'a.published_at ASC',
+        'title_asc' => 'a.title ASC',
+        'title_desc' => 'a.title DESC',
+        'shoot_date_desc' => 'COALESCE(a.shoot_date, a.published_at) DESC',
+        'shoot_date_asc' => 'COALESCE(a.shoot_date, a.published_at) ASC',
+    ];
+
+    public const GALLERIES_PER_PAGE = 24;
+
     private const CACHE_VERSION = 1;
     private const DEFAULT_TTL = 86400; // 24 hours
     private const COMPRESSION_LEVEL = 6;

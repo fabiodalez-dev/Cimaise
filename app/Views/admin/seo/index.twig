@@ -3,59 +3,13 @@
 {% block title %}{{ trans('admin.seo.title') }} — Cimaise{% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-gray-50">
-  <!-- Header -->
-  <div class="bg-white shadow-sm border-b border-gray-200">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div class="min-w-0">
-          <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.seo.title') }}</h1>
-          <p class="mt-2 text-gray-600 text-sm sm:text-base">{{ trans('admin.seo.description') }}</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3 flex-shrink-0">
-          <button type="submit" form="seo-form" class="btn-primary text-sm sm:text-base">
-            <i class="fas fa-save mr-2"></i>
-            {{ trans('admin.seo.save_settings') }}
-          </button>
-          <button type="submit" form="sitemap-form" class="btn-secondary text-sm sm:text-base">
-            <i class="fas fa-sitemap mr-2"></i>
-            {{ trans('admin.seo.generate_sitemap') }}
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Sticky Footer with Action Buttons -->
-  <div class="fixed bottom-0 left-0 lg:left-64 right-0 bg-white border-t border-gray-200 shadow-lg admin-sticky-actions">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-          <button type="submit" form="seo-form" class="btn-primary">
-            <i class="fas fa-save mr-2"></i>
-            {{ trans('admin.seo.save_settings') }}
-          </button>
-          <a href="{{ base_path }}/admin" class="btn-secondary">
-            <i class="fas fa-arrow-left mr-2"></i>
-            {{ trans('admin.common.dashboard') }}
-          </a>
-        </div>
-
-        <div class="text-sm text-gray-500">
-          <i class="fas fa-info-circle mr-1"></i>
-          {{ trans('admin.seo.configure_hint') }}
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Content -->
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-48">
-    <form id="seo-form" method="post" action="{{ base_path }}/admin/seo" class="space-y-8">
+  {% include 'admin/_partials/preferences_header.twig' with {title: trans('admin.seo.title')} %}
+  <div class="preferences">
+    <form id="seo-form" method="post" action="{{ base_path }}/admin/seo" class="preferences-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
 
       <!-- Site-wide SEO Settings -->
-      <div class="card">
+      <div class="card" data-settings-panel="site">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fas fa-globe mr-3 text-accent-600"></i>
@@ -64,10 +18,16 @@
           <p class="text-sm text-gray-600 mt-1">{{ trans('admin.seo.sitewide_seo_hint') }}</p>
         </div>
         <div class="p-6 space-y-6">
+          <section class="seo-preview" aria-label="{{ trans('admin.workspace.snippet') }}">
+            <small>{{ trans('admin.workspace.snippet') }}</small>
+            <div class="seo-url"></div>
+            <strong></strong>
+            <p></p>
+          </section>
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.seo.site_title') }}</label>
-              <input type="text" name="site_title" class="form-input" value="{{ settings.site_title }}" placeholder="{{ trans('admin.seo.site_title_placeholder') }}">
+              <input type="text" name="site_title" required class="form-input" value="{{ settings.site_title }}" placeholder="{{ trans('admin.seo.site_title_placeholder') }}">
               <p class="text-xs text-gray-500 mt-1">{{ trans('admin.seo.site_title_hint') }}</p>
             </div>
             <div>
@@ -78,9 +38,14 @@
           </div>
           
           <div>
+            <label for="seo-home-title" class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.workspace.home_title') }}</label>
+            <input id="seo-home-title" type="text" name="home_title" class="form-input" value="{{ settings.home_title }}">
+            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.workspace.home_title_hint') }}</p>
+          </div>
+          <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.seo.site_description_label') }}</label>
             <textarea name="site_description" rows="3" class="form-input" placeholder="{{ trans('admin.seo.site_description_placeholder') }}">{{ settings.site_description }}</textarea>
-            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.seo.site_description_hint') }}</p>
+            <p class="text-xs text-gray-500 mt-1">{{ trans('admin.seo.site_description_hint') }} · <span id="seo-count"></span> {{ trans('admin.workspace.characters') }}</p>
           </div>
           
           <div>
@@ -101,11 +66,14 @@
               <p class="text-xs text-gray-500 mt-1">{{ trans('admin.seo.organization_name_hint') }}</p>
             </div>
           </div>
+          <label class="block text-sm font-medium">{{ trans('admin.workspace.org_url') }}
+            <input type="url" name="organization_url" class="form-input mt-2" value="{{ settings.organization_url }}" placeholder="https://example.com">
+          </label>
         </div>
       </div>
 
       <!-- Open Graph & Social Media -->
-      <div class="card">
+      <div class="card" data-settings-panel="social">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fab fa-facebook mr-3 text-accent-600"></i>
@@ -167,7 +135,7 @@
       </div>
 
       <!-- Schema.org & Structured Data -->
-      <div class="card">
+      <div class="card" data-settings-panel="schema">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fas fa-code mr-3 text-green-600"></i>
@@ -232,7 +200,7 @@
               </label>
             </div>
             
-            <div id="local-business-fields" class="{{ settings.local_business_enabled ? '' : 'opacity-50 pointer-events-none' }}">
+            <div id="local-business-fields">
               <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
                 <div>
                   <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.seo.business_name') }}</label>
@@ -303,7 +271,7 @@
       </div>
 
       <!-- Technical SEO -->
-      <div class="card">
+      <div class="card" data-settings-panel="technical">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fas fa-cogs mr-3 text-gray-600"></i>
@@ -337,6 +305,20 @@
             </label>
           </div>
           
+          <div class="space-y-2">
+            {% for name, status in sitemaps %}
+              <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                {% if status.exists %}
+                  <a class="text-accent-600" target="_blank" rel="noopener" href="{{ base_path }}/{{ name }}">{{ name }} ↗</a>
+                  <span>{{ trans(status.listed ? 'admin.workspace.robots_present' : 'admin.workspace.robots_missing') }}</span>
+                {% else %}
+                  <span>{{ name }}</span>
+                  <span>{{ trans('admin.workspace.missing_file') }}</span>
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-2">{{ trans('admin.seo.google_analytics') }}</label>
@@ -363,7 +345,7 @@
       </div>
 
       <!-- Image SEO -->
-      <div class="card">
+      <div class="card" data-settings-panel="images">
         <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-medium text-gray-900 flex items-center">
             <i class="fas fa-image mr-3 text-yellow-600"></i>
@@ -426,70 +408,62 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
     </form>
   </div>
-</div>
 
 <script nonce="{{ csp_nonce() }}">
-// SEO page initialization - Compatible with SPA
-function initializeSEOPage() {
-  // Local business toggle
-  const localBusinessToggle = document.querySelector('input[name="local_business_enabled"]');
-  const localBusinessFields = document.getElementById('local-business-fields');
-  
-  if (localBusinessToggle && localBusinessFields) {
-    // Remove any existing event listeners to prevent duplicates
-    localBusinessToggle.removeEventListener('change', handleLocalBusinessToggle);
-    localBusinessToggle.addEventListener('change', handleLocalBusinessToggle);
-    
-    // Set initial state
-    handleLocalBusinessToggle.call(localBusinessToggle);
-  }
-  
-  // Form validation
+(() => {
   const form = document.getElementById('seo-form');
-  if (form) {
-    // Remove existing listener to prevent duplicates
-    form.removeEventListener('submit', handleSEOFormSubmit);
-    form.addEventListener('submit', handleSEOFormSubmit);
+  const preview = form.querySelector('.seo-preview');
+  const business = form.elements.namedItem('local_business_enabled');
+  const fields = document.getElementById('local-business-fields');
+  if (business && fields) {
+    const updateBusiness = () => {
+      fields.hidden = !business.checked;
+      fields.querySelectorAll('input,textarea,select').forEach(el => el.disabled = !business.checked);
+    };
+    business.addEventListener('change', updateBusiness);
+    updateBusiness();
   }
-}
 
-// Event handler functions
-function handleLocalBusinessToggle() {
-  const localBusinessFields = document.getElementById('local-business-fields');
-  if (localBusinessFields) {
-    if (this.checked) {
-      localBusinessFields.classList.remove('opacity-50', 'pointer-events-none');
-    } else {
-      localBusinessFields.classList.add('opacity-50', 'pointer-events-none');
+  // Native validation lets the section index reveal and focus the missing URL.
+  const canonical = form.elements.namedItem('canonical_base_url');
+  const sitemap = form.elements.namedItem('sitemap_enabled');
+  function updateSeo() {
+    const url = canonical.value.trim();
+    let invalid = false;
+    if (url) {
+      try {
+        const parsed = new URL(url);
+        invalid = !['https:', 'http:'].includes(parsed.protocol) || !!parsed.username || !!parsed.password || /[?#]/.test(url);
+      } catch { invalid = true; }
     }
+    canonical.required = sitemap.checked;
+    canonical.setCustomValidity(invalid ? '{{ trans('admin.workspace.canonical')|e('js') }}' :
+      canonical.validity.valueMissing ? '{{ trans('admin.seo.canonical_required')|e('js') }}' : '');
+    const title = form.elements.namedItem('site_title').value.trim();
+    const text = form.elements.namedItem('site_description').value.trim() || '{{ fallback_description|e('js') }}';
+    const truncate = limit => {
+      if ([...text].length <= limit) return text;
+      const cut = [...text].slice(0,limit-1).join('');
+      return (cut.lastIndexOf(' ') > 0 ? cut.slice(0,cut.lastIndexOf(' ')) : cut) + '…';
+    };
+    preview.querySelector('.seo-url').textContent = url || location.origin + '{{ base_path|e('js') }}/';
+    preview.querySelector('strong').textContent = form.elements.namedItem('home_title').value.trim() || title + (text ? ' — ' + truncate(80) : '');
+    preview.querySelector('p').textContent = truncate(160);
+    form.querySelector('#seo-count').textContent = [...text].length;
   }
-}
-
-function handleSEOFormSubmit(e) {
-  const canonicalUrl = document.querySelector('input[name="canonical_base_url"]')?.value;
-  const sitemapEnabled = document.querySelector('input[name="sitemap_enabled"]')?.checked;
-  
-  if (sitemapEnabled && !canonicalUrl) {
-    e.preventDefault();
-    alert('{{ trans('admin.seo.canonical_required')|e('js') }}');
-    return false;
-  }
-}
-
-// Initialize on DOM ready
-document.addEventListener('DOMContentLoaded', initializeSEOPage);
-
-// Make initialization function globally available for SPA re-initialization
-if (!window.pageInitializers) {
-  window.pageInitializers = {};
-}
-window.pageInitializers.seo = initializeSEOPage;
-
-// Auto-initialize if this is loaded in SPA context
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initializeSEOPage);
-} else {
-  initializeSEOPage();
-}
+  form.addEventListener('input', updateSeo);
+  form.addEventListener('change', updateSeo);
+  updateSeo();
+  document.getElementById('sitemap-form').addEventListener('submit', event => {
+    if (!document.getElementById('preferences-pending').hidden) {
+      event.preventDefault();
+      window.alert('{{ trans('admin.workspace.save_first')|e('js') }}');
+    } else if (!canonical.reportValidity()) {
+      event.preventDefault();
+    }
+  });
+})();
 </script>
+{# After the script above: the pending notice compares with the fields as they stand once the page is ready. #}
+{% include 'admin/_partials/preferences_controls.twig' with {formId: 'seo-form'} %}
 {% endblock %}

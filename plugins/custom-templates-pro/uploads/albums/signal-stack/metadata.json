@@ -3,7 +3,7 @@
   "name": "Signal Stack Album",
   "slug": "signal-stack",
   "description": "Editorial album page with typographic hero and modular grid",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Cimaise Team",
   "requires": {
     "cimaise": ">=1.0.0"
@@ -21,7 +21,8 @@
     "photoswipe": true
   },
   "assets": {
-    "css": ["styles.css"],
-    "js": ["script.js"]
+    "css": [
+      "styles.css"
+    ]
   }
 }

@@ -111,6 +111,8 @@ async function gotoSettings(page) {
 
 async function setField(page, field, type, value) {
   const sel = `#settings-form [name="${field}"]`;
+  const panel = await page.locator(sel).evaluate(el => el.closest('[data-settings-panel]')?.dataset.settingsPanel);
+  if (panel) await page.locator(`[data-settings-target="${panel}"]`).click();
   if (type === 'checkbox') {
     // Set the checked property directly + dispatch change. Works uniformly for plain
     // checkboxes and Tailwind `sr-only peer` toggles (whose pill <div> intercepts

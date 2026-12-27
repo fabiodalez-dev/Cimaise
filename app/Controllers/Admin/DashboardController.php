@@ -31,7 +31,8 @@ class DashboardController extends BaseController
             'userId' => $_SESSION['admin_id'],
             'userName' => $_SESSION['admin_name'] ?? '',
             'stats' => $this->gatherStats(),
-            'recentAlbums' => $this->recentAlbums(),
+            'recentAlbums' => $this->dashboardAlbums(),
+            'largestAlbums' => $this->dashboardAlbums(bySize: true),
             'analytics' => $this->analytics(),
         ]);
     }
@@ -153,16 +154,18 @@ class DashboardController extends BaseController
     }
 
     /**
-     * Latest albums (most recently updated) with a small cover thumbnail.
+     * Album previews ordered by last edit or photo count.
      *
      * @return array<int, array<string, mixed>>
      */
-    private function recentAlbums(int $limit = 6): array
+    private function dashboardAlbums(bool $bySize = false, int $limit = 4): array
     {
         $pdo = $this->db->pdo();
         try {
+            $order = $bySize ? 'photo_count DESC' : 'touched_at DESC';
             $stmt = $pdo->prepare(
-                'SELECT a.id, a.title, a.slug, a.is_published,
+                'SELECT a.id, a.title, a.is_published, a.is_nsfw,
+                        (SELECT COUNT(*) FROM images photos WHERE photos.album_id = a.id) AS photo_count,
                         COALESCE(a.updated_at, a.created_at) AS touched_at,
                         iv.path AS cover_path
                  FROM albums a
@@ -173,11 +176,11 @@ class DashboardController extends BaseController
                      ORDER BY CASE iv2.format WHEN \'jpg\' THEN 1 WHEN \'webp\' THEN 2 WHEN \'avif\' THEN 3 ELSE 4 END, iv2.id
                      LIMIT 1
                  )
-                 ORDER BY touched_at DESC, a.id DESC
+                 ORDER BY ' . $order . ', a.id DESC
                  LIMIT ?'
             );
             // Bind LIMIT as an explicit integer placeholder. With
-            // ATTR_EMULATE_PREPARES=false a string bind would send LIMIT '6' and
+            // ATTR_EMULATE_PREPARES=false a string bind would send a quoted LIMIT and
             // fail on MySQL, so PARAM_INT keeps it portable (SQLite + MySQL).
             $stmt->bindValue(1, $limit, PDO::PARAM_INT);
             $stmt->execute();

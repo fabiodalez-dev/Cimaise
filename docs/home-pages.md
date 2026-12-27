@@ -1,6 +1,6 @@
 # Home Pages in Cimaise
 
-7 template professionali per la pagina principale del tuo portfolio. Cambia quando vuoi, senza perdere contenuti.
+La home dispone di 12 template. In [Aspetto](aspetto.md) posso personalizzare un modello, confrontarlo con la versione pubblicata e decidere quando attivarlo.
 
 **Accesso**: Admin → Pagine → Home Page
 
@@ -30,11 +30,14 @@
 | **Gallery Wall** | Unico | Exhibition-style | Horizontal on vertical | Sticky transform |
 | **Masonry Wall** | Dinamico | Street, documentary | Infinite loop | CSS columns |
 | **Snap Albums** | Presentazione | Editorial, storytelling | Synchronized scroll | Split layout |
+| **Editorial** | Editoriale | Reportage | Verticale | Griglia asimmetrica |
+| **Justified** | Righe giustificate | Serie con formati misti | Verticale | Flexbox |
+| **Slideshow** | Presentazione | Selezioni brevi | Manuale o automatico | Slide |
+| **Split** | Indice con anteprima | Archivio | Verticale | Due pannelli |
+| **Bento** | Mosaico | Progetti in evidenza | Verticale | Griglia modulare |
+| **Filmstrip** | Strisce fotografiche | Sequenze | Orizzontale per striscia | Scorrimento nativo |
 
-**Cambio template**:
-- Zero perdita dati
-- Istantaneo
-- Prova tutti e scegli
+Per cambiare modello mantenendo le opzioni precedenti uso **Salva e attiva**.
 
 ---
 

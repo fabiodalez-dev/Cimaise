@@ -18,35 +18,67 @@
       "_base-path-DkPsBtq_.js"
     ]
   },
-  "_lenis-CfsBQfFC.js": {
-    "file": "js/lenis-CfsBQfFC.js",
-    "name": "lenis"
-  },
   "resources/admin-app.css": {
-    "file": "admin-app-nDyYtHf3.css",
+    "file": "admin-app-C7Jpmdyz.css",
     "src": "resources/admin-app.css",
     "isEntry": true
   },
   "resources/admin.js": {
-    "file": "admin-CVnWOQRy.js",
+    "file": "admin-BRadJgHc.js",
     "name": "admin",
     "src": "resources/admin.js",
     "isEntry": true,
     "imports": [
       "__commonjsHelpers-lGe4XDVY.js"
     ],
+    "dynamicImports": [
+      "resources/js/rich-editor.js"
+    ],
     "css": [
-      "admin-Bpi-BOSb.css"
+      "admin-DQKaNtan.css"
     ]
   },
+  "resources/album-pages.css": {
+    "file": "album-pages-Ckb2soDW.css",
+    "src": "resources/album-pages.css",
+    "isEntry": true
+  },
+  "resources/album-series.css": {
+    "file": "album-series-BiW6oL8w.css",
+    "src": "resources/album-series.css",
+    "isEntry": true
+  },
   "resources/app.css": {
-    "file": "app-dDgKgb0r.css",
+    "file": "app-SZ_v2jqL.css",
     "src": "resources/app.css",
     "isEntry": true
   },
+  "resources/archive.css": {
+    "file": "archive-BNDo_a87.css",
+    "src": "resources/archive.css",
+    "isEntry": true
+  },
   "resources/frontend.css": {
-    "file": "frontend-DoILKEbk.css",
+    "file": "frontend-SIG7vGSg.css",
     "src": "resources/frontend.css",
+    "isEntry": true
+  },
+  "resources/js/album-preview.js": {
+    "file": "js/album-preview-CU4EoKcl.js",
+    "name": "js/album-preview",
+    "src": "resources/js/album-preview.js",
+    "isEntry": true
+  },
+  "resources/js/album-series.js": {
+    "file": "js/album-series-BL2J-7pc.js",
+    "name": "js/album-series",
+    "src": "resources/js/album-series.js",
+    "isEntry": true
+  },
+  "resources/js/archive.js": {
+    "file": "js/archive-BSlFPIMN.js",
+    "name": "js/archive",
+    "src": "resources/js/archive.js",
     "isEntry": true
   },
   "resources/js/hero.js": {
@@ -59,17 +91,16 @@
     ]
   },
   "resources/js/home-gallery.js": {
-    "file": "js/home-gallery-CbZUQkC9.js",
+    "file": "js/home-gallery-DD9lX24i.js",
     "name": "js/home-gallery",
     "src": "resources/js/home-gallery.js",
     "isEntry": true,
     "imports": [
-      "_lenis-CfsBQfFC.js",
       "_fetch-priority-observer--SMru-cS.js"
     ]
   },
   "resources/js/home-masonry.js": {
-    "file": "js/home-masonry-CeuU1SsD.js",
+    "file": "js/home-masonry-ytKz170T.js",
     "name": "js/home-masonry",
     "src": "resources/js/home-masonry.js",
     "isEntry": true,
@@ -80,7 +111,7 @@
     ]
   },
   "resources/js/home-modern.js": {
-    "file": "js/home-modern-C2sGiEOY.js",
+    "file": "js/home-modern-DNo51L1y.js",
     "name": "js/home-modern",
     "src": "resources/js/home-modern.js",
     "isEntry": true,
@@ -89,25 +120,33 @@
     ]
   },
   "resources/js/home.js": {
-    "file": "js/home-ByaLXEiY.js",
+    "file": "js/home-BKea0tc9.js",
     "name": "js/home",
     "src": "resources/js/home.js",
     "isEntry": true,
     "imports": [
-      "resources/js/home-gallery.js",
       "_home-progressive-loader-DjLna7ow.js",
-      "_fetch-priority-observer--SMru-cS.js",
-      "_base-path-DkPsBtq_.js",
-      "_lenis-CfsBQfFC.js"
+      "_base-path-DkPsBtq_.js"
+    ]
+  },
+  "resources/js/rich-editor.js": {
+    "file": "js/rich-editor-Ch4Q5scM.js",
+    "name": "rich-editor",
+    "src": "resources/js/rich-editor.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "__commonjsHelpers-lGe4XDVY.js"
+    ],
+    "css": [
+      "rich-editor-D6-akViv.css"
     ]
   },
   "resources/js/smooth-scroll.js": {
-    "file": "js/smooth-scroll-CQrhQROh.js",
+    "file": "js/smooth-scroll-BChCs2Lh.js",
     "name": "js/smooth-scroll",
     "src": "resources/js/smooth-scroll.js",
     "isEntry": true,
     "imports": [
-      "_lenis-CfsBQfFC.js",
       "_base-path-DkPsBtq_.js"
     ]
   }

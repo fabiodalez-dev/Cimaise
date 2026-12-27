@@ -1,10 +1,40 @@
+{% import 'frontend/_home_photo.twig' as photo %}
 {% if (home_settings.hero_show_title ?? true) or (home_settings.hero_show_text ?? true) %}
-<div class="text-center py-12 md:py-20">
-  {% if home_settings.hero_show_title ?? true %}
-    <h1 class="text-4xl md:text-6xl font-light text-black mb-6">{{ home_settings.hero_title|default('Portfolio')|e }}</h1>
-  {% endif %}
-  {% if home_settings.hero_show_text ?? true %}
-    <p class="text-lg md:text-xl text-neutral-600 max-w-2xl mx-auto leading-relaxed">{{ home_settings.hero_subtitle|default('A collection of analog and digital photography exploring light, form, and the beauty of everyday moments.')|e }}</p>
-  {% endif %}
-</div>
+  {% set slides = cover_slides %}
+  <section class="folio-cover{{ slides|length ? ' has-photo' : '' }}" aria-labelledby="cover-title">
+    {% for item in slides %}
+      <div class="folio-frame" data-label="{{ item.album_title|e('html_attr') }}" data-href="{{ base_path }}/album/{{ item.album_slug|url_encode }}" {{ loop.first ? '' : 'hidden' }}>
+        {% if not loop.first %}<template>{% endif %}
+        {{ photo.picture(item, base_path, '100vw', loop.index0, 6, 'folio-photo', '') }}
+        {% if not loop.first %}</template>{% endif %}
+      </div>
+    {% endfor %}
+    <div class="folio-cover-copy">
+      {# A hidden title must not reach the page: the site title keeps the heading. #}
+      {% if home_settings.hero_show_title ?? true %}
+        <h1 id="cover-title" class="text-4xl md:text-6xl">{{ home_settings.hero_title|default('Portfolio')|e }}</h1>
+      {% else %}
+        <h1 id="cover-title" class="sr-only">{{ site_title|default('Portfolio')|e }}</h1>
+      {% endif %}
+      {% if (home_settings.hero_show_text ?? true) and home_settings.hero_subtitle|default('') %}
+        <p>{{ home_settings.hero_subtitle }}</p>
+      {% endif %}
+      <a class="folio-explore" href="{{ base_path }}/{{ galleries_slug|default('galleries') }}">{{ trans('home.view_all_galleries') }} <span aria-hidden="true">↗</span></a>
+    </div>
+    {% if slides|length %}
+      <div class="folio-cover-foot">
+        <a aria-live="polite" class="folio-credit" href="{{ base_path }}/album/{{ slides[0].album_slug|url_encode }}">{{ slides[0].album_title|e }}</a>
+        {% if slides|length > 1 %}
+          <div class="folio-steps" hidden>
+            <button type="button" aria-label="{{ trans('general.previous') }}" data-step="-1">←</button>
+            <span><b>01</b> / {{ '%02d'|format(slides|length) }}</span>
+            <button type="button" aria-label="{{ trans('general.next') }}" data-step="1">→</button>
+          </div>
+          <div class="cover-progress" aria-hidden="true" style="--position:{{ 1 / slides|length }}"></div>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% else %}
+  <h1 class="sr-only">{{ site_title|default('Portfolio')|e }}</h1>
 {% endif %}

@@ -172,12 +172,14 @@
   }
 </style>
 
+{% if include_wrapper ?? true %}
 <div id="images-gallery"
      class="creative-gallery pswp-gallery"
      data-layout="creative_layout"
      data-hover-tooltip="{{ hover_tooltip }}"
      data-hover-scale="{{ style.hover_scale is not defined or style.hover_scale ? '1' : '0' }}"
      data-gap="{{ gap }}">
+{% endif %}
   <div class="photo-grid">
     {% for image in images %}
       {% set idx = loop.index0 %}
@@ -287,4 +289,4 @@
       </figure>
     {% endfor %}
   </div>
-</div>
+{% if include_wrapper ?? true %}</div>{% endif %}

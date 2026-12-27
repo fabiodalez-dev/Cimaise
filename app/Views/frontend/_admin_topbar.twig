@@ -6,7 +6,6 @@
   :root { --cmab-h: 38px; }
   body.has-admin-bar { padding-top: var(--cmab-h); }
   body.has-admin-bar #main-header { top: var(--cmab-h); }
-  body.has-admin-bar #categories-mega-menu { top: calc(80px + var(--cmab-h)) !important; }
 
   .cm-adminbar {
     position: fixed; top: 0; left: 0; right: 0; height: var(--cmab-h); z-index: 100000;
@@ -73,11 +72,24 @@
   .cm-guestbar a:hover, .cm-guestbar button:hover { background: rgba(255,255,255,.14); }
   .cm-guestbar svg { width: 15px; height: 15px; }
 
-  @media (max-width: 760px) {
+  body.has-admin-bar .global-head { top:var(--cmab-h); }
+  .cm-adminbar .cm-brand .cm-label { max-width:15vw; overflow:hidden; text-overflow:ellipsis; }
+  .cm-adminbar .cm-dd-menu a { height:40px; }
+  @media (max-width: 1100px) {
+    :root { --cmab-h:44px; }
+    .cm-dd-menu { left:auto; right:0; max-height:calc(100dvh - var(--cmab-h)); overflow:auto; }
     .cm-adminbar .cm-label { display: none; }
     .cm-adminbar a, .cm-adminbar button { padding: 0 11px; }
     .cm-adminbar .cm-brand .cm-label { display: inline; }
     .cm-dd-menu a .cm-label { display: inline; }
+  }
+  @media (max-width: 600px) {
+    .cm-adminbar .cm-brand, .cm-adminbar .cm-caret { display:none; }
+    .cm-adminbar a, .cm-adminbar button { padding:0 12px; }
+    .cm-adminbar .cm-dd-menu { position:fixed; top:var(--cmab-h); left:8px; right:8px; }
+    .cm-guestbar { gap:8px; padding-inline:8px; font-size:12px; line-height:1.15; }
+    .cm-guestbar form { flex:none; }
+    .cm-guestbar button { min-height:36px; }
   }
   @media print { .cm-adminbar, .cm-guestbar, #cm-cache-toast { display: none !important; } body.has-admin-bar { padding-top: 0; } }
 </style>

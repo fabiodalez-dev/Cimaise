@@ -1,5 +1,5 @@
 <link rel="stylesheet" href="{{ base_path }}/assets/css/album-layout.css?v={{ app_version }}">
-<div id="images-gallery" class="album-layout pswp-gallery" data-layout="album_blocks">
+<div id="images-gallery" class="album-layout pswp-gallery" data-layout="album_blocks" {% if appearance is defined %}{% include "frontend/_appearance_attrs.twig" with {options:appearance.resolve("photo","all",album.id)} only %}{% endif %}>
   {% set lead = true %}
   {% for block in album_layout.blocks %}
     <section class="album-layout-block" data-layout-block="{{ block.id }}" data-block-type="{{ block.type }}"

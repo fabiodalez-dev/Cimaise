@@ -8,17 +8,6 @@ import Sortable from 'sortablejs'
 
 // Expose Sortable globally for inline scripts (categories page)
 window.Sortable = Sortable;
-import tinymce from 'tinymce/tinymce'
-import 'tinymce/icons/default'
-import 'tinymce/themes/silver'
-import 'tinymce/plugins/link'
-import 'tinymce/plugins/lists'
-import 'tinymce/plugins/autoresize'
-import 'tinymce/models/dom/model'
-// TinyMCE UI/content CSS (bundled) to ensure toolbar is visible
-import 'tinymce/skins/ui/oxide/skin.css'
-import 'tinymce/skins/content/default/content.css'
-
 // Import GSAP for animations
 import { gsap } from 'gsap'
 
@@ -585,28 +574,22 @@ function initSortableGrid() {
   }
 }
 
-// TinyMCE init on all richtext areas (GPL via npm)
-function initTinyMCE() {
-  debugLog('Initializing TinyMCE...');
-  
-  const areas = document.querySelectorAll('textarea.richtext');
-  if (!areas.length) {
-    debugLog('No richtext areas found, skipping TinyMCE initialization');
-    return;
-  }
-  
-  // Remove existing instances to prevent conflicts
-  try { 
-    if (window.tinymce) {
-      tinymce.remove(); 
-      debugLog('Removed existing TinyMCE instances');
-    }
-  } catch(e) {
-    console.warn('Failed to remove TinyMCE instances:', e);
-  }
-  
-  tinymce.init({
+// Keep the editor out of the admin entry bundle. A pending import can
+// complete after an AJAX navigation, so only initialise the original form.
+let editorGeneration = 0;
+async function initTinyMCE() {
+  const generation = ++editorGeneration;
+  const area = document.querySelector('textarea.richtext');
+  if (!area) return;
+  const { default: tinymce } = await import('./js/rich-editor.js');
+  if (generation !== editorGeneration || !area.isConnected) return;
+
+  const home = area.id === 'home-gallery_text_content';
+  const base = (window.basePath || '') + '/assets/vendor/tinymce';
+  await tinymce.init({
     selector: 'textarea.richtext',
+    base_url: base,
+    emoticons_database_url: base + '/plugins/emoticons/js/emojis.min.js',
     // TinyMCE 7+ requires an explicit license declaration for self-hosted
     // builds; 'gpl' matches the project license (GPL-3.0-only) and silences
     // the "no license key" console warning without phoning home.
@@ -614,8 +597,10 @@ function initTinyMCE() {
     menubar: false,
     statusbar: true,
     branding: false,
-    plugins: 'link lists autoresize',
-    toolbar: 'undo redo | blocks | bold italic underline strikethrough | alignleft aligncenter alignright | bullist numlist | blockquote | link | removeformat',
+    plugins: home ? 'link lists autoresize code fullscreen emoticons table charmap' : 'link lists autoresize',
+    toolbar: home
+      ? 'undo redo | blocks | bold italic underline strikethrough | alignleft aligncenter alignright | bullist numlist | blockquote | link | table | charmap emoticons | code fullscreen | removeformat'
+      : 'undo redo | blocks | bold italic underline strikethrough | alignleft aligncenter alignright | bullist numlist | blockquote | link | removeformat',
     block_formats: `${t('admin.tinymce.paragraph')}=p; ${t('admin.tinymce.subtitle')}=h3; ${t('admin.tinymce.section_title')}=h2; ${t('admin.tinymce.note')}=h4`,
     default_link_target: '_blank',
     link_default_protocol: 'https',
@@ -641,10 +626,10 @@ function initTinyMCE() {
       .tox .tox-toolbar { display: flex !important; flex-wrap: wrap; }
       .tox .tox-editor-header { display: block !important; }
     `,
-    valid_elements: 'p,br,strong/b,em/i,u,s,ul,ol,li,blockquote,a[href|target|rel],h2,h3,h4,hr',
-    height: 700,
-    min_height: 500,
-    max_height: 1000,
+    valid_elements: 'p,br,strong/b,em/i,u,s,ul,ol,li,blockquote,a[href|target|rel],h2,h3,h4,hr' + (home ? ',table,thead,tbody,tr,th,td,span[style]' : ''),
+    height: home ? 350 : 480,
+    min_height: home ? 250 : 320,
+    max_height: home ? 600 : 1000,
     resize: true,
     toolbar_mode: 'wrap',
     promotion: false,
@@ -685,7 +670,7 @@ window.AdminInit = function() {
   initFaviconSourceUpload();
   initSortableGrid();
   bindGridButtons();
-  initTinyMCE();
+  initTinyMCE().catch(error => console.error('Editor unavailable', error));
   initMediaModalOnEdit();
   initMediaFilters();
   initTooltips();
@@ -739,7 +724,7 @@ function cleanupExistingInstances() {
     // Cleanup TinyMCE instances
     if (window.tinymce) {
       try {
-        tinymce.remove();
+        window.tinymce.remove();
       } catch(e) {
         console.warn('Failed to remove TinyMCE:', e);
       }

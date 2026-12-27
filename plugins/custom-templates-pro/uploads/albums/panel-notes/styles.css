@@ -1,80 +1,11 @@
-.panel-notes {
-  --pn-bg: #fff;
-  --pn-text: #111;
-  --pn-text-muted: #666;
-  --pn-border: #eee;
-  background: var(--pn-bg);
-  color: var(--pn-text);
+[data-edition="panel-notes"] [data-preview] {
+    grid-template-columns:minmax(0,1.93fr) minmax(0,1fr);
+    grid-template-areas:"plate heading" "plate notes" "plate controls" "strip strip";
+    grid-template-rows:1.5fr auto 1fr auto;
+    gap:clamp(16px,1.75vw,34px) clamp(28px,5vw,110px);
+    margin-block:clamp(22px,2.2vw,40px) var(--space);
 }
-html.dark .panel-notes {
-  --pn-bg: #111;
-  --pn-text: #f5f5f5;
-  --pn-text-muted: #b5b5b5;
-  --pn-border: #2a2a2a;
-}
-.panel-notes .pn-wrap {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 46px 24px;
-}
-.panel-notes .pn-title {
-  font-size: clamp(30px, 4vw, 50px);
-  line-height: 1.1;
-  margin-bottom: 12px;
-}
-.panel-notes .pn-meta {
-  color: var(--pn-text-muted);
-  font-size: 13px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.panel-notes .pn-grid {
-  display: grid;
-  gap: 18px;
-  margin-top: 28px;
-}
-.panel-notes .pn-card {
-  border: 1px solid var(--pn-border);
-  padding: 18px 20px;
-  border-radius: 0;
-}
-.panel-notes .pn-card h3 {
-  text-transform: uppercase;
-  letter-spacing: 0.2em;
-  font-size: 11px;
-  margin-bottom: 10px;
-  color: var(--pn-text-muted);
-}
-.panel-notes .pn-body {
-  font-size: 18px;
-  line-height: 1.7;
-  margin-top: 24px;
-}
-.panel-notes .pn-gallery {
-  margin-top: 32px;
-}
-@media (min-width: 900px) {
-  .panel-notes .pn-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 768px) {
-  .panel-notes .pn-wrap {
-    padding: 36px 18px;
-  }
-  .panel-notes .pn-title {
-    font-size: clamp(1.75rem, 5vw, 2rem);
-  }
-  .panel-notes .pn-body {
-    font-size: clamp(0.9rem, 2vw, 1rem);
-  }
-}
-
-@media (max-width: 640px) {
-  .panel-notes .pn-gallery .gallery-grid,
-  .panel-notes .pn-gallery .gallery-masonry {
-    grid-template-columns: 1fr;
-  }
-}
+[data-edition="panel-notes"] .folio-title { font-size:clamp(3.2rem,6.6vw,8.4rem); line-height:.97; letter-spacing:-.055em; }
+[data-edition="panel-notes"] .edition-kicker:not(:empty) { margin-bottom:clamp(18px,2.2vw,44px); letter-spacing:.15em; }
+[data-edition="panel-notes"] .edition-kicker:not(:empty)::before { content:''; width:2.5rem; height:2px; background:var(--ink,currentColor); align-self:center; }
+[data-edition="panel-notes"] .edition-summary { font-size:clamp(1rem,1.35vw,1.6rem); max-width:32ch; line-height:1.55; }

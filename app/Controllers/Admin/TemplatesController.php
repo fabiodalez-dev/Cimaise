@@ -6,6 +6,7 @@ namespace App\Controllers\Admin;
 
 use App\Controllers\BaseController;
 use App\Support\Database;
+use App\Services\TemplateService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
@@ -19,20 +20,21 @@ class TemplatesController extends BaseController
 
     public function index(Request $request, Response $response): Response
     {
-        $templates = (new \App\Services\TemplateService($this->db))->getGalleryTemplates();
-
-        // Get custom templates (plugin templates)
-        $customTemplates = [];
-        $stmt = $this->db->pdo()->query("SELECT * FROM custom_templates WHERE type = 'gallery' AND is_active = 1 ORDER BY name");
-        if ($stmt) {
-            $customTemplates = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        }
-
         return $this->view->render($response, 'admin/templates/index.twig', [
-            'templates' => $templates,
-            'custom_templates' => $customTemplates,
+            'templates' => (new TemplateService($this->db))->getGalleryTemplates(),
             'csrf' => $_SESSION['csrf'] ?? ''
-        ]);
+        ] + $this->previewData());
+    }
+
+    /** @return array{covers: list<string>, preview_slug: string|null} */
+    private function previewData(): array
+    {
+        $albums = (new TemplateService($this->db))->previewAlbums();
+        $switchable = array_filter($albums, static fn(array $album): bool => !empty($album['allow_template_switch']) && empty($album['has_layout']));
+        return [
+            'covers' => array_column($albums, 'path'),
+            'preview_slug' => reset($switchable)['slug'] ?? null,
+        ];
     }
 
     public function toggleSwitcher(Request $request, Response $response): Response
@@ -41,33 +43,41 @@ class TemplatesController extends BaseController
 
         // CSRF validation from header
         $token = $request->getHeaderLine('X-CSRF-Token');
-        if (!hash_equals($_SESSION['csrf'] ?? '', $token)) {
+        if ($token === '' || !hash_equals($_SESSION['csrf'] ?? '', $token)) {
             $response->getBody()->write(json_encode(['success' => false, 'message' => 'CSRF error']));
             return $response->withStatus(403);
         }
 
         $data = json_decode((string)$request->getBody(), true) ?? [];
-        $id = (int)($data['id'] ?? 0);
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
         $type = $data['type'] ?? 'template';
-        $show = (int)($data['show'] ?? 1);
+        $show = $data['show'] ?? null;
 
-        if ($id <= 0) {
+        if (!$id || $id <= 0 || !in_array($type, ['custom', 'template'], true) || !in_array($show, [0, 1], true)) {
             $response->getBody()->write(json_encode(['success' => false, 'message' => 'Invalid ID']));
             return $response->withStatus(400);
         }
 
         try {
-            if ($type === 'custom') {
-                $stmt = $this->db->pdo()->prepare('UPDATE custom_templates SET show_in_switcher = ? WHERE id = ?');
-            } else {
-                $stmt = $this->db->pdo()->prepare('UPDATE templates SET show_in_switcher = ? WHERE id = ?');
-            }
+            $table = $type === 'custom' ? 'custom_templates' : 'templates';
+            $where = $type === 'custom' ? "id = ? AND type = 'gallery' AND is_active = 1" : 'id = ?';
+            $stmt = $this->db->pdo()->prepare("UPDATE {$table} SET show_in_switcher = ? WHERE {$where}");
             $stmt->execute([$show, $id]);
+            if (!$stmt->rowCount()) {
+                // MySQL also reports zero when the value was already correct.
+                $exists = $this->db->pdo()->prepare("SELECT 1 FROM {$table} WHERE {$where}");
+                $exists->execute([$id]);
+                if (!$exists->fetchColumn()) {
+                    $response->getBody()->write(json_encode(['success' => false, 'message' => trans('admin.flash.template_not_found')]));
+                    return $response->withStatus(404);
+                }
+            }
+            $this->invalidateTemplateCaches();
 
             $response->getBody()->write(json_encode(['success' => true]));
             return $response;
         } catch (\Throwable $e) {
-            $response->getBody()->write(json_encode(['success' => false, 'message' => $e->getMessage()]));
+            $response->getBody()->write(json_encode(['success' => false, 'message' => trans('admin.templates.toggle_error')]));
             return $response->withStatus(500);
         }
     }
@@ -104,12 +114,17 @@ class TemplatesController extends BaseController
 
         // Decode settings for form display
         $template['settings'] = json_decode($template['settings'] ?? '{}', true) ?: [];
+        // Match the gallery renderer so saving an unrelated field cannot
+        // change a legacy masonry template into a grid.
+        if (in_array($template['settings']['layout'] ?? '', ['masonry_fit', 'masonry_portfolio', 'css_masonry'], true)) {
+            $template['settings']['layout'] = 'masonry';
+        }
         $template['libs'] = json_decode($template['libs'] ?? '[]', true) ?: [];
 
         return $this->view->render($response, 'admin/templates/edit.twig', [
             'item' => $template,
             'csrf' => $_SESSION['csrf'] ?? ''
-        ]);
+        ] + $this->previewData());
     }
 
     public function update(Request $request, Response $response, array $args): Response
@@ -138,6 +153,10 @@ class TemplatesController extends BaseController
         $slugStmt = $this->db->pdo()->prepare('SELECT slug FROM templates WHERE id = :id');
         $slugStmt->execute([':id' => $id]);
         $templateSlug = $slugStmt->fetchColumn();
+        if ($templateSlug === false) {
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.template_not_found')];
+            return $response->withHeader('Location', $this->redirect('/admin/templates'))->withStatus(302);
+        }
         $isMagazine = $templateSlug === 'magazine-split';
 
         // Unified settings structure
@@ -149,7 +168,7 @@ class TemplatesController extends BaseController
             // Map old layout types to new unified types
             if (in_array($layout, ['masonry_fit', 'masonry_portfolio'], true)) {
                 $layout = 'masonry';
-            } elseif ($layout === 'slideshow' || $layout === 'fullscreen') {
+            } else {
                 $layout = 'grid';
             }
         }
@@ -268,6 +287,7 @@ class TemplatesController extends BaseController
         if ($isCreativeLayout) {
             $creativeGap = max(0, min(40, (int)($data['creative_gap'] ?? 15)));
             $creativeHoverTooltip = isset($data['creative_hover_tooltip']);
+            $settings['layout'] = 'creative_layout';
             $settings['creative_layout'] = [
                 'gap' => $creativeGap,
                 'hover_tooltip' => $creativeHoverTooltip
@@ -345,7 +365,7 @@ class TemplatesController extends BaseController
                 ':libs' => json_encode($libs),
                 ':id' => $id
             ]);
-            $this->invalidateTemplateCaches($id);
+            $this->invalidateTemplateCaches();
             $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.template_updated')];
         } catch (\Throwable) {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.error_generic')];
@@ -353,26 +373,14 @@ class TemplatesController extends BaseController
         return $response->withHeader('Location', $this->redirect('/admin/templates'))->withStatus(302);
     }
 
-    /**
-     * A template defines the gallery layout for every album that uses it, and
-     * album/gallery pages are page-cached. Drop the caches of the affected
-     * albums plus the galleries + home listings so the new layout shows at once.
-     */
-    private function invalidateTemplateCaches(int $templateId): void
+    // The switcher and URL overrides can affect any cached album.
+    private function invalidateTemplateCaches(): void
     {
         try {
             $cache = new \App\Services\PageCacheService(new \App\Services\SettingsService($this->db), $this->db);
-            $cache->invalidateGalleries();
-            $cache->invalidateHome();
-            $stmt = $this->db->pdo()->prepare('SELECT slug FROM albums WHERE template_id = ?');
-            $stmt->execute([$templateId]);
-            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $slug) {
-                if (is_string($slug) && $slug !== '') {
-                    $cache->invalidateAlbum($slug);
-                }
-            }
-        } catch (\Throwable) {
-            // best-effort
+            $cache->clearAll();
+        } catch (\Throwable $e) {
+            error_log('Template cache invalidation failed: ' . $e->getMessage());
         }
     }
 

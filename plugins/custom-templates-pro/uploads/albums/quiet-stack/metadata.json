@@ -3,7 +3,7 @@
   "name": "Quiet Stack",
   "slug": "quiet-stack",
   "description": "Minimal stacked layout with subtle dividers.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Cimaise",
   "requires": {
     "cimaise": ">=1.0.0"
@@ -14,6 +14,8 @@
     "header_style": "minimal"
   },
   "assets": {
-    "css": ["styles.css"]
+    "css": [
+      "styles.css"
+    ]
   }
 }

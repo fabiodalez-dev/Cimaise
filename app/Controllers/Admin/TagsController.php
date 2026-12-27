@@ -47,29 +47,10 @@ class TagsController extends BaseController
 
     public function index(Request $request, Response $response): Response
     {
-        $page = max(1, (int)($request->getQueryParams()['page'] ?? 1));
-        $perPage = 10;
-        $offset = ($page - 1) * $perPage;
-        $pdo = $this->db->pdo();
-        $total = (int)$pdo->query('SELECT COUNT(*) FROM tags')->fetchColumn();
-        $stmt = $pdo->prepare('
-            SELECT t.id, t.name, t.slug, t.created_at, COUNT(at.album_id) as usage_count
-            FROM tags t
-            LEFT JOIN album_tag at ON at.tag_id = t.id
-            GROUP BY t.id, t.name, t.slug, t.created_at
-            ORDER BY t.name ASC
-            LIMIT :limit OFFSET :offset
-        ');
-        $stmt->bindValue(':limit', $perPage, \PDO::PARAM_INT);
-        $stmt->bindValue(':offset', $offset, \PDO::PARAM_INT);
-        $stmt->execute();
-        $rows = $stmt->fetchAll();
-        $pages = (int)ceil(($total) / $perPage);
-        return $this->view->render($response, 'admin/tags/index.twig', [
-            'items' => $rows,
-            'page' => $page,
-            'pages' => $pages,
-        ]);
+        $catalog = new \App\Services\MetadataCatalog($this->db);
+        return $this->view->render($response, 'admin/tags/index.twig',
+            $catalog->page('tags', $request->getQueryParams())
+        );
     }
 
     public function create(Request $request, Response $response): Response

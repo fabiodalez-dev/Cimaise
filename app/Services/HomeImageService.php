@@ -19,8 +19,28 @@ use App\Support\Database;
  */
 class HomeImageService
 {
+    private const ALBUM_ORDERS = [
+        'name' => 'a.title ASC, a.id ASC',
+        'oldest' => 'a.published_at ASC, a.id ASC',
+        'latest' => 'a.published_at DESC, a.id DESC',
+    ];
+
     private const DEFAULT_INITIAL_LIMIT = 30;
     private const DEFAULT_BATCH_LIMIT = 20;
+    private const COVER_SLIDES = 6;
+    // Keep thumbnail-only uploads available, but avoid enlarging them on the opening spread.
+    private const DISPLAY_SIZE = '(i.width >= 640 OR i.height >= 640)';
+
+    public static function albumOrderSql(string $template): string
+    {
+        $recent = 'a.published_at DESC, a.id DESC';
+        if ($template !== 'snap') {
+            return $recent;
+        }
+        return 'CASE WHEN EXISTS (SELECT 1 FROM images i WHERE i.album_id = a.id
+            AND (a.cover_image_id IS NULL OR a.cover_image_id = i.id) AND ' . self::DISPLAY_SIZE . ')
+            THEN 0 ELSE 1 END, ' . $recent;
+    }
 
     /**
      * Maximum images to fetch from database per query.
@@ -69,11 +89,94 @@ class HomeImageService
     {
     }
 
-    private function classicAlbumLimitSql(): string
+    /**
+     * The normal render and cache warmer must select identical covers and limits.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    public function homeBatch(array $settings, bool $includeNsfw): array
+    {
+        $template = $settings['template'];
+        $options = (new Appearance(new SettingsService($this->db), Appearance::preview()))->resolve('home', $template);
+        $sort = $options['sort'] ?? 'default';
+        $grid = in_array($template, ['masonry', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip'], true);
+        $limit = $template === 'masonry' ? $settings['masonry_max_images'] : 0;
+        $visible = ['slideshow' => 15, 'split' => 24, 'classic' => 18][$template] ?? null;
+        if ($template === 'classic') {
+            // The moving wall needs four photos for each lane.
+            $visible = max($visible, 4 * max((int) ($options['lanes'] ?? 3), (int) ($options['lanesTablet'] ?? 0)));
+        } elseif (!$grid) {
+            // These pages have no "load more": a higher limit is honoured here.
+            $visible = min((int) ($options['limit'] ?? 0) ?: 12, self::MAX_FETCH_LIMIT);
+        }
+        if ($settings['content_mode'] === 'albums' && in_array($template, \App\Support\HomeTemplates::BUILT_IN, true)) {
+            $result = $this->albumCovers($visible ?? ($grid ? ($limit ?: self::DEFAULT_GRID_LIMIT) : 12), $includeNsfw, [], $sort);
+        } elseif ($grid) {
+            $result = $this->getAllImages($limit, $includeNsfw, $sort);
+            if ($visible !== null) {
+                $result['images'] = array_slice($result['images'], 0, $visible);
+            }
+        } else {
+            $result = $this->getInitialImages($visible, $includeNsfw, $template, $sort);
+        }
+        if (!empty($options['limit'])) {
+            $result['images'] = array_slice($result['images'],0,$options['limit']);
+            $result['totalImages'] = min($result['totalImages'],$options['limit']);
+        }
+        $result['hasMore'] = !$grid && $result['totalImages'] > count($result['images']);
+        return $result;
+    }
+
+    /**
+     * Page by album, so later requests cannot reintroduce a previously shown series.
+     *
+     * @param array<array-key, int|string> $excludeAlbums
+     * @return array{images: list<array<string, mixed>>, totalImages: int, hasMore: bool, newAlbumIds: list<int>}
+     */
+    public function albumCovers(int $limit, bool $includeNsfw, array $excludeAlbums = [], string $sort = 'default'): array
+    {
+        $limit = max(1, min($limit, self::MAX_GRID_LIMIT));
+        $eligible = 'a.is_published = 1'
+            . ($includeNsfw ? '' : ' AND a.is_nsfw = 0')
+            . (new HomeAlbumVisibility($this->db))->eligibleSql();
+        if ($excludeAlbums) {
+            $eligible .= ' AND a.id NOT IN (' . implode(',', array_map(intval(...), $excludeAlbums)) . ')';
+        }
+        // A missing or stale cover falls back to the first image in the album's own order.
+        $from = " FROM albums a JOIN images i ON i.album_id = a.id AND i.id = COALESCE(
+            (SELECT cover.id FROM images cover WHERE cover.id = a.cover_image_id AND cover.album_id = a.id),
+            (SELECT first_image.id FROM images first_image WHERE first_image.album_id = a.id
+             ORDER BY first_image.sort_order, first_image.id LIMIT 1)
+        ) WHERE {$eligible}";
+        $pdo = $this->db->pdo();
+        $total = (int) $pdo->query("SELECT COUNT(*) FROM albums a WHERE {$eligible}
+            AND EXISTS (SELECT 1 FROM images p WHERE p.album_id = a.id)")->fetchColumn();
+        // Sort the complete eligible set before pagination, including subsequent requests.
+        $order = self::ALBUM_ORDERS[$sort]
+            ?? self::DISPLAY_SIZE . ' DESC, images_count DESC, a.published_at DESC, a.id DESC';
+        $rows = $pdo->query("SELECT i.id, a.id AS album_id,
+            (SELECT COUNT(*) FROM images p WHERE p.album_id = a.id) AS images_count"
+            . $from . " ORDER BY {$order} LIMIT {$limit}")->fetchAll(\PDO::FETCH_ASSOC);
+        $images = $this->loadImages(array_column($rows, 'id'), $eligible);
+        $counts = array_column($rows, 'images_count', 'id');
+        foreach ($images as &$image) {
+            $image['images_count'] = (int) $counts[$image['id']];
+        }
+        unset($image);
+        return [
+            'images' => $images,
+            'totalImages' => $total,
+            'hasMore' => $total > count($images),
+            'newAlbumIds' => array_map(intval(...), array_column($images, 'album_id')),
+        ];
+    }
+
+    private function classicAlbumLimitSql(?string $template): string
     {
         $settings = new SettingsService($this->db);
-        $cap = $settings->get('home.template', 'classic') === 'classic'
-            ? max(0, min(100, (int)$settings->get('home.gallery_per_album', 0))) : 0;
+        $cap = ($template ?? $settings->get('home.template', 'classic')) === 'classic'
+            ? max(0, min(100, (int)((new Appearance($settings, Appearance::preview()))->resolve('home','classic')['perAlbum'] ?? $settings->get('home.gallery_per_album', 0)))) : 0;
         if ($cap === 0) { return ''; }
         // Rank within the album before pagination, so every batch shares the cap.
         return " AND (SELECT COUNT(*) FROM images prior WHERE prior.album_id = i.album_id
@@ -89,13 +192,13 @@ class HomeImageService
      * @param bool $includeNsfw Include NSFW albums
      * @return array{images: array, shownImageIds: int[], shownAlbumIds: int[], totalAlbums: int, totalImages: int}
      */
-    public function getInitialImages(int $limit = self::DEFAULT_INITIAL_LIMIT, bool $includeNsfw = false): array
+    public function getInitialImages(int $limit = self::DEFAULT_INITIAL_LIMIT, bool $includeNsfw = false, ?string $template = null, string $sort = 'default'): array
     {
         $limit = max(1, min($limit, self::MAX_FETCH_LIMIT));
         // ETag stability: the order is seeded from the current UTC date plus the
         // eligible content, so it is the same within a day for a given library
         // (page_cache data_hash, 304s) but still rotates daily.
-        $pick = $this->pickAcrossAlbums($limit, $includeNsfw, [], [], gmdate('Y-m-d'));
+        $pick = $this->pickAcrossAlbums($limit, $includeNsfw, [], [], gmdate('Y-m-d'), $template, $sort);
 
         return [
             'images' => $pick['images'],
@@ -115,6 +218,7 @@ class HomeImageService
      *
      * @param int[] $excludeImageIds
      * @param int[] $representedAlbumIds Albums already on the page: they only fill up
+     * @param string $sort Key of ALBUM_ORDERS: albums are taken and shown in that order; anything else = shuffled
      * @param string|null $seed Makes the choice repeatable for the same content; null = random
      * @return array{images: list<array<string, mixed>>, newAlbumIds: list<int>, albums: int, available: int}
      */
@@ -123,18 +227,22 @@ class HomeImageService
         bool $includeNsfw,
         array $excludeImageIds,
         array $representedAlbumIds,
-        ?string $seed = null
+        ?string $seed = null,
+        ?string $template = null,
+        string $sort = 'default'
     ): array {
         $pdo = $this->db->pdo();
         $excluded = array_values(array_unique(array_filter(array_map(intval(...), $excludeImageIds), static fn (int $id): bool => $id > 0)));
         $eligible = 'a.is_published = 1'
             . ($includeNsfw ? '' : ' AND a.is_nsfw = 0')
             . (new HomeAlbumVisibility($this->db))->eligibleSql()
-            . $this->classicAlbumLimitSql();
+            . $this->classicAlbumLimitSql($template);
         $where = $eligible . ($excluded === [] ? '' : ' AND i.id NOT IN (' . implode(',', $excluded) . ')');
 
         $rows = $pdo->query("
-            SELECT i.album_id, COUNT(*) AS photos, MAX(i.id) AS newest
+            SELECT i.album_id, COUNT(*) AS photos, MAX(i.id) AS newest,
+                   MAX(" . self::DISPLAY_SIZE . ") AS display_size,
+                   MAX(CASE WHEN i.width >= 1200 AND i.width > i.height THEN 1 ELSE 0 END) AS wide
             FROM images i
             JOIN albums a ON a.id = i.album_id
             WHERE {$where}
@@ -156,6 +264,29 @@ class HomeImageService
         try {
             $order = array_keys($left);
             shuffle($order);
+            // Reserve only the cover slots. The rest of the daily shuffle must
+            // still give portrait-only albums a chance on the first page.
+            $cover = [];
+            $sorted = isset(self::ALBUM_ORDERS[$sort]);
+            if ($sorted) {
+                $ids = $pdo->query("SELECT a.id FROM albums a WHERE a.is_published = 1 ORDER BY " . self::ALBUM_ORDERS[$sort])
+                    ->fetchAll(\PDO::FETCH_COLUMN);
+                $order = array_values(array_intersect(array_map(intval(...), $ids), $order));
+            } elseif ($seed !== null) {
+                $wide = [];
+                $fullSize = [];
+                foreach ($rows as $row) {
+                    if ($row['display_size']) {
+                        $fullSize[(int) $row['album_id']] = true;
+                    }
+                    if ($row['wide']) {
+                        $wide[(int) $row['album_id']] = true;
+                    }
+                }
+                $shuffled = array_fill_keys($order, true);
+                $cover = array_slice(array_intersect_key($shuffled, $wide), 0, self::COVER_SLIDES, true);
+                $order = array_keys($cover + array_intersect_key($shuffled, $fullSize) + $shuffled);
+            }
             $new = array_values(array_diff($order, array_map(intval(...), $representedAlbumIds)));
             $result['newAlbumIds'] = array_slice($new, 0, $limit);
 
@@ -175,7 +306,7 @@ class HomeImageService
                 }
             }
 
-            $ids = $this->pickIds($quota, $eligible, $excluded);
+            $ids = $this->pickIds($quota, $eligible, $excluded, $cover);
             shuffle($ids);
         } finally {
             if ($seed !== null) {
@@ -185,6 +316,13 @@ class HomeImageService
         }
 
         $result['images'] = $this->loadImages($ids, $where);
+        if ($sorted) {
+            $rank = array_flip($order);
+            usort($result['images'], static fn (array $a, array $b): int => $rank[(int) $a['album_id']] <=> $rank[(int) $b['album_id']]);
+        } elseif ($seed !== null) {
+            $isWide = static fn (array $image): bool => $image['width'] >= 1200 && $image['width'] > $image['height'];
+            usort($result['images'], static fn (array $a, array $b): int => $isWide($b) <=> $isWide($a));
+        }
         $result['newAlbumIds'] = array_values(array_intersect($result['newAlbumIds'], array_column($result['images'], 'album_id')));
 
         return $result;
@@ -196,9 +334,10 @@ class HomeImageService
      *
      * @param array<int, int> $quota Album ID => number of photos, at most MAX_FETCH_LIMIT albums
      * @param int[] $excluded
+     * @param array<int, true> $cover Albums eligible for a full-width slide
      * @return list<int>
      */
-    private function pickIds(array $quota, string $eligible, array $excluded): array
+    private function pickIds(array $quota, string $eligible, array $excluded, array $cover): array
     {
         $pdo = $this->db->pdo();
         // Each part below lists only the exclusions of its own album, so a long
@@ -213,6 +352,10 @@ class HomeImageService
             // Random order that also works with a seed, unlike RAND(): the
             // factor keeps the product of a 32-bit ID inside 64 bits.
             $order = '(i.id * ' . mt_rand(1, 0x3FFFFFFF) . ' + ' . mt_rand(0, 0x3FFFFFFF) . ') % 2147483647';
+            if (isset($cover[$albumId])) {
+                $order = 'CASE WHEN i.width >= 1200 AND i.width > i.height THEN 0 ELSE 1 END, ' . $order;
+            }
+            $order = self::DISPLAY_SIZE . ' DESC, ' . $order;
             $parts[] = "SELECT id FROM (
                 SELECT i.id FROM images i JOIN albums a ON a.id = i.album_id
                 WHERE i.album_id = {$albumId} AND {$eligible}{$skip}
@@ -237,7 +380,7 @@ class HomeImageService
         }
         $rows = $this->db->pdo()->query("
             SELECT i.id, i.album_id, i.original_path, i.width, i.height, i.alt_text, i.caption,
-                   a.title as album_title, a.slug as album_slug, a.excerpt as album_description,
+                   a.title as album_title, a.published_at, a.slug as album_slug, a.excerpt as album_description,
                    GROUP_CONCAT(c.slug) as category_slugs
             FROM images i
             JOIN albums a ON a.id = i.album_id
@@ -253,14 +396,14 @@ class HomeImageService
 
     /**
      * Get all images for masonry-style layouts.
-     * Ordered by newest albums first.
-     * Implements infinite looping: if limit exceeds available images, it restarts from the beginning.
+     * Display-sized originals first, then smaller images. Never wrap around.
      *
      * @param int $limit Maximum images to return (0 = use DEFAULT_GRID_LIMIT)
      * @param bool $includeNsfw Include NSFW albums
+     * @param string $sort Key of ALBUM_ORDERS; anything else = the mixed default order
      * @return array{images: array, totalImages: int, hasMore: bool}
      */
-    public function getAllImages(int $limit = 0, bool $includeNsfw = false): array
+    public function getAllImages(int $limit = 0, bool $includeNsfw = false, string $sort = 'default'): array
     {
         // 0/unset no longer means "unlimited" (which loaded the entire library
         // unbounded); it falls back to a sane default. Explicit values are
@@ -272,7 +415,7 @@ class HomeImageService
         // Base query for reuse
         $baseQuery = "
             SELECT i.id, i.album_id, i.original_path, i.width, i.height, i.alt_text, i.caption,
-                   a.title as album_title, a.slug as album_slug, a.excerpt as album_description,
+                   a.title as album_title, a.published_at, a.slug as album_slug, a.excerpt as album_description,
                    GROUP_CONCAT(c.slug) as category_slugs
             FROM images i
             JOIN albums a ON a.id = i.album_id
@@ -287,7 +430,7 @@ class HomeImageService
         // REFACTORED: Removed subquery, used LEFT JOIN + GROUP BY, Sorted by Date
         $sql = $baseQuery . "
             GROUP BY i.id
-            ORDER BY a.published_at DESC, a.id DESC, i.sort_order ASC
+            ORDER BY " . (self::ALBUM_ORDERS[$sort] ?? self::DISPLAY_SIZE . ' DESC, a.published_at DESC, a.id DESC') . ", i.sort_order ASC, i.id ASC
             LIMIT :max_fetch
         ";
 
@@ -325,7 +468,9 @@ class HomeImageService
         // Spread images out so two photos from the same album are never adjacent on the
         // home grid (the DB order groups an album's images together, which looks like
         // repeated/identical photos). Applies to every home template that uses this path.
-        $images = $this->interleaveByAlbum($images);
+        if (!isset(self::ALBUM_ORDERS[$sort])) {
+            $images = $this->interleaveByAlbum($images);
+        }
 
         return [
             'images' => $images,
@@ -425,7 +570,7 @@ class HomeImageService
         // Base Query Structure
         $baseSql = "
             SELECT i.id, i.album_id, i.original_path, i.width, i.height, i.alt_text, i.caption,
-                   a.title as album_title, a.slug as album_slug, a.excerpt as album_description,
+                   a.title as album_title, a.published_at, a.slug as album_slug, a.excerpt as album_description,
                    GROUP_CONCAT(c.slug) as category_slugs
             FROM images i
             JOIN albums a ON a.id = i.album_id
@@ -481,10 +626,12 @@ class HomeImageService
         array $excludeImageIds = [],
         array $excludeAlbumIds = [],
         int $limit = self::DEFAULT_BATCH_LIMIT,
-        bool $includeNsfw = false
+        bool $includeNsfw = false,
+        ?string $template = null,
+        string $sort = 'default'
     ): array {
         $limit = max(1, min($limit, self::MAX_FETCH_LIMIT));
-        $pick = $this->pickAcrossAlbums($limit, $includeNsfw, $excludeImageIds, $excludeAlbumIds);
+        $pick = $this->pickAcrossAlbums($limit, $includeNsfw, $excludeImageIds, $excludeAlbumIds, null, $template, $sort);
 
         return [
             'images' => $pick['images'],

@@ -1,0 +1,39 @@
+{# Reuse the authorized grid sources. The full gallery retains ownership of the lightbox. #}
+{% if opening is not defined %}
+  {% set coverId = album.cover.id ?? album.cover_image_id ?? null %}
+  {% set opening = coverId ? images|filter(img => img.id == coverId)|first|default(images|first) : images|first %}
+{% endif %}
+{% set size = '(min-width: 760px) 58vw, 100vw' %}
+{% set source = opening|merge({variants:[]}) %}
+{% if edition == 'hero' %}
+  {% set size = '100vw' %}
+  {% if album.cover.id|default(0) == opening.id and album.cover.variants|default([])|length %}
+    {% set source = album.cover %}
+  {% endif %}
+{% elseif edition == 'minimal-album-page' %}
+  {% set size = '(min-width:760px) 72vw, 100vw' %}
+{% endif %}
+<div class="edition-plates">
+  <a class="edition-frame" data-frame="{{ opening.id }}" href="#images-gallery"
+     aria-label="{{ trans('album.photo') }} · {{ opening.alt|default(album.title) }}">
+    {% include 'frontend/_folio_cover.twig' with {photo:source, sizes:size, lead:true} %}
+  </a>
+</div>
+  <div class="edition-controls" hidden>
+    <span aria-live="polite" aria-atomic="true"><b></b> / {{ '%02d'|format(count) }}</span>
+    {% if album.allow_downloads %}
+      <button type="button" data-download="{{ base_path }}/download/image/" aria-label="{{ trans('image.download') }}">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+      </button>
+    {% endif %}
+    {% for step in [-1,1] %}
+      <button type="button" data-move="{{ step }}" aria-label="{{ trans(step < 0 ? 'general.previous' : 'general.next') }}">
+        <svg width="30" height="20" viewBox="0 0 30 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M1 10h27M20 2l8 8-8 8"/>
+        </svg>
+      </button>
+    {% endfor %}
+  </div>
+  {% if edition in ['cover-rail','panel-notes'] %}
+  <div class="edition-strip" role="group" aria-label="{{ trans('album.photos') }}" hidden></div>
+  {% endif %}

@@ -3,7 +3,7 @@
   "name": "Prism Weave",
   "slug": "prism-weave",
   "description": "Gallery moderna a colonne fluide con reveal animato e hover luminoso",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Cimaise Team",
   "requires": {
     "cimaise": ">=1.0.0"
@@ -29,7 +29,8 @@
     "masonry": false
   },
   "assets": {
-    "css": ["styles.css"],
-    "js": ["script.js"]
+    "css": [
+      "styles.css"
+    ]
   }
 }

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use App\Controllers\Admin\SettingsController;
+use App\Services\FaviconService;
 use App\Services\SettingsService;
 use App\Support\Database;
 use PHPUnit\Framework\TestCase;
@@ -53,6 +54,33 @@ final class BrandingSettingsTest extends TestCase
             protected function ensureSession(): void {}
             protected function getBasePath(): string { return ''; }
         };
+    }
+
+    public function testGeneratedFaviconHasAnIcoDirectoryAndMatchingPng(): void
+    {
+        $dir = sys_get_temp_dir() . '/cimaise-icons-' . bin2hex(random_bytes(6));
+        mkdir($dir, 0700);
+        $service = new FaviconService($dir);
+        try {
+            $source = imagecreatetruecolor(96, 96);
+            imagefill($source, 0, 0, 0x404de8);
+            imagepng($source, $dir . '/source.png');
+            $result = $service->generateFavicons($dir . '/source.png');
+            self::assertTrue($result['success']);
+            self::assertSame([], $result['errors']);
+            $ico = (string) file_get_contents($dir . '/favicon.ico');
+            self::assertSame("\x00\x00\x01\x00\x01\x00", substr($ico, 0, 6));
+            $entry = unpack('Cwidth/Cheight/x2/vplanes/vbits/Vlength/Voffset', $ico, 6);
+            self::assertSame([32, 32, 1, 32], array_slice(array_values($entry), 0, 4));
+            self::assertSame(strlen($ico), $entry['offset'] + $entry['length']);
+            self::assertSame(file_get_contents($dir . '/favicon-32x32.png'), substr($ico, $entry['offset']));
+        } finally {
+            $service->cleanupFavicons();
+            if (is_file($dir . '/source.png')) {
+                unlink($dir . '/source.png');
+            }
+            rmdir($dir);
+        }
     }
 
     public function testBrandingSaveOnlyUpdatesItsOwnSettingsAndAllowsRemoval(): void

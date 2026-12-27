@@ -12,107 +12,6 @@ const __cimaiseLayout = Object.assign({ basePath: '', allowDownloads: false, i18
 function __cimaiseHtml(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
-// Enhanced Mobile menu with animations
-document.addEventListener('DOMContentLoaded', function() {
-    // 1. Menu Toggle
-    const menuToggle = document.getElementById('mobile-menu-toggle');
-    const menu = document.getElementById('mobile-menu');
-    if (menuToggle && menu) {
-        // Pending close-animation timeout; cleared on every toggle so a
-        // rapid re-open can't let a stale timer re-hide the open menu
-        // (which also left the scroll-lock class inconsistent).
-        let closeMenuTimer = null;
-        menuToggle.addEventListener('click', function() {
-            if (closeMenuTimer) { clearTimeout(closeMenuTimer); closeMenuTimer = null; }
-            const isOpening = menu.classList.contains('hidden');
-            if (isOpening) {
-                window.CimaiseHeaderSearch?.close();
-                menu.classList.remove('hidden');
-                menuToggle.setAttribute('aria-expanded', 'true');
-                document.documentElement.classList.add('mobile-menu-open');
-                requestAnimationFrame(() => {
-                    // Cap the open height to the viewport so the menu scrolls
-                    // INTERNALLY when its content is taller than the screen.
-                    // Anchor to the menu's OWN top edge, NOT #main-header.offsetHeight:
-                    // #mobile-menu is nested INSIDE the header here, so the header's
-                    // offsetHeight already includes the expanding menu (circular →
-                    // cap collapsed to a ~23px sliver, a thin bar needing extra taps).
-                    // Never use scrollHeight either (stale in this first rAF).
-                    // max-height only caps: shorter content sizes to itself, taller
-                    // content scrolls (#mobile-menu is overflow-y-auto).
-                    const top = menu.getBoundingClientRect().top;
-                    menu.style.maxHeight = Math.max(0, window.innerHeight - top) + 'px';
-                    menu.style.opacity = '1';
-                });
-            } else {
-                menu.style.maxHeight = '0px';
-                menu.style.opacity = '0';
-                menuToggle.setAttribute('aria-expanded', 'false');
-                document.documentElement.classList.remove('mobile-menu-open');
-                closeMenuTimer = setTimeout(() => {
-                    menu.classList.add('hidden');
-                    closeMenuTimer = null;
-                }, 300);
-            }
-        });
-        // Safety: if the viewport grows to the lg breakpoint (the menu
-        // is lg:hidden) while it's open, release the scroll lock so the
-        // desktop page isn't left frozen.
-        window.addEventListener('resize', function() {
-            if (window.innerWidth >= 1024 && document.documentElement.classList.contains('mobile-menu-open')) {
-                if (closeMenuTimer) { clearTimeout(closeMenuTimer); closeMenuTimer = null; }
-                document.documentElement.classList.remove('mobile-menu-open');
-                menu.style.maxHeight = '0px';
-                menu.style.opacity = '0';
-                menuToggle.setAttribute('aria-expanded', 'false');
-                menu.classList.add('hidden');
-            }
-        });
-    }
-
-    // 2. Sub-category Toggles
-    document.querySelectorAll('.mobile-category-toggle').forEach(button => {
-        button.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const group = button.closest('.mobile-category-group');
-            if (!group) return;
-
-            const subcategories = group.querySelector('.mobile-subcategories');
-            const icon = button.querySelector('i');
-            
-            if (subcategories) {
-                if (subcategories.classList.contains('hidden')) {
-                    subcategories.classList.remove('hidden');
-                    requestAnimationFrame(() => {
-                        subcategories.style.maxHeight = subcategories.scrollHeight + 'px';
-                    });
-                    if (icon) icon.style.transform = 'rotate(180deg)';
-                    button.setAttribute('aria-expanded', 'true');
-                } else {
-                    subcategories.style.maxHeight = '0px';
-                    if (icon) icon.style.transform = 'rotate(0deg)';
-                    button.setAttribute('aria-expanded', 'false');
-                    setTimeout(() => subcategories.classList.add('hidden'), 300);
-                }
-            }
-        });
-    });
-
-    // 3. Active Page Indicator
-    const currentUrl = window.location.href.split('?')[0].split('#')[0];
-    const mobileMenuLinks = menu ? menu.querySelectorAll('a') : [];
-    mobileMenuLinks.forEach(link => {
-        const linkUrl = link.href.split('?')[0].split('#')[0];
-        if (link.href && linkUrl === currentUrl) {
-            link.classList.add('bg-white', 'text-black');
-            link.setAttribute('aria-current', 'page');
-        }
-    });
-});
-
-
-
-
 // Enhanced Desktop categories mega menu with animations
 (function(){
     const toggle = document.getElementById('categories-toggle');
@@ -124,13 +23,28 @@ document.addEventListener('DOMContentLoaded', function() {
     
     if (!toggle || !menu) return;
     
+    // Keep the right edge under the button unless the panel needs more room.
+    function alignCategories() {
+        if (!isOpen) return;
+        const edge = toggle.getBoundingClientRect().right;
+        const right = Math.max(menu.offsetWidth + 12, Math.min(edge, document.documentElement.clientWidth - 12));
+        menu.style.right = (edge - right) + 'px';
+    }
+    window.addEventListener('resize', alignCategories);
+    document.addEventListener('keydown', (event) => {
+        if (isOpen && event.key === 'Escape') {
+            toggle.focus({ preventScroll: true });
+            closeMenu();
+        }
+    });
+
     function closeMenu() {
         clearTimeout(hoverTimeout);
         if (!isOpen) return;
 
         menu.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
         menu.style.opacity = '0';
-        menu.style.transform = 'translateX(-50%) translateY(-10px)';
+        menu.style.transform = 'translateY(-8px)';
 
         hideTimeout = setTimeout(() => {
             if (isOpen) return;
@@ -151,6 +65,7 @@ document.addEventListener('DOMContentLoaded', function() {
         clearTimeout(hideTimeout);
         if (isOpen) return;
         isOpen = true;
+        alignCategories();
 
         menu.classList.remove('opacity-0', 'invisible');
         menu.classList.add('opacity-100', 'visible');
@@ -159,7 +74,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!isOpen) return;
             menu.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
             menu.style.opacity = '1';
-            menu.style.transform = 'translateX(-50%) translateY(0)';
+            menu.style.transform = 'translateY(0)';
         });
 
         if (icon) {
@@ -846,6 +761,13 @@ function announceLightboxOpen(pswp){
     if (imageId) document.dispatchEvent(new CustomEvent('cimaise:lightbox-open', { detail: { imageId } }));
 }
 
+// Animated layouts split the photos into columns, so DOM order is not album order.
+function inAlbumOrder(selector){
+    const links = Array.from(document.querySelectorAll(selector));
+    if (!links.every(link => link.dataset.seriesIndex)) return links;
+    return links.sort((a, b) => a.dataset.seriesIndex - b.dataset.seriesIndex);
+}
+
 // Links shown by the standalone lightbox (no PhotoSwipeLightbox bound to the gallery)
 function standaloneLightboxAnchors(){
     // Prefer anchors in the currently visible gallery wrapper and ignore duplicates
@@ -856,7 +778,7 @@ function standaloneLightboxAnchors(){
           ? '#images-gallery .m-desktop-wrap'
           : '#images-gallery .m-mobile-wrap')
       : '#images-gallery';
-    return Array.from(document.querySelectorAll(`${container} a.pswp-link:not(.pswp-is-duplicate)`));
+    return inAlbumOrder(`${container} a.pswp-link:not(.pswp-is-duplicate)`);
 }
 
 // Build PS items from anchors in current gallery
@@ -868,7 +790,8 @@ function buildItemsFromAnchors(){
       element: x, // Preserve anchor reference for data attributes (EXIF, equipment)
       caption_html: (function(){
         // Build caption from photo title and equipment data attributes
-        const title = x.getAttribute('data-title') || '';
+        const prefs = x.closest('#images-gallery')?.dataset || {};
+        const title = prefs.apLightboxcaption === 'off' ? '' : x.getAttribute('data-title') || '';
         const camera = x.getAttribute('data-camera') || '';
         const lens = x.getAttribute('data-lens') || '';
         const film = x.getAttribute('data-film') || '';
@@ -913,7 +836,7 @@ function buildItemsFromAnchors(){
         if (lab.trim()) items.push('<span class="cc-item"><i class="fas fa-store mr-1"></i>' + esc(lab) + '</span>');
         if (location.trim()) items.push('<span class="cc-item"><i class="fas fa-map-marker-alt mr-1"></i>' + esc(location) + '</span>');
 
-        if (items.length > 0) {
+        if (items.length > 0 && prefs.apLightboxequipment !== 'off') {
           html += '<div class="flex flex-wrap gap-2 justify-center text-sm opacity-90">' + items.join('') + '</div>';
         }
 
@@ -924,7 +847,7 @@ function buildItemsFromAnchors(){
         if (shutter.trim()) exifItems.push('<span class="cc-item"><i class="far fa-clock mr-1"></i>' + esc(shutter) + '</span>');
         if (iso.trim()) exifItems.push('<span class="cc-item"><i class="fas fa-signal mr-1"></i>ISO ' + esc(iso) + '</span>');
 
-        if (exifItems.length > 0) {
+        if (exifItems.length > 0 && prefs.apExif !== 'off') {
           html += '<div class="flex flex-wrap gap-2 justify-center text-xs opacity-75 mt-1">' + exifItems.join('') + '</div>';
         }
 
@@ -1104,7 +1027,7 @@ function initLightbox() {
             const lb = new PhotoSwipeLightbox({
                 gallery: gallerySelector,
                 // Exclude duplicates that are rendered for infinite scroll columns
-                children: 'a.pswp-link:not(.pswp-is-duplicate)',
+                children: inAlbumOrder(`${gallerySelector} a.pswp-link:not(.pswp-is-duplicate)`),
                 pswpModule: PhotoSwipe,
                 
                 // Modern image sizing and layout
@@ -1317,7 +1240,7 @@ function initLightbox() {
             // Enhanced Caption UI with metadata
             lb.on('uiRegister', () => {
                 // EXIF Panel - slides in from right with real EXIF data
-                if (window.__showExifInLightbox) {
+                if (window.__showExifInLightbox && !document.querySelector('#images-gallery[data-ap-exif="off"]')) {
                     // State for EXIF panel
                     let exifCache = {}; // Cache fetched EXIF data by image ID
                     let currentExifRequest = null; // Track current AJAX request
@@ -1520,9 +1443,10 @@ function initLightbox() {
                           const ds = curr.dataset || {};
                           const esc = (s)=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
                           // Title: use alt text as the image title
-                          const title = esc(ds.alt || '');
+                          const prefs = document.getElementById('images-gallery')?.dataset || {};
+                          const title = prefs.apLightboxtitle === 'off' ? '' : esc(ds.alt || '');
                           // Caption: use data-title which maps to image.caption
-                          const caption = esc(ds.title || '');
+                          const caption = prefs.apLightboxcaption === 'off' ? '' : esc(ds.title || '');
                           const piece = (icon, val) => {
                             if (!val) return '';
                             // Whitelist: FontAwesome safe classes (alphanumeric, spaces, hyphen, underscore)
@@ -1565,7 +1489,8 @@ function initLightbox() {
                           const allItems = [];
                           if (title) allItems.push(`<span class="caption-title font-semibold">${title}</span>`);
                           if (caption && caption !== title) allItems.push(`<span class="caption-text opacity-80">${caption}</span>`);
-                          allItems.push(...equipment, ...customFieldsHtml);
+                          if (prefs.apLightboxequipment !== 'off') allItems.push(...equipment);
+                          allItems.push(...customFieldsHtml);
                           const html = allItems.length ? `<div class="caption-content flex flex-wrap gap-x-3 gap-y-1 items-center justify-center text-sm mt-2">${allItems.join(' ')}</div>` : '';
                           el.innerHTML = html;
                           // If no content, reset visibility state
@@ -1623,7 +1548,7 @@ function initLightbox() {
                 // Hide any meta-panel (not used)
                 lb.pswp.ui.registerElement({ name: 'meta-panel', order: 99, appendTo: 'root', onInit: (el)=>{ el.style.display='none'; el.className='pswp__meta-panel'; } });
             
-                if (__cimaiseLayout.allowDownloads) {
+                if (__cimaiseLayout.allowDownloads && document.getElementById('images-gallery')?.dataset.apDownload !== 'off') {
                 // Download button - SVG structure matching PhotoSwipe
                 lb.pswp.ui.registerElement({
                     name: 'download-button', order: 8, isButton: true, appendTo: 'bar',
@@ -2078,9 +2003,7 @@ document.addEventListener('click', (e) => {
     });
     const lightbox = window.__pswpLightbox;
     if (lightbox && typeof lightbox.loadAndOpen === 'function') {
-        const { gallery, children } = lightbox.options;
-        const shown = Array.from(document.querySelector(gallery)?.querySelectorAll(children) || []);
-        lightbox.loadAndOpen(lightboxIndexOf(a, shown));
+        lightbox.loadAndOpen(lightboxIndexOf(a, lightbox.options.children));
     } else {
         // Fallback if lightbox isn't initialized properly
         openLightboxAt(lightboxIndexOf(a, standaloneLightboxAnchors()));

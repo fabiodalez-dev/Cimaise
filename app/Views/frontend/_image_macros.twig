@@ -69,7 +69,7 @@
     {% if parts|length > 0 %}
       {{ parts|join(' | ') }}
     {% elseif site_title is defined and site_title %}
-      {{ trans('general.photo_by')|default('Photo by') }} {{ site_title }}
+      {{ trans('general.photo_by') }} {{ site_title }}
     {% else %}
       {{ trans('general.image')|default('Photo') }}
     {% endif %}

@@ -1,0 +1,8 @@
+{% from 'admin/_partials/icons.twig' import icon %}
+<div class="preferences-header">
+  <h1>{{ title }}</h1>
+  <div class="preferences-search" hidden>
+    {{ icon('search', 18) }}
+    <input id="preferences-query" type="search" autocomplete="off" placeholder="{{ trans('admin.preferences.search') }}" aria-label="{{ trans('admin.preferences.search') }}">
+  </div>
+</div>

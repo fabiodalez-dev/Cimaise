@@ -1,4 +1,5 @@
 {% extends "frontend/_layout.twig" %}
+{% set needs_gsap = false %}
 {% import "frontend/_lqip_macros.twig" as lqip %}
 
 {% block styles %}
@@ -17,9 +18,14 @@ html.snap-active, html.snap-active body {
   overscroll-behavior: none;
 }
 
-/* Hide footer immediately - full-screen layout doesn't need footer */
-footer {
-  display: none !important;
+/* Snap owns the viewport. Keep the footer accessible outside the swipe area. */
+body > .site-footer {
+  position:fixed; bottom:env(safe-area-inset-bottom,0px); right:var(--folio-edge); z-index:4;
+  margin:0; border:0; background:transparent;
+}
+body > .site-footer .footer-access { color:white; text-shadow:0 1px 5px #000; padding-inline:12px; background:#0009; }
+@media (max-width:768px) {
+  .snap-gallery .snap-mobile-info { padding-bottom:calc(2rem + env(safe-area-inset-bottom,0px)); }
 }
 
 /* Ensure mobile search toggle hidden on desktop (reinforce Tailwind md:hidden) */
@@ -51,7 +57,7 @@ footer {
 .snap-left-track {
   display: flex;
   flex-direction: column;
-  transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.48s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .snap-album-info {
@@ -63,7 +69,7 @@ footer {
   color: #000;
 }
 
-.snap-album-info h1 {
+.snap-album-info h2 {
   font-size: clamp(2rem, 5vw, 4.5rem);
   font-weight: 300;
   letter-spacing: 0.05em;
@@ -105,7 +111,7 @@ footer {
 .snap-right-track {
   display: flex;
   flex-direction: column;
-  transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.48s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .snap-cover {
@@ -234,7 +240,7 @@ footer {
   .snap-mobile-track {
     display: flex;
     flex-direction: column;
-    transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.48s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   /* While the finger is down we drive the transform directly — kill the
@@ -367,7 +373,7 @@ html.dark .snap-album-info {
   color: #fafafa;
 }
 
-html.dark .snap-album-info h1 {
+html.dark .snap-album-info h2 {
   color: #fafafa;
 }
 
@@ -406,6 +412,17 @@ html.dark .snap-indicator:hover {
   .snap-right-track,
   .snap-mobile-track { transition: none !important; }
 }
+.snap-album-info { padding-inline:var(--folio-edge); overflow-wrap:anywhere; }
+.snap-album-info h2,.snap-mobile-info h2 { font-size:clamp(2.5rem,5.4vw,6.8rem); line-height:1.03; font-weight:500; text-transform:none; letter-spacing:-.045em; overflow-wrap:anywhere; }
+.snap-album-info h2 a { display:inline-flex; gap:.3em; align-items:baseline; }
+.snap-album-info h2 a::after { content:'↗'; font:400 .42em system-ui; }
+.snap-album-info .snap-year { color:inherit; font-size:.8rem; letter-spacing:.08em; }
+.snap-album-info .snap-photo-count { font-size:.88rem; }
+.snap-indicators { gap:0; max-height:72vh; overflow:auto; scrollbar-width:none; }
+.snap-gallery .snap-indicator { display:grid; place-items:center; flex:none; height:clamp(32px,3.8vh,38px); width:32px; background:none; transform:none; }
+.snap-indicator::before { content:''; width:4px; height:4px; border-radius:4px; background:#fff; box-shadow:0 1px 4px #0009; }
+.snap-indicator.active::before { height:80%; }
+@media(max-width:768px) { .snap-mobile-info { padding-right:52px; } .snap-gallery .snap-indicators { right:4px; } }
 </style>
 {% endblock %}
 
@@ -416,16 +433,26 @@ html.dark .snap-indicator:hover {
 
 {% include 'frontend/home/_website_jsonld.twig' %}
 
+<h1 class="sr-only">{{ home_settings.hero_title|default(site_title)|e }}</h1>
+{% if ap.sort|default('')=='name' %}{% set albums = albums|sort((a,b)=>a.title|lower <=> b.title|lower) %}
+{% elseif ap.sort|default('')=='latest' %}{% set albums = albums|sort((a,b)=>b.published_at <=> a.published_at) %}
+{% elseif ap.sort|default('')=='oldest' %}{% set albums = albums|sort((a,b)=>a.published_at <=> b.published_at) %}{% endif %}
+{% if ap.limit|default(0)>0 %}{% set albums=albums|slice(0,ap.limit) %}{% endif %}
 {% if albums|length > 0 %}
-<main class="snap-gallery">
+{# Open on the day's featured series when it has a cover in this selection. #}
+{% if all_images|length %}
+  {% set featured_id = (all_images|first).album_id %}
+  {% set albums = albums|filter(a => a.id == featured_id)|merge(albums|filter(a => a.id != featured_id)) %}
+{% endif %}
+<section class="snap-gallery">
   <!-- DESKTOP/TABLET LAYOUT -->
   <div class="snap-container">
     <div class="snap-left-column">
       <div class="snap-left-track" id="snapLeftTrack">
         {% for album in albums %}
         <div class="snap-album-info">
-          <span class="snap-year">{{ album.shoot_date ? album.shoot_date|date('Y') : album.published_at|date('Y') }}</span>
-          <h1>{{ album.title|e }}</h1>
+          <span class="snap-year">{% if ap.numbers|default('index')!='off' %}{{ '%02d'|format(loop.index) }}{% if ap.numbers=='total' %} / {{ loop.length }}{% endif %}{{ ap.year|default('on')=='on'?' · ':'' }}{% endif %}{% if ap.year|default('on')=='on' %}{{ album.shoot_date ? album.shoot_date|date('Y') : album.published_at|date('Y') }}{% endif %}</span>
+          <h2><a href="{{ base_path }}/album/{{ album.slug|url_encode }}">{{ album.title }}</a></h2>
           {% if album.excerpt %}
           <p>{{ album.excerpt|e }}</p>
           {% endif %}
@@ -464,11 +491,11 @@ html.dark .snap-indicator:hover {
           {# Security: never use original_path (points to /storage/originals/ which is not web-accessible) #}
           {# Use placeholder if no public variant is available #}
           {% if coverRaw == '' %}
-            {% set coverRaw = '/assets/img/placeholder.jpg' %}
+            {% set coverRaw = '/assets/album-placeholder.svg' %}
           {% endif %}
           {% set coverSrc = coverRaw starts with '/' ? base_path ~ coverRaw : coverRaw %}
-          {# First visible image loads immediately (reversed order, so loop.first is bottom-most = visible on load) #}
-          <img src="{{ coverSrc|e('html_attr') }}" alt="{{ album.title|e('html_attr') }}" {% if loop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
+          {# First visible image loads immediately (reversed track, last element first) #}
+          <img src="{{ coverSrc|e('html_attr') }}" alt="{{ album.title|e('html_attr') }}" {% if loop.last %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
         </a>
         {% endfor %}
       </div>
@@ -499,13 +526,13 @@ html.dark .snap-indicator:hover {
         {# Security: never use original_path (points to /storage/originals/ which is not web-accessible) #}
         {# Use placeholder if no public variant is available #}
         {% if coverRaw == '' %}
-          {% set coverRaw = '/assets/img/placeholder.jpg' %}
+          {% set coverRaw = '/assets/album-placeholder.svg' %}
         {% endif %}
         {% set coverSrc = coverRaw starts with '/' ? base_path ~ coverRaw : coverRaw %}
         {# First image loads immediately for instant display from cache #}
         <img src="{{ coverSrc|e('html_attr') }}" alt="{{ album.title|e('html_attr') }}" {% if loop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
         <div class="snap-mobile-info">
-          <span class="snap-year">{{ album.shoot_date ? album.shoot_date|date('Y') : album.published_at|date('Y') }}</span>
+          <span class="snap-year">{% if ap.numbers|default('index')!='off' %}{{ '%02d'|format(loop.index) }}{% if ap.numbers=='total' %} / {{ loop.length }}{% endif %}{{ ap.year|default('on')=='on'?' · ':'' }}{% endif %}{% if ap.year|default('on')=='on' %}{{ album.shoot_date ? album.shoot_date|date('Y') : album.published_at|date('Y') }}{% endif %}</span>
           <h2>{{ album.title|e }}</h2>
           {% if album.excerpt %}
           <p>{{ album.excerpt|e }}</p>
@@ -518,7 +545,7 @@ html.dark .snap-indicator:hover {
   </div>
 
   <div class="snap-indicators" id="snapIndicators"></div>
-</main>
+</section>
 {% else %}
 {# Empty state #}
 <div class="min-h-screen flex items-center justify-center">
@@ -539,6 +566,7 @@ html.dark .snap-indicator:hover {
 (function() {
   'use strict';
 
+  if (document.documentElement.dataset.apSnap==='off') return;
   const leftTrack = document.getElementById('snapLeftTrack');
   const rightTrack = document.getElementById('snapRightTrack');
   const mobileTrack = document.getElementById('snapMobileTrack');
@@ -583,9 +611,7 @@ html.dark .snap-indicator:hover {
   // Add class to html for overflow control
   document.documentElement.classList.add('snap-active');
 
-  // Snap unit height. Mobile slides are full-viewport (the photo tucks behind
-  // the header), so the unit is the full innerHeight; desktop reserves the
-  // 80px header strip.
+  // Measure the rendered slide to avoid drift when the header changes.
   function getHeights() {
     if (isMobile) {
       // Use the container's real rendered height (resolves 100dvh) so the snap
@@ -593,7 +619,7 @@ html.dark .snap-indicator:hover {
       const mc = document.querySelector('.snap-mobile-container');
       return (mc && mc.clientHeight) ? mc.clientHeight : window.innerHeight;
     }
-    return window.innerHeight - 80;
+    return leftTrack.firstElementChild.getBoundingClientRect().height;
   }
 
   // Create indicators
@@ -601,7 +627,7 @@ html.dark .snap-indicator:hover {
     const dot = document.createElement('button');
     dot.className = 'snap-indicator' + (i === 0 ? ' active' : '');
     if (i === 0) dot.setAttribute('aria-current', 'true');
-    dot.setAttribute('aria-label', 'Go to album ' + (i + 1));
+    dot.setAttribute('aria-label', leftTrack.children[i].querySelector('h2').textContent);
     dot.addEventListener('click', () => goToAlbum(i));
     indicatorsContainer.appendChild(dot);
   }
@@ -616,8 +642,14 @@ html.dark .snap-indicator:hover {
     indicators[currentIndex].removeAttribute('aria-current');
     indicators[index].classList.add('active');
     indicators[index].setAttribute('aria-current', 'true');
+    const active = indicators[index];
+    if (active.offsetTop < indicatorsContainer.scrollTop ||
+        active.offsetTop + active.offsetHeight > indicatorsContainer.scrollTop + indicatorsContainer.clientHeight) {
+      indicatorsContainer.scrollTop = active.offsetTop - (indicatorsContainer.clientHeight - active.offsetHeight) / 2;
+    }
 
     currentIndex = index;
+    syncFocus();
     const vh = getHeights();
 
     if (isMobile) {
@@ -662,6 +694,7 @@ html.dark .snap-indicator:hover {
   const wheelThreshold = 50;
 
   window.addEventListener('wheel', function(e) {
+    if (e.target.closest('#main-header, #snapIndicators')) return;
     e.preventDefault();
 
     if (!canScroll) return;
@@ -680,6 +713,7 @@ html.dark .snap-indicator:hover {
 
   // Keyboard navigation
   window.addEventListener('keydown', function(e) {
+    if (e.target.closest('input,textarea,select,button,[contenteditable],#main-header')) return;
     switch (e.key) {
       case 'ArrowDown':
       case 'PageDown':
@@ -769,6 +803,14 @@ html.dark .snap-indicator:hover {
     }, true);
   }
 
+  function syncFocus() {
+    for (let i=0; i<albumCount; i++) {
+      leftTrack.children[i].inert = i !== currentIndex;
+      rightTrack.children[albumCount-1-i].inert = i !== currentIndex;
+      mobileTrack.children[i].inert = i !== currentIndex;
+    }
+  }
+  syncFocus();
   // Initialize positions
   function initPositions() {
     const vh = getHeights();
@@ -788,6 +830,7 @@ html.dark .snap-indicator:hover {
       // If breakpoint changed, reset to first album
       if (wasMobile !== isMobile) {
         currentIndex = 0;
+        syncFocus();
         indicators.forEach(function(ind, i) {
           ind.classList.toggle('active', i === 0);
           // keep the a11y state in sync with the visual reset

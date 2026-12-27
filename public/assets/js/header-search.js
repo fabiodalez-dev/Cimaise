@@ -1,6 +1,59 @@
 /* Shared header placement; search submission and suggestions stay with each template. */
 (() => {
+  // Both headers use the same mobile navigation, even when search is disabled.
+  const initMenu = () => {
+    const toggle = document.getElementById('mobile-menu-toggle');
+    const menu = document.getElementById('mobile-menu');
+    if (!toggle || !menu) return;
+    const setOpen = open => {
+      menu.classList.toggle('hidden', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+      document.documentElement.classList.toggle('mobile-menu-open', open);
+    };
+    const fit = () => {
+      if (menu.classList.contains('hidden')) return;
+      // Modern switches to its desktop header earlier than the other layouts.
+      if (!toggle.getClientRects().length) return setOpen(false);
+      const top = menu.getBoundingClientRect().top;
+      menu.style.maxHeight = Math.max(0, window.innerHeight - top) + 'px';
+    };
+    toggle.addEventListener('click', () => {
+      const open = menu.classList.contains('hidden');
+      if (open) window.CimaiseHeaderSearch?.close();
+      setOpen(open);
+      if (open) fit();
+    });
+    window.addEventListener('resize', fit);
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) setOpen(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !menu.classList.contains('hidden')) {
+        setOpen(false);
+        toggle.focus({preventScroll:true});
+      }
+    });
+    menu.querySelectorAll('.mobile-category-toggle').forEach(button => {
+      const group = button.closest('.mobile-category-group');
+      const items = group?.querySelector('.mobile-subcategories');
+      if (!items) return;
+      button.addEventListener('click', () => {
+        const open = !items.classList.toggle('hidden');
+        button.setAttribute('aria-expanded', String(open));
+        const icon = button.querySelector('i');
+        if (icon) icon.style.transform = open ? 'rotate(180deg)' : '';
+      });
+    });
+    for (const link of menu.querySelectorAll('a[href]')) {
+      if (link.origin === location.origin && link.pathname === location.pathname) {
+        link.classList.add('bg-white', 'text-black');
+        link.setAttribute('aria-current', 'page');
+      }
+    }
+    return () => setOpen(false);
+  };
   const init = () => {
+    const closeMenu = initMenu();
     const panel = document.getElementById('header-search-panel');
     const input = document.getElementById('header-search');
     const toggles = ['header-search-toggle', 'mobile-search-toggle']
@@ -41,6 +94,12 @@
       const brand = navigation.matches('a') ? navigation : navigation.firstElementChild;
       const actions = row.children[1].getBoundingClientRect();
       const toggle = toggles.find(element => element.closest('.site-search-row') === row && element.getClientRects().length);
+      // A resize can precede matchMedia's change event. Modern has separate
+      // desktop and mobile header rows, so move the form before measuring it.
+      if (!toggle) {
+        place();
+        return;
+      }
       const visibleNav = [...navigation.querySelectorAll('nav')].filter(element => element.getClientRects().length);
       const navigationEnd = Math.max(brand.getBoundingClientRect().right, ...visibleNav.map(element => element.getBoundingClientRect().right));
       const available = actions.left - navigationEnd - 24;
@@ -56,14 +115,7 @@
       if (!row) return;
       opener = toggle;
       measure();
-      const menu = document.getElementById('mobile-menu');
-      if (menu && !menu.classList.contains('hidden')) {
-        menu.classList.add('hidden');
-        menu.style.maxHeight = '0px';
-        menu.style.opacity = '0';
-        document.getElementById('mobile-menu-toggle')?.setAttribute('aria-expanded', 'false');
-        document.documentElement.classList.remove('mobile-menu-open');
-      }
+      closeMenu?.();
       row.classList.add('search-open');
       panel.classList.remove('hidden');
       panel.inert = false;

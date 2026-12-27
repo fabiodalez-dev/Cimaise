@@ -1,0 +1,128 @@
+<div class="admin-sticky-actions preferences-actions">
+  <span role="status" hidden id="preferences-pending">{{ trans('admin.preferences.pending') }}</span>
+  {% if formId == 'seo-form' %}
+    <button type="submit" form="sitemap-form" class="btn-secondary">{{ trans('admin.seo.generate_sitemap') }}</button>
+  {% endif %}
+  <button type="submit" form="{{ formId }}" class="btn-primary">{{ trans('admin.common.save') }}</button>
+</div>
+<template id="preferences-navigation">
+  <nav class="preferences-index" aria-label="{{ trans('admin.sidebar.section_tools') }}"></nav>
+  <p class="preferences-empty" hidden role="status">{{ trans('admin.preferences.empty') }}</p>
+</template>
+<script nonce="{{ csp_nonce() }}">
+(() => {
+  const form = document.getElementById('{{ formId|e("js") }}');
+  const search = document.getElementById('preferences-query');
+  const pending = document.getElementById('preferences-pending');
+  const template = document.getElementById('preferences-navigation');
+  form.before(template.content.cloneNode(true));
+  const index = form.parentElement.querySelector('.preferences-index');
+  const empty = form.parentElement.querySelector('.preferences-empty');
+  const panels = [...form.querySelectorAll(':scope > [data-settings-panel]')].filter(panel => {
+    if (panel.dataset.settingsPanel !== 'extensions' || panel.textContent.trim() || panel.querySelector('input,select,textarea,button')) return true;
+    panel.hidden = true;
+    return false;
+  });
+  const normalize = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+  const buttons = new Map();
+  const fields = new Map();
+  let active;
+  for (const panel of panels) {
+    const key = panel.dataset.settingsPanel;
+    const label = panel.getAttribute('aria-label') || panel.querySelector('h2').textContent.trim();
+    const button = document.createElement('button');
+    panel.id = 'preferences-' + key;
+    button.type = 'button';
+    button.dataset.settingsTarget = key;
+    button.setAttribute('aria-controls', panel.id);
+    button.textContent = label;
+    button.addEventListener('click', () => select(panel, true));
+    index.append(button);
+    buttons.set(panel, button);
+
+    // Search labels and headings only. Stored field values can include private information.
+    const entries = [];
+    for (const node of panel.querySelectorAll('h2,h3,h4,label')) {
+      const field = node.nextElementSibling;
+      const control = node.querySelector('input,select,textarea') ||
+        (field?.matches('input,select,textarea') ? field : field?.querySelector('input,select,textarea'));
+      if (node.tagName === 'LABEL' && !node.htmlFor && control && !node.contains(control) && !control.labels?.length) {
+        if (!control.id) control.id = form.id + '-' + control.name;
+        node.htmlFor = control.id;
+      }
+      entries.push({node, text: normalize(node.textContent + ' ' + (control?.name || '').replaceAll('_', ' '))});
+    }
+    fields.set(panel, entries);
+  }
+  function select(chosen, scroll = false) {
+    active = chosen;
+    search.value = '';
+    empty.hidden = true;
+    for (const [panel, button] of buttons) {
+      panel.hidden = panel !== chosen;
+      button.hidden = false;
+      button.setAttribute('aria-pressed', String(panel === chosen));
+      panel.querySelectorAll('.search-excluded').forEach(el => el.classList.remove('search-excluded'));
+      panel.querySelectorAll('.preference-match').forEach(el => el.classList.remove('preference-match'));
+    }
+    if (scroll) {
+      if (form.getBoundingClientRect().top < 76) form.scrollIntoView({block: 'start', behavior: 'instant'});
+      buttons.get(chosen).scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+    }
+  }
+  function filter() {
+    const term = normalize(search.value);
+    if (!term) return select(active);
+    let count = 0;
+    for (const [panel, button] of buttons) {
+      let matches = normalize(button.textContent).includes(term);
+      for (const {node, text} of fields.get(panel)) {
+        const match = text.includes(term);
+        node.classList.toggle('preference-match', match);
+        matches ||= match;
+      }
+      for (const card of panel.querySelectorAll(':scope > .card')) {
+        card.classList.toggle('search-excluded', !normalize(button.textContent).includes(term) && !card.querySelector('.preference-match'));
+      }
+      button.hidden = panel.hidden = !matches;
+      button.setAttribute('aria-pressed', 'false');
+      if (matches) count++;
+    }
+    empty.hidden = count > 0;
+  }
+  search.parentElement.hidden = false;
+  search.addEventListener('input', filter);
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const match = form.querySelector('.preference-match');
+      if (match) {
+        match.scrollIntoView({block:'center'});
+        match.control?.focus({preventScroll:true});
+      }
+    }
+  });
+  // Keep the entire form mounted, including unsaved edits in other sections.
+  const snapshot = () => JSON.stringify([...new FormData(form)].filter(([name]) => name !== 'csrf'));
+  const original = snapshot();
+  const track = () => { pending.hidden = snapshot() === original; };
+  form.addEventListener('input', track);
+  form.addEventListener('change', track);
+  const storageKey = 'cimaise:section:' + form.id;
+  form.addEventListener('submit', () => {
+    try { sessionStorage.setItem(storageKey, active.dataset.settingsPanel); } catch {}
+  });
+  form.addEventListener('invalid', event => {
+    const first = form.querySelector('input:invalid, select:invalid, textarea:invalid');
+    const panel = event.target.closest('[data-settings-panel]');
+    if (first === event.target && buttons.has(panel)) select(panel, true);
+  }, true);
+  let saved;
+  try {
+    saved = sessionStorage.getItem(storageKey);
+    sessionStorage.removeItem(storageKey);
+  } catch {}
+  const target = document.getElementById(location.hash.slice(1))?.closest('[data-settings-panel]');
+  select(panels.find(p => p === target) || panels.find(p => p.dataset.settingsPanel === saved) || panels[0]);
+})();
+</script>

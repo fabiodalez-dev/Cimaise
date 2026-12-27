@@ -1,20 +1,25 @@
 {% extends "frontend/_layout.twig" %}
+{% set ap_section="category" %}
 
+{% set needs_gsap = false %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ vite_asset('archive.css') }}">
+{% endblock %}
 {% block content %}
 {# Hook: frontend_category_before - Before entire category page #}
 {{ do_action('frontend_category_before', {category: category, albums: albums, base_path: base_path}) }}
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+<div class="folio-bound folio-breadcrumbs">
   {% include 'frontend/_breadcrumbs.twig' %}
 </div>
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+<div class="folio-bound folio-category category-index">
 
     {# Hook: frontend_category_header_before - Before category header #}
     {{ do_action('frontend_category_header_before', {category: category, base_path: base_path}) }}
 
     <!-- Category header -->
-    <div class="text-center py-12">
-        <h1 class="text-3xl md:text-4xl font-light text-black mb-6">
+    <div class="folio-heading category-heading">
+        <h1 class="folio-title">
             {{ category.name|e }}
         </h1>
         <p class="text-lg text-neutral-600">
@@ -32,9 +37,9 @@
     {{ do_action('frontend_category_albums_before', {category: category, albums: albums, base_path: base_path}) }}
 
     <!-- Albums grid -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+    <div class="category-stories">
         {% for album in albums %}
-            {% include "frontend/_album_card.twig" %}
+            {% include "frontend/_album_card.twig" with {lead: loop.first, hide_category: album.category_slug == category.slug} %}
         {% endfor %}
     </div>
     {% include 'frontend/_page_links.twig' %}
@@ -58,16 +63,16 @@
 
 <!-- Other categories -->
 {% if categories|length > 1 %}
-<section class="border-t border-neutral-200 mt-16 pt-16">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h2 class="text-2xl font-light text-center mb-12">{{ trans('category.other_categories') }}</h2>
+<section class="folio-bound folio-others">
+    <div class="folio-other-list">
+        <h2 class="text-2xl">{{ trans('category.other_categories') }}</h2>
         
-        <div class="flex flex-wrap justify-center gap-4">
+        <div class="category-directory">
             {% for cat in categories %}
                 {% if cat.slug != category.slug %}
                 <a href="{{ base_path }}/category/{{ cat.slug }}" 
-                   class="text-sm text-neutral-600 hover:text-black border border-neutral-200 rounded px-4 py-2 transition-colors">
-                    {{ cat.name|e }}
+                   class="folio-category-link">
+                    {{ cat.name|e }}<span>{{ cat.albums_count }}</span>
                 </a>
                 {% endif %}
             {% endfor %}
@@ -84,6 +89,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% if schema.schema_enabled ?? true %}
 <script type="application/ld+json" nonce="{{ csp_nonce() }}">
 {
   "@context": "https://schema.org",
@@ -93,4 +99,5 @@
   "description": {{ meta_description|default('')|json_encode|raw }}
 }
 </script>
+{% endif %}
 {% endblock %}

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use App\Support\Updater;
 use App\Support\Database;
@@ -29,14 +31,9 @@ final class UpdaterPatchTest extends TestCase
     private Updater $updater;
     private string $root;
     private string $dbFile;
-    /** @var string|false */
-    private $origSigningPubkey = false;
 
     protected function setUp(): void
     {
-        // Snapshot the signing pubkey so tests that clear it don't leak the
-        // change into sibling tests that may rely on the configured value.
-        $this->origSigningPubkey = getenv('PLUGIN_SIGNING_PUBKEY');
         $this->root = sys_get_temp_dir() . '/cimaise_patch_' . uniqid();
         mkdir($this->root . '/storage/tmp', 0775, true);
         $this->dbFile = $this->root . '/test.sqlite';
@@ -52,15 +49,6 @@ final class UpdaterPatchTest extends TestCase
     protected function tearDown(): void
     {
         $this->rrmdir($this->root);
-        // Restore the original signing pubkey captured in setUp().
-        if ($this->origSigningPubkey === false) {
-            putenv('PLUGIN_SIGNING_PUBKEY');
-            unset($_ENV['PLUGIN_SIGNING_PUBKEY'], $_SERVER['PLUGIN_SIGNING_PUBKEY']);
-        } else {
-            putenv('PLUGIN_SIGNING_PUBKEY=' . $this->origSigningPubkey);
-            $_ENV['PLUGIN_SIGNING_PUBKEY'] = $this->origSigningPubkey;
-            $_SERVER['PLUGIN_SIGNING_PUBKEY'] = $this->origSigningPubkey;
-        }
     }
 
     private function setProp(string $name, mixed $value): void
@@ -96,23 +84,35 @@ final class UpdaterPatchTest extends TestCase
 
     // ---- fetchSignedReleaseAsset fail-closed ------------------------------
 
-    public function testFetchSignedAssetReturnsNullWhenSigningDisabled(): void
+    private function loadInstallationWithoutPublicKey(): void
     {
+        // PluginSignature resolves the bundled key relative to its own file.
+        // Load the unmodified class in a disposable install in this child process.
+        // PHPUnit treats stderr from an isolated process as a test error.
+        ini_set('error_log', $this->root . '/updater.log');
         putenv('PLUGIN_SIGNING_PUBKEY');
         unset($_ENV['PLUGIN_SIGNING_PUBKEY'], $_SERVER['PLUGIN_SIGNING_PUBKEY']);
-        if (PluginSignature::isEnabled()) {
-            $this->markTestSkipped('a signing key is configured in this environment');
-        }
+        $dir = $this->root . '/app/Support';
+        mkdir($dir, 0775, true);
+        $source = dirname(__DIR__, 2) . '/app/Support/PluginSignature.php';
+        self::assertTrue(copy($source, $dir . '/PluginSignature.php'));
+        require $dir . '/PluginSignature.php';
+        self::assertFalse(PluginSignature::isEnabled());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testFetchSignedAssetReturnsNullWhenSigningDisabled(): void
+    {
+        $this->loadInstallationWithoutPublicKey();
         $this->assertNull($this->call('fetchSignedReleaseAsset', '1.5.0', 'post-install-patch.php'));
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testApplyPostInstallPatchIsNoopWhenSigningDisabled(): void
     {
-        putenv('PLUGIN_SIGNING_PUBKEY');
-        unset($_ENV['PLUGIN_SIGNING_PUBKEY'], $_SERVER['PLUGIN_SIGNING_PUBKEY']);
-        if (PluginSignature::isEnabled()) {
-            $this->markTestSkipped('a signing key is configured in this environment');
-        }
+        $this->loadInstallationWithoutPublicKey();
         $res = $this->updater->applyPostInstallPatch('1.5.0');
         $this->assertTrue($res['success']);
         $this->assertFalse($res['applied']);

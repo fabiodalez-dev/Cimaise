@@ -7,23 +7,34 @@
 {% endmacro %}
 {% block title %}{{ trans('admin.albums.title') }} — Cimaise{% endblock %}
 {% block content %}
-  <div class="flex items-center justify-between mb-8 flex-wrap gap-3">
-    <div>
-      <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.albums.title') }}</h1>
-      <p class="text-gray-600 mt-1">{{ trans('admin.albums.description') }}</p>
+  <header class="preferences-header catalog">
+    <h1>{{ trans('admin.albums.title') }} <small>{{ pagination.total }}</small></h1>
+    <a href="{{ base_path }}/admin/albums/create" class="btn-primary">+ {{ trans('admin.albums.new_album') }}</a>
+  </header>
+  <form method="get" class="catalog-filters">
+    <input type="hidden" name="order" value="{{ order_mode }}">
+    <input type="search" name="search" value="{{ filters.search }}" class="input" placeholder="{{ trans('admin.workspace.find_album') }}" aria-label="{{ trans('admin.workspace.find_album') }}">
+    <select name="category" class="input" aria-label="{{ trans('admin.albums.categories') }}">
+      <option value="">{{ trans('admin.workspace.category') }}</option>
+      {% for category in categories %}<option value="{{ category.id }}" {% if filters.category == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}
+    </select>
+    <select name="status" class="input" aria-label="{{ trans('admin.albums.status') }}">
+      <option value="">{{ trans('admin.workspace.status') }}</option>
+      {% for state in ['published','draft'] %}<option value="{{ state }}" {% if filters.status == state %}selected{% endif %}>{{ trans('admin.albums.' ~ state) }}</option>{% endfor %}
+    </select>
+    <button class="btn-primary">{{ trans('admin.common.search') }}</button>
+    {% if filtered %}<a class="btn-secondary" href="?order={{ order_mode }}">{{ trans('admin.workspace.reset') }}</a>{% endif %}
+  </form>
+  <div class="catalog-controls mb-4">
+    <div class="order-switch">
+      {% for key in ['manual','date'] %}
+        <a href="?{{ filters|merge({order:key})|url_encode }}" {% if order_mode == key %}aria-current="true"{% endif %}>{{ trans('admin.albums.' ~ key ~ '_order') }}</a>
+      {% endfor %}
     </div>
-    <div class="flex items-center gap-3">
-      <div class="inline-flex rounded overflow-hidden border border-gray-300">
-        <a href="?order=manual" class="px-3 py-2 text-sm {{ order_mode=='manual' ? 'chip-active' : 'bg-white text-gray-700 hover:bg-gray-50' }}">{{ trans('admin.albums.manual_order') }}</a>
-        <a href="?order=date" class="px-3 py-2 text-sm {{ order_mode=='date' ? 'chip-active' : 'bg-white text-gray-700 hover:bg-gray-50' }}">{{ trans('admin.albums.date_order') }}</a>
-      </div>
-      <a href="{{ base_path }}/admin/albums/create" class="btn-primary">
-        <i class="fas fa-plus mr-2"></i>{{ trans('admin.albums.new_album') }}
-      </a>
-    </div>
+    {% if items %}<span class="ml-auto text-sm text-gray-500">{{ (page - 1) * pagination.per_page + 1 }}–{{ min(page * pagination.per_page, pagination.total) }} / {{ pagination.total }}</span>{% endif %}
   </div>
-
-  <div class="card">
+  {% set query = filters|merge({page:page})|url_encode %}
+  <div class="card album-list">
     <div class="overflow-x-auto">
       <table class="min-w-full" id="albums-table" data-endpoint="{{ base_path }}/admin/albums/reorder" data-csrf="{{ csrf|e('html_attr') }}" data-order="{{ order_mode }}">
         <thead class="bg-gray-50">
@@ -31,11 +42,11 @@
             {% if order_mode == 'manual' %}
             <th class="px-2 py-3 w-10"></th>
             {% endif %}
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ trans('admin.albums.cover') }}</th>
+
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ trans('admin.albums.title_field') }}</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ trans('admin.albums.categories') }}</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ trans('admin.albums.status') }}</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ trans('admin.albums.slug') }}</th>
+
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ trans('admin.albums.storage') }}</th>
             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">{{ trans('admin.common.actions') }}</th>
           </tr>
@@ -48,66 +59,53 @@
               <i class="fas fa-grip-vertical text-gray-400 hover:text-gray-600"></i>
             </td>
             {% endif %}
-            <td class="px-6 py-4 whitespace-nowrap">
+            <td class="album-name">
+              <a href="{{ base_path }}/admin/albums/{{ a.id }}/edit">
               {% if a.cover_path %}
-                <img src="{% if a.cover_path starts with '/' %}{{ base_path }}{{ a.cover_path }}{% else %}{{ a.cover_path }}{% endif %}" alt="{{ a.title|e('html_attr') }} cover" class="w-14 h-10 object-cover rounded border border-gray-200">
+                <img src="{% if a.cover_path starts with '/' %}{{ base_path }}{{ a.cover_path }}{% else %}{{ a.cover_path }}{% endif %}" alt="{{ a.title|e('html_attr') }} cover" loading="lazy" class="album-thumbnail">
               {% else %}
                 <div class="w-14 h-10 bg-gray-100 rounded border border-gray-200 flex items-center justify-center">
                   <i class="fas fa-image text-gray-400 text-sm"></i>
                 </div>
               {% endif %}
-            </td>
-            <td class="px-6 py-4 whitespace-nowrap">
-              <div class="text-sm font-medium text-gray-900">
-                <a href="{{ base_path }}/admin/albums/{{ a.id }}/edit" class="hover:text-black">{{ a.title }}</a>
-              </div>
+                <span><strong>{{ a.title }}</strong><small>{{ a.photo_count }} {{ trans('admin.dashboard.photos')|lower }} · {{ a.slug }}</small></span>
+              </a>
             </td>
             <td class="px-6 py-4 whitespace-nowrap">
               <span class="text-sm text-gray-600">{{ a.category }}</span>
             </td>
             <td class="px-6 py-4 whitespace-nowrap">
-              {% if a.is_published %}
-                <span class="inline-flex px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">
-                  {{ trans('admin.albums.published') }}
-                </span>
-              {% else %}
-                <span class="inline-flex px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">
-                  {{ trans('admin.albums.draft') }}
-                </span>
-              {% endif %}
-            </td>
-            <td class="px-6 py-4 whitespace-nowrap">
-              <code class="text-xs text-gray-600 bg-gray-100 px-2 py-1 rounded">{{ a.slug }}</code>
+              <span class="album-state{{ a.is_published ? ' published' : '' }}">{{ a.is_published ? trans('admin.albums.published') : trans('admin.albums.draft') }}</span>
             </td>
             <td class="px-6 py-4 whitespace-nowrap" data-album-storage="{{ a.id }}" title="{{ trans('admin.albums.storage_help')|e('html_attr') }}">
-              <div class="text-sm font-medium text-gray-900">{{ _self.bytes(a.storage.total_bytes) }}</div>
+              <details><summary class="text-sm">{{ _self.bytes(a.storage.total_bytes) }}</summary>
               <div class="text-xs text-gray-500">{{ trans('admin.albums.storage_originals') }}: {{ _self.bytes(a.storage.original_bytes) }}</div>
-              <div class="text-xs text-gray-500">{{ trans('admin.albums.storage_versions') }}: {{ _self.bytes(a.storage.variant_bytes) }}</div>
+              <div class="text-xs text-gray-500">{{ trans('admin.albums.storage_versions') }}: {{ _self.bytes(a.storage.variant_bytes) }}</div></details>
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-              <div class="flex items-center justify-end space-x-2">
+              <div class="album-actions">
                 <a href="{{ base_path }}/album/{{ a.slug }}" class="text-gray-600 hover:text-black" target="_blank" rel="noopener" title="{{ trans('admin.albums.preview') }}">
-                  <i class="fas fa-th"></i>
+                  <i class="fas fa-external-link-alt"></i>
                 </a>
                 <a href="{{ base_path }}/admin/albums/{{ a.id }}/edit" class="text-gray-600 hover:text-black" title="{{ trans('admin.common.edit') }}">
                   <i class="fas fa-edit"></i>
                 </a>
                 {% if a.is_published %}
-                  <form method="post" action="{{ base_path }}/admin/albums/{{ a.id }}/unpublish" class="inline">
+                  <form method="post" action="{{ base_path }}/admin/albums/{{ a.id }}/unpublish?{{ query }}" class="inline">
                     <input type="hidden" name="csrf" value="{{ csrf }}">
                     <button type="submit" class="text-yellow-600 hover:text-yellow-800" title="{{ trans('admin.albums.unpublish') }}">
                       <i class="fas fa-eye-slash"></i>
                     </button>
                   </form>
                 {% else %}
-                  <form method="post" action="{{ base_path }}/admin/albums/{{ a.id }}/publish" class="inline">
+                  <form method="post" action="{{ base_path }}/admin/albums/{{ a.id }}/publish?{{ query }}" class="inline">
                     <input type="hidden" name="csrf" value="{{ csrf }}">
                     <button type="submit" class="text-green-600 hover:text-green-800" title="{{ trans('admin.albums.publish') }}">
                       <i class="fas fa-eye"></i>
                     </button>
                   </form>
                 {% endif %}
-                <form method="post" action="{{ base_path }}/admin/albums/{{ a.id }}/delete" class="inline" data-confirm="{{ trans('admin.albums.delete_confirm')|e('html_attr') }}">
+                <form method="post" action="{{ base_path }}/admin/albums/{{ a.id }}/delete?{{ query }}" class="inline" data-confirm="{{ trans('admin.albums.delete_confirm')|e('html_attr') }}">
                   <input type="hidden" name="csrf" value="{{ csrf }}">
                   <button type="submit" class="text-red-600 hover:text-red-800" title="{{ trans('admin.common.delete') }}">
                     <i class="fas fa-trash"></i>
@@ -123,12 +121,13 @@
 
     {% if items|length == 0 %}
       <div class="text-center py-12">
+        {% if filtered %}{{ trans('admin.workspace.empty') }}{% else %}
         <i class="fas fa-images text-4xl text-gray-300 mb-4"></i>
         <h3 class="text-lg font-medium text-gray-900 mb-2">{{ trans('admin.albums.no_albums') }}</h3>
         <p class="text-gray-600 mb-6">{{ trans('admin.albums.no_albums_hint') }}</p>
         <a href="{{ base_path }}/admin/albums/create" class="btn-primary">
           <i class="fas fa-plus mr-2"></i>{{ trans('admin.albums.create_album') }}
-        </a>
+        </a>{% endif %}
       </div>
     {% endif %}
   </div>
@@ -172,41 +171,35 @@
           } catch(e) {}
         }
 
-        // Create new Sortable instance
-        tbody._sortableInstance = new Sortable(tbody, {
+        const order = () => Array.from(tbody.rows, row => row.dataset.id);
+        let original = order();
+        const sortable = tbody._sortableInstance = new Sortable(tbody, {
           animation: 150,
           draggable: 'tr',
           handle: '.drag-handle',
           ghostClass: 'bg-accent-50',
           chosenClass: 'bg-accent-100',
-          onEnd: () => {
-            // Debounce the save order call
-            clearTimeout(tbody._saveTimeout);
-            tbody._saveTimeout = setTimeout(saveOrder, 100);
+          async onEnd(event) {
+            if (event.oldIndex === event.newIndex) return;
+            const ids = order();
+            sortable.option('disabled', true);
+            try {
+              const response = await fetch(table.dataset.endpoint, {
+                method:'POST',
+                headers:{'Content-Type':'application/json','X-CSRF-Token':table.dataset.csrf,'Accept':'application/json'},
+                body: JSON.stringify({order:ids, original})
+              });
+              if (!response.ok || !(await response.json()).ok) throw Error();
+              original = ids;
+              window.showToast?.('{{ trans('admin.albums.order_saved')|e('js') }}','success');
+            } catch {
+              sortable.sort(original);
+              window.showToast?.('{{ trans('admin.albums.order_error')|e('js') }}','error');
+            } finally {
+              sortable.option('disabled', false);
+            }
           }
         });
-
-        async function saveOrder(){
-          try {
-            const ids = Array.from(tbody.querySelectorAll('tr[data-id]')).map(tr=>tr.getAttribute('data-id'));
-            const response = await fetch(table.dataset.endpoint, {
-              method:'POST',
-              headers:{
-                'Content-Type':'application/json',
-                'X-CSRF-Token': table.dataset.csrf,
-                'Accept':'application/json'
-              },
-              body: JSON.stringify({ order: ids })
-            });
-            if (!response.ok) {
-              throw new Error('Reorder failed: ' + response.status + ' ' + response.statusText);
-            }
-            if (window.showToast) window.showToast('{{ trans('admin.albums.order_saved')|e('js') }}', 'success');
-          } catch(error) {
-            console.error('Failed to save albums order:', error);
-            if (window.showToast) window.showToast('{{ trans('admin.albums.order_error')|e('js') }}', 'error');
-          }
-        }
       }
     }
     
@@ -224,28 +217,5 @@
     }
   </script>
 
-  {% if pagination.pages > 1 %}
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-6">
-      <div class="text-xs sm:text-sm text-gray-700 text-center sm:text-left">
-        {{ trans('admin.albums.showing_results')|replace({'{from}': (pagination.page - 1) * pagination.per_page + 1, '{to}': min(pagination.page * pagination.per_page, pagination.total), '{total}': pagination.total}) }}
-      </div>
-      <div class="flex flex-wrap justify-center sm:justify-end gap-1">
-        {% if pagination.has_prev %}
-          <a href="?page={{ pagination.page - 1 }}&order={{ order_mode|e('url') }}" class="px-3 py-2 text-sm border border-gray-300 rounded hover:bg-gray-50">{{ trans('admin.albums.previous') }}</a>
-        {% endif %}
-
-        {% for p in range(max(1, pagination.page - 2), min(pagination.pages, pagination.page + 2) + 1) %}
-          {% if p == pagination.page %}
-            <span class="px-3 py-2 text-sm chip-active rounded" aria-current="page">{{ p }}</span>
-          {% else %}
-            <a href="?page={{ p }}&order={{ order_mode|e('url') }}" class="px-3 py-2 text-sm border border-gray-300 rounded hover:bg-gray-50">{{ p }}</a>
-          {% endif %}
-        {% endfor %}
-
-        {% if pagination.has_next %}
-          <a href="?page={{ pagination.page + 1 }}&order={{ order_mode|e('url') }}" class="px-3 py-2 text-sm border border-gray-300 rounded hover:bg-gray-50">{{ trans('admin.albums.next') }}</a>
-        {% endif %}
-      </div>
-    </div>
-  {% endif %}
+  {% include 'admin/_partials/pager.twig' %}
 {% endblock %}

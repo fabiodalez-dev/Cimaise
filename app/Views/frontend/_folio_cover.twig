@@ -1,0 +1,26 @@
+{# Use only a public preview or the already-authorized variants supplied by the controller. #}
+{% set paths = photo.sources|default({}) %}
+{% set fallback = photo.preview_path|default(photo.fallback_src|default(photo.url|default(''))) %}
+{% if fallback starts with '/storage/' %}{% set fallback = '' %}{% endif %}
+{% for variant in photo.variants|default([]) %}
+  {% if variant.variant != 'blur' and variant.path and not (variant.path starts with '/storage/') %}
+    {% if not fallback or (variant.format == 'jpg' and variant.variant == 'sm') %}{% set fallback = variant.path %}{% endif %}
+    {% if variant.width > 0 %}
+      {% set paths = paths|merge({(variant.format): paths[variant.format]|default([])|merge([variant.path ~ ' ' ~ variant.width ~ 'w'])}) %}
+    {% endif %}
+  {% endif %}
+{% endfor %}
+{% set lazy = not lead and (lazy_load_images ?? true) %}
+{% if fallback %}
+  <picture>
+    {% for format, mime in {'avif':'avif','jxl':'jxl','webp':'webp','jpg':'jpeg'} %}
+      {% if paths[format]|default([])|length %}
+        <source type="image/{{ mime }}" sizes="{{ lazy ? 'auto, ' : '' }}{{ sizes }}" srcset="{% for src in paths[format] %}{{ src starts with '/' ? base_path ~ src : src }}{% if not loop.last %}, {% endif %}{% endfor %}">
+      {% endif %}
+    {% endfor %}
+    <img src="{{ fallback starts with '/' ? base_path ~ fallback : fallback }}" width="{{ photo.width|default(1200) }}" height="{{ photo.height|default(800) }}"
+         {% if edition|default("") == "hero" %}data-hero-image="1"{% endif %} alt="{{ photo.alt_text|default(album.title) }}" decoding="async" {% if lead %}fetchpriority="high"{% elseif lazy %}loading="lazy" sizes="auto"{% endif %}>
+  </picture>
+{% else %}
+  <span class="cover-missing">{{ trans('general.no_cover') }}</span>
+{% endif %}

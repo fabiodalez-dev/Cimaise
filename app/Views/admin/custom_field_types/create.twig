@@ -1,6 +1,7 @@
 {% extends 'admin/_layout.twig' %}
 {% block title %}{{ trans('admin.custom_fields.add_type') }} — Cimaise{% endblock %}
 {% block content %}
+<div class="record-editor">
   <div class="flex items-center justify-between mb-6">
     <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.custom_fields.add_type') }}</h1>
   </div>
@@ -154,4 +155,5 @@
       });
     });
   </script>
+</div>
 {% endblock %}

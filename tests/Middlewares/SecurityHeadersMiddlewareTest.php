@@ -109,6 +109,22 @@ final class SecurityHeadersMiddlewareTest extends TestCase
         self::assertSame('DENY', $response->getHeaderLine('X-Frame-Options'));
     }
 
+    public function testOnlyLocalHttpSkipsTheAssetUpgrade(): void
+    {
+        $middleware = new SecurityHeadersMiddleware();
+        foreach (['http://localhost:8000/', 'http://127.0.0.1/admin', 'http://[::1]:8000/album'] as $url) {
+            $request = (new ServerRequestFactory())->createServerRequest('GET', $url);
+            $csp = $middleware->process($request, $this->handler(200))->getHeaderLine('Content-Security-Policy');
+            self::assertStringNotContainsString('upgrade-insecure-requests', $csp, $url);
+            self::assertStringContainsString("default-src 'self'", $csp);
+        }
+        foreach (['http://localhost.example.test/', 'https://localhost/', 'http://example.test/admin'] as $url) {
+            $request = (new ServerRequestFactory())->createServerRequest('GET', $url);
+            $csp = $middleware->process($request, $this->handler(200))->getHeaderLine('Content-Security-Policy');
+            self::assertStringContainsString('upgrade-insecure-requests', $csp, $url);
+        }
+    }
+
     public function testHstsOnlyOverHttps(): void
     {
         $plain = (new SecurityHeadersMiddleware())->process($this->request('/'), $this->handler(200));
@@ -136,5 +152,21 @@ final class SecurityHeadersMiddlewareTest extends TestCase
                 return new Response($this->status);
             }
         };
+    }
+
+    public function testAnAlbumNamedAdminCanBePreviewed(): void
+    {
+        $session = $_SESSION ?? [];
+        $_SESSION = ['admin_id' => 1, 'admin_role' => 'admin', 'ap_previews' => ['t' => ['scope' => 'site', 'values' => [], 'expires' => time() + 60]]];
+        $_GET['ap_preview'] = 't';
+        try {
+            foreach (['/album/administration' => 'SAMEORIGIN', '/admin/albums' => 'DENY'] as $path => $frame) {
+                $response = (new SecurityHeadersMiddleware())->process($this->request($path), $this->handler(200));
+                self::assertSame($frame, $response->getHeaderLine('X-Frame-Options'), $path);
+            }
+        } finally {
+            $_SESSION = $session;
+            unset($_GET['ap_preview']);
+        }
     }
 }

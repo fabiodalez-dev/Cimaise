@@ -27,7 +27,7 @@ test.describe.serial('Cache invalidation on content changes', () => {
 
     const galleriesDesktopCols = async () => {
         const html = await (await page.request.get(`${BASE}/galleries`)).text();
-        const m = html.match(/data-desktop-cols="(\d+)"/);
+        const m = html.match(/--column-d:(\d+)/);
         return m ? m[1] : null;
     };
 

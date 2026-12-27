@@ -1,0 +1,51 @@
+{% if album.show_equipment ?? true %}
+  {% set groups = [] %}
+  {% set specs = {
+    cameras: [trans('album.camera'), 'fa-camera'],
+    lenses: [trans('album.lens'), 'fa-dot-circle'],
+    film: [trans('album.film'), 'fa-film'],
+    developers: [trans('album.developer', {}, 'Development'), 'fa-flask'],
+    labs: [trans('album.lab', {}, 'Lab'), 'fa-industry']
+  } %}
+  {% for key, spec in specs %}
+    {% if album.equipment[key]|default([])|length %}
+      {% set groups = groups|merge([{ label: spec[0], icon: spec[1], values: album.equipment[key] }]) %}
+    {% endif %}
+  {% endfor %}
+  {% for field in album_custom_fields|default([]) %}
+    {% if field.show_in_gallery and field.values|length %}
+      {% set groups = groups|merge([{
+        label: field.type_label|default(field.type_name),
+        icon: field.icon|default('fa-tag'),
+        values: field.values|map(item => item.value)
+      }]) %}
+    {% endif %}
+  {% endfor %}
+  {% if groups %}
+    <section class="folio-kit" data-gsap="equipment" aria-labelledby="album-equipment">
+      <h3 class="sr-only" id="album-equipment">{{ trans('album.equipment') }}</h3>
+      <table aria-labelledby="album-equipment">
+        <tbody>
+          {% for group in groups %}
+            <tr>
+              <th scope="row">
+                <span><i class="fas {{ group.icon }}" aria-hidden="true"></i>{{ group.label }}</span>
+              </th>
+              <td>
+                {% for value in group.values %}
+                  <div>
+                    {% if value.name is defined %}
+                      {{ value.name }}{% if value.iso or value.format %} ({% if value.iso %}ISO {{ value.iso }}{% endif %}{% if value.iso and value.format %} · {% endif %}{{ value.format|default('') }}){% endif %}
+                    {% else %}
+                      {{ value }}
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% endif %}
+{% endif %}

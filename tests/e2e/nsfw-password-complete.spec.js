@@ -303,39 +303,39 @@ test.describe.serial('NSFW & Password — complete verification', () => {
     await pg.waitForTimeout(2000);
     await pg.screenshot({ path: `${SCREENSHOTS}/20-galleries-anon.png`, fullPage: true });
 
-    // Galleries uses gallery-card class, data-nsfw="0"/"1" always present
+    // The album link carries data-nsfw="0"/"1" always present
     // Regular — clear, data-nsfw="0"
     const regCard = pg.locator(`article[data-album-id="${regularId}"]`).first();
     await expect(regCard).toBeVisible({ timeout: 5000 });
-    expect(await regCard.getAttribute('data-nsfw')).toBe('0');
+    expect(await regCard.locator('.archive-link').getAttribute('data-nsfw')).toBe('0');
     expect(await regCard.locator('img.nsfw-blur').count()).toBe(0);
-    expect(await regCard.locator('.nsfw-overlay').count()).toBe(0);
+    expect(await regCard.locator('.archive-gate').count()).toBe(0);
     console.log('Galleries anon: Regular = clear');
 
     // NSFW — blurred + overlay, data-nsfw="1"
     const nsfwCard = pg.locator(`article[data-album-id="${nsfwId}"]`).first();
     await expect(nsfwCard).toBeVisible({ timeout: 5000 });
-    expect(await nsfwCard.getAttribute('data-nsfw')).toBe('1');
+    expect(await nsfwCard.locator('.archive-link').getAttribute('data-nsfw')).toBe('1');
     expect(await nsfwCard.locator('img.nsfw-blur').count()).toBeGreaterThan(0);
-    expect(await nsfwCard.locator('.nsfw-overlay').count()).toBeGreaterThan(0);
+    expect(await nsfwCard.locator('.archive-gate').count()).toBeGreaterThan(0);
     console.log('Galleries anon: NSFW = blurred + overlay');
 
     // Password — locked overlay + lock badge (no blur variant for non-NSFW → gradient placeholder or CSS blur)
     const pwdCard = pg.locator(`article[data-album-id="${pwdId}"]`).first();
     await expect(pwdCard).toBeVisible({ timeout: 5000 });
-    expect(await pwdCard.getAttribute('data-password-protected')).toBe('1');
-    // Lock overlay shown (uses nsfw-overlay class with fa-lock icon)
+    expect(await pwdCard.locator('.archive-link').getAttribute('data-password-protected')).toBe('1');
+    // Lock overlay shown (archive-gate with fa-lock icon)
     expect(await pwdCard.locator('.fa-lock').count()).toBeGreaterThan(0);
-    expect(await pwdCard.locator('.nsfw-overlay').count()).toBeGreaterThan(0);
+    expect(await pwdCard.locator('.archive-gate').count()).toBeGreaterThan(0);
     console.log('Galleries anon: Password = locked overlay + lock badge');
 
     // Password+NSFW — blurred + NSFW overlay + lock
     const pnCard = pg.locator(`article[data-album-id="${pwdNsfwId}"]`).first();
     await expect(pnCard).toBeVisible({ timeout: 5000 });
-    expect(await pnCard.getAttribute('data-nsfw')).toBe('1');
-    expect(await pnCard.getAttribute('data-password-protected')).toBe('1');
+    expect(await pnCard.locator('.archive-link').getAttribute('data-nsfw')).toBe('1');
+    expect(await pnCard.locator('.archive-link').getAttribute('data-password-protected')).toBe('1');
     expect(await pnCard.locator('img.nsfw-blur').count()).toBeGreaterThan(0);
-    expect(await pnCard.locator('.nsfw-overlay').count()).toBeGreaterThan(0);
+    expect(await pnCard.locator('.archive-gate').count()).toBeGreaterThan(0);
     expect(await pnCard.locator('.fa-lock').count()).toBeGreaterThan(0);
     console.log('Galleries anon: Pwd+NSFW = blurred + overlay + lock');
 
@@ -350,9 +350,9 @@ test.describe.serial('NSFW & Password — complete verification', () => {
     for (const id of [regularId, nsfwId, pwdId, pwdNsfwId]) {
       const card = admin.locator(`article[data-album-id="${id}"]`).first();
       await expect(card).toBeVisible();
-      expect(await card.getAttribute('data-nsfw')).toBe('0');
+      expect(await card.locator('.archive-link').getAttribute('data-nsfw')).toBe('0');
       expect(await card.locator('img.nsfw-blur').count()).toBe(0);
-      expect(await card.locator('.nsfw-overlay').count()).toBe(0);
+      expect(await card.locator('.archive-gate').count()).toBe(0);
     }
     console.log('Galleries admin: all 4 albums visible, no blur');
   });

@@ -30,9 +30,7 @@
 {% set hover_fade = style.hover_fade is not defined or style.hover_fade ? '1' : '0' %}
 
 {% if custom_template_twig %}
-  <div id="images-gallery" class="pswp-gallery" data-layout="custom" data-hover-fade="{{ hover_fade }}">
-    {% include custom_template_twig %}
-  </div>
+  {% include 'frontend/_album_series.twig' %}
 
 {% elseif tpl_slug == 'grid-ampia' %}
   {% include 'frontend/_gallery_creative_layout.twig' with { images: images, template_settings: template_settings, album: album, base_path: base_path, site_title: site_title } %}

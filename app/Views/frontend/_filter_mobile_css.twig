@@ -1,0 +1,10 @@
+@media (max-width:767px) {
+  #filters-section > div > div:first-child, #active-filters { flex-wrap:wrap; gap:.5rem; }
+  #filters-section > div > div:first-child > div { gap:.5rem; flex-wrap:wrap; max-width:100%; }
+  #filters-section #filters-grid.filters-open { max-height:58svh !important; overflow-y:auto; overscroll-behavior:contain; }
+  #filters-section .filter-group { flex:1 1 100%; max-width:100%; min-width:0; }
+  #filters-grid :is(select,input) { font-size:16px; }
+  #toggle-filters, #clear-filters, #filters-grid button { min-height:44px; }
+  #clear-filters[inert], #active-filters:empty { display:none; }
+}
+

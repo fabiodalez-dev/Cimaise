@@ -7,11 +7,11 @@
 
   <div class="flex gap-6 min-h-screen flex-col lg:flex-row">
     <!-- Main content area - larger on desktop -->
-    <div class="flex-1 lg:flex-[3]">
+    <div class="media-browser flex-1 min-w-0">
       <!-- Toolbar -->
       {% set active_filter_count = (filters.q ? 1 : 0) + (filters.album ? 1 : 0) + (filters.format ? 1 : 0) + (filters.generation ? 1 : 0) %}
       <section class="media-toolbar mb-4">
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 px-4 py-3">
+      <div class="media-controls">
         <div class="flex flex-wrap items-center gap-4">
           <label class="inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap">
             <input type="checkbox" id="media-select-all" class="rounded border-gray-300 text-black focus:ring-black">
@@ -19,24 +19,26 @@
           </label>
           <div class="text-sm text-gray-500 whitespace-nowrap" id="total-count">{{ items|length }} {{ trans('admin.media.items') }}</div>
         </div>
-        <div class="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-2 w-full sm:w-auto">
-          <button type="button" id="media-filter-toggle" class="btn-primary text-sm" aria-expanded="{{ active_filter_count ? 'true' : 'false' }}" aria-controls="media-filter-panel">
+        <div class="media-options">
+          <button type="button" id="media-filter-toggle" class="btn-secondary text-sm" aria-expanded="{{ active_filter_count ? 'true' : 'false' }}" aria-controls="media-filter-panel">
             <i class="fas fa-filter mr-2" aria-hidden="true"></i>{{ trans('admin.media.filters', {}, 'Filters') }}{% if active_filter_count %} ({{ active_filter_count }}){% endif %}
             <i class="fas fa-chevron-down ml-2" aria-hidden="true"></i>
           </button>
-          <select id="media-attach-album" class="form-input text-sm min-w-0 sm:min-w-[200px] w-full sm:w-auto">
-            <option value="">{{ trans('admin.media.add_to_album') }}</option>
-            {% for a in albums %}
-              <option value="{{ a.id }}">{{ a.title }}</option>
-            {% endfor %}
-          </select>
-          <div class="flex gap-2 w-full sm:w-auto">
-            <button id="media-attach-btn" class="btn-primary text-sm flex-1 sm:flex-none" disabled>
-              <i class="fas fa-plus mr-1"></i>{{ trans('admin.media.add') }}
-            </button>
-            <button id="media-delete-btn" class="btn-outline-danger text-sm flex-1 sm:flex-none" disabled>
-              <i class="fas fa-trash mr-1"></i>{{ trans('admin.media.delete') }}
-            </button>
+          <div class="media-batch" hidden>
+            <select id="media-attach-album" class="form-input text-sm min-w-0 sm:min-w-[200px] w-full sm:w-auto">
+              <option value="">{{ trans('admin.media.add_to_album') }}</option>
+              {% for a in albums %}
+                <option value="{{ a.id }}">{{ a.title }}</option>
+              {% endfor %}
+            </select>
+            <div class="flex gap-2 w-full sm:w-auto">
+              <button id="media-attach-btn" class="btn-primary text-sm flex-1 sm:flex-none" disabled>
+                <i class="fas fa-plus mr-1"></i>{{ trans('admin.media.add') }}
+              </button>
+              <button id="media-delete-btn" class="btn-outline-danger text-sm flex-1 sm:flex-none" disabled>
+                <i class="fas fa-trash mr-1"></i>{{ trans('admin.media.delete') }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -46,6 +48,9 @@
 
       <!-- Media Grid -->
       {% include 'admin/media/_grid.twig' %}
+      {% if items is empty %}
+        <p class="empty-shelf">{{ trans('admin.media.no_media') }}{% if not active_filter_count %} · {{ trans('admin.media.no_media_hint') }}{% endif %}</p>
+      {% endif %}
 
       <!-- Pagination -->
       {% if pagination.total_pages > 1 %}
@@ -570,6 +575,7 @@
         const selected = getSelectedIds();
         const hasSelection = selected.length > 0;
         
+        attachBtn.closest('.media-batch').hidden = !hasSelection;
         attachBtn.disabled = !hasSelection;
         deleteBtn.disabled = !hasSelection;
         
@@ -1327,7 +1333,7 @@
     }
 
     /* Ensure proper z-index for close button */
-    #sidebar-close {
+    #media-sidebar-close {
       z-index: 10;
       position: absolute !important;
     }
@@ -1355,7 +1361,8 @@
         bottom: 1rem !important;
         z-index: 1000 !important;
         height: auto !important;
-        max-height: calc(100vh - 2rem) !important;
+        max-height: calc(100dvh - 2rem) !important;
+        width: auto !important;
       }
     }
   </style>

@@ -1,138 +1,159 @@
 {% extends 'admin/_layout.twig' %}
+{% from 'admin/_partials/icons.twig' import icon %}
 {% block title %}{{ trans('admin.dashboard.title') }} — Cimaise{% endblock %}
 {% block content %}
-  <div class="flex items-center justify-between mb-8">
-    <div>
-      <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.dashboard.title') }}</h1>
-      <p class="text-gray-600 mt-1">{{ trans('admin.dashboard.welcome') }}{% if userName %}, {{ userName }}{% endif %}!</p>
+  <div class="overview">
+    <div class="overview-heading">
+      <h1>{{ trans('admin.dashboard.title') }}</h1>
+      <a href="{{ base_path }}/admin/albums/create" class="btn-primary">{{ icon('plus', 18) }}{{ trans('admin.dashboard.new_album') }}</a>
     </div>
-    <a href="{{ base_path }}/admin/albums/create" class="btn-primary"><i class="fas fa-plus mr-2"></i>{{ trans('admin.dashboard.new_album') }}</a>
-  </div>
 
-  {# Analytics snapshot (hidden when analytics is disabled / has no data) #}
-  {% if analytics %}
-  <div class="card mb-6" style="padding:0">
-    <div class="flex items-center justify-between px-5 py-4" style="border-bottom:1px solid var(--color-border)">
-      <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.analytics') }}</h2>
-      <a href="{{ base_path }}/admin/analytics" class="text-sm font-medium" style="color:var(--color-accent)">{{ trans('admin.dashboard.open_analytics') }}</a>
-    </div>
-    <div class="grid grid-cols-1 lg:grid-cols-3">
-      <div class="px-5 py-5 grid grid-cols-2 gap-y-4 gap-x-3">
-        <div><p class="text-xs uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.pageviews_24h') }}</p><p class="font-serif text-2xl text-gray-900 mt-1 leading-none">{{ analytics.realtime.pageviews_24h|default(0) }}</p></div>
-        <div><p class="text-xs uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.active_sessions') }}</p><p class="font-serif text-2xl text-gray-900 mt-1 leading-none">{{ analytics.realtime.active_sessions|default(0) }}</p></div>
-        <div><p class="text-xs uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.pageviews_7d') }}</p><p class="font-serif text-2xl text-gray-900 mt-1 leading-none">{{ analytics.pv7 }}</p></div>
-        <div><p class="text-xs uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.sessions_7d') }}</p><p class="font-serif text-2xl text-gray-900 mt-1 leading-none">{{ analytics.sess7 }}</p></div>
-      </div>
-      <div class="px-5 py-5 lg:col-span-2" style="border-top:1px solid var(--color-border)">
-        <p class="text-xs uppercase tracking-wider text-gray-500 mb-3">{{ trans('admin.dashboard.pageviews_last_7days') }}</p>
-        {% if analytics.pv7 > 0 %}
-        <div class="flex items-end gap-2">
-          {% for d in analytics.series %}
-          <div class="flex-1 flex flex-col items-center">
-            <div class="w-full flex items-end justify-center" style="height:84px">
-              <div title="{{ d.date }}: {{ d.pv }} {{ trans('admin.dashboard.pageviews_unit') }} · {{ d.sessions }} {{ trans('admin.dashboard.sessions_unit') }}" style="width:100%; min-height:2px; height:{{ (d.pv / analytics.max_pv * 100)|round }}%; background:var(--color-accent); border-radius:6px 6px 0 0"></div>
-            </div>
-            <span class="text-gray-600 mt-1" style="font-size:11px">{{ d.date|date('d/m') }}</span>
-          </div>
-          {% endfor %}
-        </div>
-        {% else %}
-        <p class="text-sm text-gray-500">{{ trans('admin.dashboard.no_daily_data', {'command': '<code>analytics:summarize</code>'})|raw }}</p>
-        {% endif %}
-      </div>
-    </div>
-    {% if analytics.top_pages %}
-    <div class="px-5 py-4" style="border-top:1px solid var(--color-border)">
-      <p class="text-xs uppercase tracking-wider text-gray-500 mb-3">{{ trans('admin.dashboard.top_pages') }}</p>
-      <div class="space-y-2">
-        {% for p in analytics.top_pages %}
-        <div class="flex items-center justify-between text-sm gap-4">
-          <span class="truncate text-gray-700">{{ p.page_title|default(p.page_url)|default('—') }}</span>
-          <span class="font-medium text-gray-900 flex-none">{{ p.views }}</span>
-        </div>
-        {% endfor %}
-      </div>
-    </div>
-    {% endif %}
-  </div>
-  {% endif %}
-
-  {# KPI stat blocks — real counts from the database #}
-  <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
-    <a href="{{ base_path }}/admin/albums" class="card p-5 hover:bg-gray-50 transition">
-      <p class="text-xs font-semibold uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.albums') }}</p>
-      <p class="font-serif text-3xl text-gray-900 mt-2 leading-none">{{ stats.albums|default(0) }}</p>
-      <p class="text-xs text-gray-500 mt-2">{{ stats.published|default(0) }} {{ trans('admin.dashboard.published_abbr') }} · {{ stats.drafts|default(0) }} {{ trans('admin.dashboard.drafts_abbr') }}</p>
-    </a>
-    <a href="{{ base_path }}/admin/media" class="card p-5 hover:bg-gray-50 transition">
-      <p class="text-xs font-semibold uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.photos') }}</p>
-      <p class="font-serif text-3xl text-gray-900 mt-2 leading-none">{{ stats.photos|default(0) }}</p>
-      <p class="text-xs text-gray-500 mt-2">{{ trans('admin.dashboard.photos_desc') }}</p>
-    </a>
-    <div class="card stat-accent p-5" style="background: var(--color-accent); color: var(--color-accent-contrast); border-color: var(--color-accent); cursor: default;">
-      <p class="text-xs font-semibold uppercase tracking-wider" style="opacity:.72">{{ trans('admin.dashboard.storage_used') }}</p>
-      <p class="font-serif text-3xl mt-2 leading-none">{{ stats.storage_human|default('0 MB') }}</p>
-      <p class="text-xs mt-2" style="opacity:.72">{{ trans('admin.dashboard.storage_desc') }}</p>
-    </div>
-    <a href="{{ base_path }}/admin/categories" class="card p-5 hover:bg-gray-50 transition">
-      <p class="text-xs font-semibold uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.categories') }}</p>
-      <p class="font-serif text-3xl text-gray-900 mt-2 leading-none">{{ stats.categories|default(0) }}</p>
-    </a>
-    <a href="{{ base_path }}/admin/collections" class="card p-5 hover:bg-gray-50 transition">
-      <p class="text-xs font-semibold uppercase tracking-wider text-gray-500">{{ trans('admin.sidebar.collections') }}</p>
-      <p class="font-serif text-3xl text-gray-900 mt-2 leading-none">{{ stats.collections|default(0) }}</p>
-    </a>
-    <a href="{{ base_path }}/admin/tags" class="card p-5 hover:bg-gray-50 transition">
-      <p class="text-xs font-semibold uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.tags') }}</p>
-      <p class="font-serif text-3xl text-gray-900 mt-2 leading-none">{{ stats.tags|default(0) }}</p>
-    </a>
-  </div>
-
-  {# Recent albums #}
-  {% if recentAlbums is defined and recentAlbums %}
-  <div class="card overflow-hidden mb-6" style="padding:0">
-    <div class="flex items-center justify-between px-5 py-4" style="border-bottom:1px solid var(--color-border)">
-      <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500">{{ trans('admin.dashboard.recent_albums') }}</h2>
-      <a href="{{ base_path }}/admin/albums" class="text-sm font-medium" style="color:var(--color-accent)">{{ trans('admin.dashboard.all_albums') }}</a>
-    </div>
-    <div>
-      {% for al in recentAlbums %}
-      <a href="{{ base_path }}/admin/albums/{{ al.id }}/edit" class="flex items-center gap-4 px-5 py-3 hover:bg-gray-50 transition" {% if not loop.first %}style="border-top:1px solid var(--color-border)"{% endif %}>
-        {% if al.cover_path %}
-          <img src="{% if al.cover_path starts with '/' %}{{ base_path }}{{ al.cover_path }}{% else %}{{ al.cover_path }}{% endif %}" alt="" class="w-12 h-9 object-cover rounded flex-none" style="border:1px solid var(--color-border)">
-        {% else %}
-          <span class="w-12 h-9 rounded flex-none flex items-center justify-center text-gray-400" style="background:var(--color-bg-tertiary)"><i class="fas fa-image"></i></span>
-        {% endif %}
-        <span class="flex-1 min-w-0">
-          <span class="block font-medium text-gray-900 truncate">{{ al.title }}</span>
-          <span class="block text-xs text-gray-500 truncate">{{ al.slug }}</span>
-        </span>
-        {% if al.is_published %}
-          <span class="text-xs font-semibold px-2.5 py-1 rounded-full" style="background:var(--color-accent-soft); color:var(--color-accent)">{{ trans('admin.albums.published') }}</span>
-        {% else %}
-          <span class="text-xs font-semibold px-2.5 py-1 rounded-full text-gray-500" style="background:var(--color-bg-tertiary)">{{ trans('admin.albums.draft') }}</span>
-        {% endif %}
-      </a>
+    <div class="library-totals">
+      {% for metric in [
+        ['albums', 'albums', trans('admin.dashboard.albums'), stats.albums],
+        ['gallery', 'media', trans('admin.dashboard.photos'), stats.photos],
+        ['collections', 'collections', trans('admin.sidebar.collections'), stats.collections],
+        ['storage', '', trans('admin.dashboard.storage_used'), stats.storage_human]
+      ] %}
+        {% if metric[1] %}<a href="{{ base_path }}/admin/{{ metric[1] }}">{% else %}<div title="{{ trans('admin.dashboard.storage_desc') }}">{% endif %}
+          <span>{{ icon(metric[0], 18) }}{{ metric[2] }}</span>
+          <strong>{{ metric[3] }}</strong>
+        {% if metric[1] %}</a>{% else %}</div>{% endif %}
       {% endfor %}
     </div>
-  </div>
-  {% endif %}
 
-  {# Quick actions toolbar #}
-  <div class="card p-4 mb-6">
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-sm font-semibold text-gray-500 mr-2">{{ trans('admin.dashboard.quick_actions') }}</span>
-      <a href="{{ base_path }}/" target="_blank" rel="noopener" class="btn-secondary"><i class="fas fa-external-link-alt mr-2"></i>{{ trans('admin.dashboard.view_site') }}</a>
-      <a href="{{ base_path }}/admin/media" class="btn-secondary"><i class="fas fa-images mr-2"></i>{{ trans('admin.sidebar.gallery') }}</a>
-      <a href="{{ base_path }}/admin/pages" class="btn-secondary"><i class="fas fa-file-alt mr-2"></i>{{ trans('admin.sidebar.pages') }}</a>
-      <a href="{{ base_path }}/admin/typography" class="btn-secondary"><i class="fas fa-font mr-2"></i>{{ trans('admin.sidebar.typography') }}</a>
-      <a href="{{ base_path }}/admin/settings" class="btn-secondary"><i class="fas fa-cog mr-2"></i>{{ trans('admin.sidebar.settings') }}</a>
-      <button type="button" id="dash-flush-cache" class="btn-secondary ml-auto"><i class="fas fa-broom mr-2"></i>{{ trans('admin.dashboard.clear_cache') }}</button>
-      <span id="dash-cache-msg" class="text-sm text-green-600" role="status" aria-live="polite"></span>
+    <section class="album-shelf">
+      <div class="overview-heading">
+        <h2>{{ trans('admin.dashboard.albums') }}</h2>
+        {% if largestAlbums %}
+          <div class="order-switch" role="group" aria-label="{{ trans('admin.dashboard.album_order') }}">
+            <button type="button" aria-controls="albums-largest" aria-pressed="true">{{ trans('admin.dashboard.most_photos') }}</button>
+            <button type="button" aria-controls="albums-recent" aria-pressed="false">{{ trans('admin.dashboard.recent') }}</button>
+          </div>
+        {% endif %}
+        <a class="overview-link" href="{{ base_path }}/admin/albums">{{ trans('admin.dashboard.all_albums') }}</a>
+      </div>
+      {% if largestAlbums %}
+        {% for order, albums in { largest: largestAlbums, recent: recentAlbums } %}
+          <div class="album-strip" id="albums-{{ order }}"{% if order == 'recent' %} hidden{% endif %}>
+            {% for album in albums %}
+              <a href="{{ base_path }}/admin/albums/{{ album.id }}/edit">
+                <div class="album-photo">
+                  {{ icon('gallery', 32) }}
+                  {% if album.cover_path %}
+                    <img src="{{ album.cover_path starts with '/' ? base_path ~ album.cover_path : album.cover_path }}" alt=""{% if order == 'recent' %} loading="lazy"{% endif %}{% if album.is_nsfw %} class="sensitive-cover"{% endif %}>
+                  {% endif %}
+                </div>
+                <h3 title="{{ album.title }}">{{ album.title }}</h3>
+                <div class="album-info">
+                  {{ album.photo_count }} {{ album.photo_count == 1 ? trans('admin.dashboard.photo') : trans('admin.dashboard.photos')|lower }}
+                  <span class="album-state{{ album.is_published ? ' published' : '' }}">{{ album.is_published ? trans('admin.albums.published') : trans('admin.albums.draft') }}</span>
+                </div>
+              </a>
+            {% endfor %}
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="empty-shelf">{{ trans('admin.albums.no_albums_hint') }}</p>
+      {% endif %}
+    </section>
+
+    <div class="overview-panels">
+      {% if analytics %}
+        <section class="traffic">
+          <div class="overview-heading">
+            <h2>{{ trans('admin.dashboard.traffic') }}</h2>
+            <span>{{ trans('admin.dashboard.week') }}</span>
+          </div>
+          <div class="traffic-stats">
+            <span><strong>{{ analytics.pv7 }}</strong> {{ trans('admin.dashboard.pageviews_unit') }}</span>
+            <span><strong>{{ analytics.sess7 }}</strong> {{ trans('admin.dashboard.sessions_unit') }}</span>
+          </div>
+          {% set points = [] %}
+          {% for day in analytics.series %}
+            {% set points = points|merge([(loop.index0 * 100) ~ ',' ~ (100 - day.pv / analytics.max_pv * 100)]) %}
+          {% endfor %}
+          <div class="traffic-plot" role="group" aria-label="{{ trans('admin.dashboard.pageviews_last_7days') }}">
+            <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="traffic-fill" x2="0" y2="1">
+                  <stop stop-color="currentColor" stop-opacity=".2"/>
+                  <stop offset="1" stop-color="currentColor" stop-opacity=".015"/>
+                </linearGradient>
+              </defs>
+              <path d="M0 0H600 M0 50H600 M0 100H600" fill="none" stroke="var(--color-border)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+              <polygon points="0,100 {{ points|join(' ') }} 600,100" fill="url(#traffic-fill)"/>
+              <polyline points="{{ points|join(' ') }}" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" fill="none" vector-effect="non-scaling-stroke"/>
+            </svg>
+            {% for day in analytics.series %}
+              <div class="plot-day" tabindex="0" aria-label="{{ day.date }} · {{ day.pv }} {{ trans('admin.dashboard.pageviews_unit') }} · {{ day.sessions }} {{ trans('admin.dashboard.sessions_unit') }}" style="--level:{{ day.pv / analytics.max_pv * 100 }}%">
+                <span>{{ day.date|date('d/m') }}</span>
+                <div>{{ day.pv }} {{ trans('admin.dashboard.pageviews_unit') }}<br>{{ day.sessions }} {{ trans('admin.dashboard.sessions_unit') }}</div>
+              </div>
+            {% endfor %}
+          </div>
+          <a class="overview-link" href="{{ base_path }}/admin/analytics">{{ trans('admin.dashboard.open_analytics') }}</a>
+        </section>
+      {% endif %}
+
+      <section class="quick-actions">
+        <h2>{{ trans('admin.dashboard.quick_actions') }}</h2>
+        {% for action in [
+          ['gallery', 'media', trans('admin.media.title')],
+          ['pages', 'pages', trans('admin.sidebar.pages')],
+          ['appearance', 'templates', trans('admin.sidebar.appearance')],
+          ['system', 'settings', trans('admin.sidebar.settings')]
+        ] %}
+          <a href="{{ base_path }}/admin/{{ action[1] }}">{{ icon(action[0], 18) }}{{ action[2] }}{{ icon('next', 16) }}</a>
+        {% endfor %}
+        <button type="button" id="dash-flush-cache">{{ icon('cache', 18) }}{{ trans('admin.dashboard.clear_cache') }}{{ icon('next', 16) }}</button>
+        <div id="dash-cache-msg" role="status" aria-live="polite"></div>
+      </section>
+
+      {% if analytics %}
+        <section class="traffic-details">
+          <h2>{{ trans('admin.dashboard.analytics') }}</h2>
+          <div class="traffic-stats">
+            <span><strong>{{ analytics.realtime.pageviews_24h|default(0) }}</strong> {{ trans('admin.dashboard.pageviews_24h') }}</span>
+            <span><strong>{{ analytics.realtime.active_sessions|default(0) }}</strong> {{ trans('admin.dashboard.active_sessions') }}</span>
+          </div>
+          {% if analytics.top_pages %}
+            <h3>{{ trans('admin.dashboard.top_pages') }}</h3>
+            {% for page in analytics.top_pages %}
+              <div class="traffic-row"><span class="truncate" title="{{ page.page_url }}">{{ page.page_title|default(page.page_url)|default('—') }}</span><strong>{{ page.views }}</strong></div>
+            {% endfor %}
+          {% endif %}
+        </section>
+      {% endif %}
+      <section class="quick-actions">
+        <h2>{{ trans('admin.dashboard.management') }}</h2>
+        {% for item in [
+          ['albums', trans('admin.dashboard.albums'), stats.published ~ ' ' ~ trans('admin.dashboard.published_abbr') ~ ' · ' ~ stats.drafts ~ ' ' ~ trans('admin.dashboard.drafts_abbr')],
+          ['categories', trans('admin.dashboard.categories'), stats.categories],
+          ['tags', trans('admin.dashboard.tags'), stats.tags],
+          ['typography', trans('admin.sidebar.typography'), ''],
+          ['commands', trans('admin.dashboard.tools'), '']
+        ] %}
+          <a href="{{ base_path }}/admin/{{ item[0] }}">{{ item[1] }}<span>{{ item[2] }}</span>{{ icon('next', 16) }}</a>
+        {% endfor %}
+      </section>
     </div>
   </div>
   <script nonce="{{ csp_nonce() }}">
     (function(){
+      const buttons = document.querySelectorAll('.album-shelf .order-switch button');
+      for (const button of buttons) {
+        button.addEventListener('click', () => {
+          for (const option of buttons) {
+            option.setAttribute('aria-pressed', String(option === button));
+            document.getElementById(option.getAttribute('aria-controls')).hidden = option !== button;
+          }
+        });
+      }
+      document.querySelectorAll('.album-photo img').forEach(image => {
+        if (image.complete && !image.naturalWidth) image.hidden = true;
+        image.addEventListener('error', () => { image.hidden = true; });
+      });
       var btn = document.getElementById('dash-flush-cache');
       var msg = document.getElementById('dash-cache-msg');
       if (!btn) return;
@@ -149,100 +170,4 @@
       });
     })();
   </script>
-
-  <style nonce="{{ csp_nonce() }}">
-    .dash-launcher a { transition: background-color .15s ease, border-color .15s ease; }
-    .dash-launcher a i {
-      width: 44px; height: 44px; border-radius: 12px; flex: none;
-      display: inline-flex; align-items: center; justify-content: center; font-size: 18px;
-      background: var(--color-accent-soft); color: var(--color-accent);
-      transition: background-color .15s ease, color .15s ease;
-    }
-    .dash-launcher a:hover { border-color: var(--color-accent-soft-border); }
-    .dash-launcher a:hover i { background: var(--color-accent); color: var(--color-accent-contrast); }
-  </style>
-  <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">{{ trans('admin.dashboard.management') }}</h2>
-  <div class="dash-launcher grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/albums">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.albums') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.albums_desc') }}</p>
-        </div>
-        <i class="fas fa-images text-2xl text-gray-400"></i>
-      </div>
-    </a>
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/categories">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.categories') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.categories_desc') }}</p>
-        </div>
-        <i class="fas fa-folder-open text-2xl text-gray-400"></i>
-      </div>
-    </a>
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/tags">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.tags') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.tags_desc') }}</p>
-        </div>
-        <i class="fas fa-hashtag text-2xl text-gray-400"></i>
-      </div>
-    </a>
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/cameras">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.cameras') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.cameras_desc') }}</p>
-        </div>
-        <i class="fas fa-camera text-2xl text-gray-400"></i>
-      </div>
-    </a>
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/lenses">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.lenses') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.lenses_desc') }}</p>
-        </div>
-        <i class="fas fa-eye text-2xl text-gray-400"></i>
-      </div>
-    </a>
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/films">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.films') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.films_desc') }}</p>
-        </div>
-        <i class="fas fa-film text-2xl text-gray-400"></i>
-      </div>
-    </a>
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/developers">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.developers') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.developers_desc') }}</p>
-        </div>
-        <i class="fas fa-flask text-2xl text-gray-400"></i>
-      </div>
-    </a>
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/labs">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.labs') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.labs_desc') }}</p>
-        </div>
-        <i class="fas fa-industry text-2xl text-gray-400"></i>
-      </div>
-    </a>
-    <a class="card p-6 hover:bg-gray-50 transition" href="{{ base_path }}/admin/commands">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-lg font-medium text-gray-900">{{ trans('admin.dashboard.tools') }}</h3>
-          <p class="text-gray-600 text-sm">{{ trans('admin.dashboard.tools_desc') }}</p>
-        </div>
-        <i class="fas fa-wrench text-2xl text-gray-400"></i>
-      </div>
-    </a>
-  </div>
 {% endblock %}

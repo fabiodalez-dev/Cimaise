@@ -3,7 +3,7 @@
 {% block title %}{{ trans('admin.locations.title') }} — Cimaise{% endblock %}
 
 {% block content %}
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+<div class="location-editor">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
     <div class="min-w-0">
       <h1 class="text-2xl sm:text-3xl font-bold text-black">{{ trans('admin.locations.title') }}</h1>
@@ -16,7 +16,8 @@
   </div>
 
   {% if locations|length > 0 %}
-  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+  <input type="search" class="input" data-filter-items=".location-list > .card" placeholder="{{ trans('admin.workspace.find') }}" aria-label="{{ trans('admin.workspace.find') }}">
+  <div class="location-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
     {% for location in locations %}
     <div class="card p-6 hover:shadow-lg transition-shadow duration-200">
       <div class="flex items-start justify-between mb-4">

@@ -21,55 +21,102 @@ class TextsController extends BaseController
         $this->translations = new TranslationService($this->db);
     }
 
+    /** @param array<mixed> $params */
+    private static function scope(array $params): string
+    {
+        return ($params['scope'] ?? '') === 'admin' ? 'admin' : 'frontend';
+    }
+
+    private static function belongsTo(string $key, string $scope): bool
+    {
+        return str_starts_with(strtolower($key), 'admin.') === ($scope === 'admin');
+    }
+
     /**
-     * List all frontend texts grouped by context
+     * Only carry known filters across edits. Never redirect to a submitted URL.
+     *
+     * @param array<mixed> $params
      */
+    private function listUrl(array $params, string $scope): string
+    {
+        return $this->redirect('/admin/texts?' . http_build_query(['scope' => $scope] +
+            array_intersect_key($params, array_flip(['search', 'context', 'page', 'source']))));
+    }
+
     public function index(Request $request, Response $response): Response
     {
-        $queryParams = $request->getQueryParams();
-        $search = trim((string)($queryParams['search'] ?? ''));
-        $context = trim((string)($queryParams['context'] ?? ''));
-        $scope = trim((string)($queryParams['scope'] ?? 'frontend'));
-
-        // Validate scope
-        if (!\in_array($scope, ['frontend', 'admin'], true)) {
-            $scope = 'frontend';
-        }
-
-        if ($search !== '') {
-            $texts = $this->translations->search($search);
-            // Group results by context
-            $grouped = [];
-            foreach ($texts as $text) {
-                $ctx = $text['context'] ?? 'general';
-                if (!isset($grouped[$ctx])) {
-                    $grouped[$ctx] = [];
-                }
-                $grouped[$ctx][] = $text;
-            }
-        } else {
-            $grouped = $this->translations->allGrouped();
-        }
-
-        // Filter by context if specified
-        if ($context !== '' && isset($grouped[$context])) {
-            $grouped = [$context => $grouped[$context]];
-        }
-
-        $contexts = $this->translations->getContexts();
-
-        // Get available language files for the dropdown based on scope
-        $languages = $this->getAvailableLanguages($scope);
-
+        $params = $request->getQueryParams();
+        $scope = self::scope($params);
+        $search = trim((string)($params['search'] ?? ''));
+        $context = trim((string)($params['context'] ?? ''));
+        $source = in_array($params['source'] ?? '', ['file', 'database'], true) ? $params['source'] : '';
+        $catalog = $this->catalog($scope);
+        $contexts = array_unique(array_column($catalog, 'context'));
+        sort($contexts);
+        $rows = array_filter($catalog, static function (array $row) use ($context, $search, $source): bool {
+            return ($context === '' || $context === $row['context'])
+                && ($source === '' || ($source === 'database') === isset($row['id']))
+                && ($search === '' || mb_stripos(implode("\n", [$row['text_key'], $row['text_value'], $row['description']]), $search) !== false);
+        });
+        $perPage = 30;
+        $pages = max(1, (int)ceil(count($rows) / $perPage));
+        $page = min($pages, max(1, (int)($params['page'] ?? 1)));
         return $this->view->render($response, 'admin/texts/index.twig', [
-            'grouped' => $grouped,
+            'rows' => array_slice($rows, ($page - 1) * $perPage, $perPage),
+            'total' => count($rows),
+            'pages' => $pages,
+            'filters' => compact('scope', 'search', 'context', 'source', 'page'),
             'contexts' => $contexts,
-            'search' => $search,
-            'current_context' => $context,
-            'current_scope' => $scope,
+            'language' => $this->activeLanguage($scope),
             'csrf' => $_SESSION['csrf'] ?? '',
-            'languages' => $languages
+            'languages' => $this->translations->getAvailableLanguages($scope),
         ]);
+    }
+
+    private function activeLanguage(string $scope): string
+    {
+        $key = $scope === 'admin' ? 'admin.language' : 'site.language';
+        $code = self::sanitizeLanguageCode((string)(new \App\Services\SettingsService($this->db))->get($key, 'en')) ?? 'en';
+        $suffix = $scope === 'admin' ? '_admin.json' : '.json';
+        return is_file(dirname(__DIR__, 3) . '/storage/translations/' . $code . $suffix) ? $code : 'en';
+    }
+
+    /**
+     * File values are defaults. A stored value takes precedence in every language.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function catalog(string $scope): array
+    {
+        $file = $this->activeLanguage($scope) . ($scope === 'admin' ? '_admin.json' : '.json');
+        $groups = json_decode((string)@file_get_contents(dirname(__DIR__, 3) . '/storage/translations/' . $file), true);
+        $rows = [];
+        foreach ((array)$groups as $context => $group) {
+            if (is_string($group)) {
+                $group = [$context => $group];
+                $context = 'general';
+            }
+            if ($context === '_meta' || !is_array($group)) {
+                continue;
+            }
+            foreach ($group as $key => $value) {
+                if (is_string($key) && is_string($value) && self::belongsTo($key, $scope)) {
+                    $rows[$key] = ['text_key' => $key, 'text_value' => $value, 'context' => (string)$context, 'description' => ''];
+                }
+            }
+        }
+        foreach ($this->translations->allGrouped() as $group) {
+            foreach ($group as $row) {
+                $key = $row['text_key'];
+                if (self::belongsTo($key, $scope)) {
+                    $row['context'] = $row['context'] ?: 'general';
+                    $row['has_default'] = isset($rows[$key]);
+                    $rows[$key] = $row;
+                }
+            }
+        }
+        ksort($rows);
+        return $rows;
     }
 
     /**
@@ -92,6 +139,7 @@ class TextsController extends BaseController
         return $this->view->render($response, 'admin/texts/edit.twig', [
             'text' => $text,
             'contexts' => $contexts,
+            'filters' => array_intersect_key($request->getQueryParams(), array_flip(['scope','search','context','source','page'])),
             'csrf' => $_SESSION['csrf'] ?? ''
         ]);
     }
@@ -123,7 +171,7 @@ class TextsController extends BaseController
         ]);
 
         $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.text_updated')];
-        return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
+        return $response->withHeader('Location', $this->listUrl($request->getQueryParams(), self::belongsTo($text['text_key'], 'admin') ? 'admin' : 'frontend'))->withStatus(302);
     }
 
     /**
@@ -135,8 +183,13 @@ class TextsController extends BaseController
     {
         $contexts = $this->translations->getContexts();
 
+        $params = $request->getQueryParams();
+        $scope = self::scope($params);
+        $preset = isset($params['key']) ? $this->catalog($scope)[(string)$params['key']] ?? null : null;
         return $this->view->render($response, 'admin/texts/create.twig', [
+            'preset' => $preset,
             'contexts' => $contexts,
+            'filters' => array_intersect_key($request->getQueryParams(), array_flip(['scope','search','context','source','page'])),
             'csrf' => $_SESSION['csrf'] ?? ''
         ]);
     }
@@ -155,7 +208,7 @@ class TextsController extends BaseController
         }
 
         $key = trim((string)($data['text_key'] ?? ''));
-        if ($key === '') {
+        if ($key === '' || $key === '_meta') {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.text_key_required')];
             return $response->withHeader('Location', $this->redirect('/admin/texts/create'))->withStatus(302);
         }
@@ -175,7 +228,7 @@ class TextsController extends BaseController
         ]);
 
         $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.text_created')];
-        return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
+        return $response->withHeader('Location', $this->listUrl($request->getQueryParams(), self::belongsTo($key, 'admin') ? 'admin' : 'frontend'))->withStatus(302);
     }
 
     /**
@@ -201,7 +254,7 @@ class TextsController extends BaseController
         $this->translations->delete($id);
 
         $_SESSION['flash'][] = ['type' => 'success', 'message' => trans('admin.flash.text_deleted')];
-        return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
+        return $response->withHeader('Location', $this->listUrl($request->getQueryParams(), self::belongsTo($text['text_key'], 'admin') ? 'admin' : 'frontend'))->withStatus(302);
     }
 
     /**
@@ -280,7 +333,7 @@ class TextsController extends BaseController
      */
     public function languages(Request $request, Response $response): Response
     {
-        $languages = $this->getAvailableLanguages();
+        $languages = $this->translations->getAvailableLanguages(self::scope($request->getQueryParams()));
         $response->getBody()->write(json_encode(['languages' => $languages]));
         return $response->withHeader('Content-Type', 'application/json');
     }
@@ -315,7 +368,7 @@ class TextsController extends BaseController
         // Sanitize language code to prevent path traversal; a code that is
         // empty once sanitised would address the dotfile ".json".
         $langCode = self::sanitizeLanguageCode($langCode);
-        if ($langCode === null) {
+        if ($langCode === null || str_ends_with(strtolower($langCode), '_admin')) {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.language_file_not_found')];
             return $response->withHeader('Location', $this->redirect('/admin/texts?scope=' . $scope))->withStatus(302);
         }
@@ -330,7 +383,11 @@ class TextsController extends BaseController
             return $response->withHeader('Location', $this->redirect('/admin/texts?scope=' . $scope))->withStatus(302);
         }
 
-        $result = $this->importFromJsonFile($filePath, $mode, $scope);
+        $result = $this->importCatalog(json_decode((string)file_get_contents($filePath), true), $mode, $scope);
+        if (!$result) {
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.json_invalid')];
+            return $response->withHeader('Location', $this->listUrl([], $scope))->withStatus(302);
+        }
 
         $importMessage = str_replace(['{added}', '{updated}'], [(string)$result['added'], (string)$result['updated']], trans('admin.flash.translations_imported'));
         $_SESSION['flash'][] = ['type' => 'success', 'message' => $importMessage];
@@ -347,7 +404,7 @@ class TextsController extends BaseController
 
         if (!isset($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], $csrf)) {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.csrf_invalid')];
-            return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
+            return $response->withHeader('Location', $this->listUrl([], self::scope($data)))->withStatus(302);
         }
 
         $uploadedFiles = $request->getUploadedFiles();
@@ -355,50 +412,50 @@ class TextsController extends BaseController
 
         if (!$uploadedFile || $uploadedFile->getError() !== UPLOAD_ERR_OK) {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.json_file_required')];
-            return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
+            return $response->withHeader('Location', $this->listUrl([], self::scope($data)))->withStatus(302);
         }
 
         // Check file extension
         $filename = $uploadedFile->getClientFilename();
         if (strtolower(pathinfo((string) $filename, PATHINFO_EXTENSION)) !== 'json') {
             $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.json_only')];
-            return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
+            return $response->withHeader('Location', $this->listUrl([], self::scope($data)))->withStatus(302);
         }
 
-        // Save to temp and import
-        $tempPath = sys_get_temp_dir() . '/' . uniqid('translation_') . '.json';
-        $uploadedFile->moveTo($tempPath);
-
-        // Validate JSON
-        $content = file_get_contents($tempPath);
-        $jsonData = json_decode($content, true);
-
-        if ($jsonData === null) {
-            unlink($tempPath);
-            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.json_invalid')];
-            return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
-        }
-
+        $jsonData = json_decode((string)$uploadedFile->getStream(), true);
+        $scope = self::scope($data + ['scope' => $jsonData['_meta']['type'] ?? 'frontend']);
         $mode = (string)($data['mode'] ?? 'skip');
-        $scope = ($jsonData['_meta']['type'] ?? '') === 'admin' ? 'admin' : 'frontend';
-        $result = $this->importFromJsonFile($tempPath, $mode, $scope);
+        $result = $this->importCatalog($jsonData, $mode, $scope);
+        if (!$result) {
+            $_SESSION['flash'][] = ['type' => 'danger', 'message' => trans('admin.flash.json_invalid')];
+            return $response->withHeader('Location', $this->listUrl([], $scope))->withStatus(302);
+        }
 
-        // Optionally save to storage/translations
-        $saveFile = !empty($data['save_file']);
-        if ($saveFile && isset($jsonData['_meta']['code'])) {
-            // Never save under an empty name (".json") or over an admin file.
-            $langCode = self::sanitizeLanguageCode((string) $jsonData['_meta']['code']);
-            if ($langCode !== null && !str_ends_with(strtolower($langCode), '_admin')) {
-                $destPath = dirname(__DIR__, 3) . '/storage/translations/' . $langCode . '.json';
-                copy($tempPath, $destPath);
+        if (!empty($data['save_file'])) {
+            $code = self::sanitizeLanguageCode((string)($jsonData['_meta']['code'] ?? ''));
+            $saved = false;
+            // The shipped languages come with the application; every other preset may be saved again.
+            if ($code !== null && !str_ends_with(strtolower($code), '_admin') && !in_array(strtolower($code), ['en', 'fr', 'it'], true)) {
+                $filename = $code . ($scope === 'admin' ? '_admin.json' : '.json');
+                $jsonData = $result['catalog'];
+                $jsonData['_meta']['type'] = $scope;
+                $jsonData['_meta']['code'] = $code;
+                $path = dirname(__DIR__, 3) . '/storage/translations/' . $filename;
+                $json = json_encode($jsonData, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+                $temporary = $path . '.' . bin2hex(random_bytes(6)) . '.tmp';
+                $saved = @file_put_contents($temporary, $json) === strlen($json) && @rename($temporary, $path);
+                if (!$saved && is_file($temporary)) {
+                    unlink($temporary);
+                }
+            }
+            if (!$saved) {
+                $_SESSION['flash'][] = ['type' => 'warning', 'message' => trans('admin.texts.preset_failed')];
             }
         }
 
-        unlink($tempPath);
-
         $importMessage = str_replace(['{added}', '{updated}'], [(string)$result['added'], (string)$result['updated']], trans('admin.flash.translations_imported'));
         $_SESSION['flash'][] = ['type' => 'success', 'message' => $importMessage];
-        return $response->withHeader('Location', $this->redirect('/admin/texts'))->withStatus(302);
+        return $response->withHeader('Location', $this->listUrl([], $scope))->withStatus(302);
     }
 
     /**
@@ -408,22 +465,21 @@ class TextsController extends BaseController
      */
     public function export(Request $request, Response $response): Response
     {
-        $grouped = $this->translations->allGrouped();
+        $scope = self::scope($request->getQueryParams());
 
         $export = [
             '_meta' => [
                 'language' => 'Custom',
                 'code' => 'custom',
+                'type' => $scope,
                 'version' => '1.0.0',
                 'exported_at' => date('Y-m-d H:i:s')
             ]
         ];
 
-        foreach ($grouped as $context => $texts) {
-            $export[$context] = [];
-            foreach ($texts as $text) {
-                $export[$context][$text['text_key']] = $text['text_value'];
-            }
+        foreach ($this->catalog($scope) as $text) {
+            $context = $text['context'] === '_meta' ? 'general' : $text['context'];
+            $export[$context][$text['text_key']] = $text['text_value'];
         }
 
         $json = json_encode($export, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
@@ -431,19 +487,48 @@ class TextsController extends BaseController
         $response->getBody()->write($json);
         return $response
             ->withHeader('Content-Type', 'application/json')
-            ->withHeader('Content-Disposition', 'attachment; filename="translations-' . date('Y-m-d') . '.json"');
+            ->withHeader('Content-Disposition', 'attachment; filename="translations-' . $scope . '-' . date('Y-m-d') . '.json"');
     }
 
-    /**
-     * Import translations from a JSON file path
-     */
-    private function importFromJsonFile(string $filePath, string $mode = 'skip', string $scope = 'frontend'): array
+    /** @return array{added: int, updated: int, catalog: array<mixed>}|null */
+    private function importCatalog(mixed $data, string $mode, string $scope): ?array
     {
-        $content = file_get_contents($filePath);
-        $data = json_decode($content, true);
-
-        if (!$data) {
-            return ['added' => 0, 'updated' => 0];
+        // Validate the entire input before a replace can remove existing overrides.
+        if (!is_array($data) || (isset($data['_meta']) && !is_array($data['_meta'])) || ($data['_meta']['type'] ?? $scope) !== $scope) {
+            return null;
+        }
+        foreach ($data as $key => $value) {
+            if (is_string($value) && str_contains((string)$key, '.')) {
+                if (isset($data['general']) && !is_array($data['general'])) {
+                    return null;
+                }
+                $data['general'][$key] = $value;
+                unset($data[$key]);
+            }
+        }
+        $valid = false;
+        foreach ($data as $context => $group) {
+            if ($context === '_meta') {
+                continue;
+            }
+            if (!is_array($group)) {
+                return null;
+            }
+            foreach ($group as $key => $value) {
+                if (!is_string($key) || trim($key) === '' || !is_string($value)) {
+                    return null;
+                }
+                // Admin language files also include shared frontend error messages.
+                // Keep both the database import and any saved preset in the selected scope.
+                if (!self::belongsTo($key, $scope)) {
+                    unset($data[$context][$key]);
+                    continue;
+                }
+                $valid = true;
+            }
+        }
+        if (!$valid) {
+            return null;
         }
 
         // Normalize mode to valid values
@@ -463,16 +548,12 @@ class TextsController extends BaseController
             // Site and admin texts share this table: replacing one set must
             // leave the customised texts of the other alone.
             if ($mode === 'replace') {
-                $condition = $scope === 'admin' ? "text_key LIKE 'admin.%'" : "text_key NOT LIKE 'admin.%'";
+                $condition = $scope === 'admin' ? "LOWER(text_key) LIKE 'admin.%'" : "LOWER(text_key) NOT LIKE 'admin.%'";
                 $pdo->exec('DELETE FROM frontend_texts WHERE ' . $condition);
             }
 
             foreach ($data as $context => $translations) {
                 if ($context === '_meta') {
-                    continue;
-                }
-
-                if (!\is_array($translations)) {
                     continue;
                 }
 
@@ -484,14 +565,6 @@ class TextsController extends BaseController
                 }
 
                 foreach ($translations as $key => $value) {
-                    if (!\is_string($value)) {
-                        continue;
-                    }
-                    // Admin files repeat a few site texts (error pages).
-                    if ($scope === 'admin' && !str_starts_with((string)$key, 'admin.')) {
-                        continue;
-                    }
-
                     $existing = $this->translations->findByKey($key);
 
                     if ($existing) {
@@ -516,13 +589,15 @@ class TextsController extends BaseController
             }
 
             $pdo->commit();
-            \App\Services\TranslationService::invalidatePersistentCache();
-        } catch (\Exception $e) {
-            $pdo->rollBack();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             throw $e;
         }
+        TranslationService::invalidatePersistentCache();
 
-        return ['added' => $added, 'updated' => $updated];
+        return ['added' => $added, 'updated' => $updated, 'catalog' => $data];
     }
 
     /**
@@ -557,63 +632,4 @@ class TextsController extends BaseController
         return $clean;
     }
 
-    /**
-     * Get available language files from storage/translations
-     * @param string $scope 'frontend' or 'admin'
-     */
-    private function getAvailableLanguages(string $scope = 'frontend'): array
-    {
-        $translationsDir = dirname(__DIR__, 3) . '/storage/translations';
-        $languages = [];
-
-        if (!is_dir($translationsDir)) {
-            return $languages;
-        }
-
-        // Pattern: frontend = *.json (not *_admin.json), admin = *_admin.json
-        $pattern = $scope === 'admin' ? '*_admin.json' : '*.json';
-
-        foreach (glob($translationsDir . '/' . $pattern) as $file) {
-            $filename = basename($file, '.json');
-
-            // For frontend scope, skip admin files
-            if ($scope === 'frontend' && str_ends_with($filename, '_admin')) {
-                continue;
-            }
-
-            if (!is_readable($file)) {
-                continue;
-            }
-            $content = file_get_contents($file);
-            if ($content === false) {
-                continue;
-            }
-
-            $data = json_decode($content, true);
-            if (!\is_array($data)) {
-                continue;
-            }
-
-            $meta = $data['_meta'] ?? [];
-
-            // Verify the type matches the scope (if type is specified)
-            $type = $meta['type'] ?? 'frontend';
-            if ($type !== $scope) {
-                continue;
-            }
-
-            // For admin files, extract language code (e.g., "en_admin" -> "en")
-            $code = $scope === 'admin' ? str_replace('_admin', '', $filename) : $filename;
-
-            $languages[] = [
-                'code' => $meta['code'] ?? $code,
-                'name' => $meta['language'] ?? ucfirst($code),
-                'file' => basename($file),
-                'version' => $meta['version'] ?? '1.0.0',
-                'type' => $type
-            ];
-        }
-
-        return $languages;
-    }
 }

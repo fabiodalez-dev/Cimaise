@@ -1,0 +1,68 @@
+{% set cfg = template_settings|default({}) %}
+{% set kind = cfg.layout|default('grid') %}
+{% set slug = cfg.template_slug|default('') %}
+{% set kind = {'masonry-portfolio':'masonry_portfolio','grid-ampia':'creative_layout','gallery-wall-scroll':'gallery_wall','magazine-split':'magazine'}[slug] ?? kind %}
+{% if kind == 'masonry_fit' %}{% set kind = 'masonry' %}{% endif %}
+{% if template_custom_twig|default('') %}{% set kind = 'custom' %}{% endif %}
+{% set photoModel = slug|default(template_slug|default(kind)) %}
+{% set pic = appearance is defined ? appearance.resolve('photo',photoModel,album.id|default(0)) : {} %}
+{% if kind == 'signal' %}
+  {% set pic = pic|merge(ap|filter((value,key) => key in ['numbers','title','gap','rowGap','legendGap','touch'])) %}
+  {% if ap.title is defined %}{% set pic = pic|merge({caption:ap.title}) %}{% endif %}
+{% endif %}
+{% if pic.lightboxCounter is defined %}{% set cfg = cfg|merge({photoswipe:cfg.photoswipe|default({})|merge({counter:pic.lightboxCounter == 'on'})}) %}{% endif %}
+{% set style = cfg.style|default({}) %}
+<div id="images-gallery" class="pswp-gallery album-series" data-layout="{{ kind }}" data-photo-model="{{ photoModel }}" {% include "frontend/_appearance_attrs.twig" with {options:pic} only %}
+     data-hover-fade="{{ (style.hover_fade ?? true) ? '1' : '0' }}"
+     data-scale="{{ (style.hover_scale ?? true) ? '1' : '0' }}"
+     data-rounded="{{ style.rounded ? '1' : '0' }}" data-shadow="{{ style.shadow ? '1' : '0' }}"
+     {% if series_assets is defined %}data-assets="{{ series_assets|json_encode|e('html_attr') }}"{% endif %}
+     data-settings="{{ cfg|json_encode|e('html_attr') }}">
+  {% if kind == 'custom' %}
+    {% include template_custom_twig %}
+  {% else %}
+    {% set mp = cfg.masonry_portfolio|default({}) %}
+    {% set wall = cfg.gallery_wall|default({}) %}
+    {% set dense = cfg.dense_grid|default({}) %}
+    {% set creative = cfg.creative_layout|default({}) %}
+    {% set mag = cfg.magazine|default({}) %}
+    {% set cols = mp.columns|default(cfg.columns|default({})) %}
+    {% set desktop = max(1, cols.desktop|default(3)|round) %}
+    {% set tablet = max(1, cols.tablet|default(2)|round) %}
+    {% set mobile = max(1, cols.mobile|default(1)|round) %}
+    {% set gap = creative.gap ?? mag.gap ?? dense.gap ?? null %}
+    {% set ratio = cfg.aspect_ratio|default('1:1') %}
+    {% set sizes = '(min-width:1024px) ' ~ (90 / desktop)|round(1) ~ 'vw, (min-width:768px) ' ~ (90 / tablet)|round(1) ~ 'vw, ' ~ (100 / mobile)|round(1) ~ 'vw' %}
+    {% set sizes = {
+        dense_grid:'(min-width:1024px) 24vw, (min-width:768px) 33vw, 48vw',
+        magazine:'(min-width:1024px) 30vw, (min-width:700px) 46vw, 100vw'
+    }[kind] ?? sizes %}
+    {% if kind == 'magazine' and images|length > 1 %}
+      <button type="button" class="series-pause" aria-label="{{ trans('home.pause_motion') }}" aria-pressed="false" hidden>Ⅱ</button>
+    {% endif %}
+    <div class="series-sheet" data-view="{{ kind }}" data-boxed="{{ (pic.boxed is defined ? pic.boxed=='on' : mp.layout_mode|default('') == 'boxed') ? '1' : '0' }}"
+         data-adaptive="{{ (pic.adaptive is defined ? pic.adaptive=='on' : dense.adaptiveSizing ?? true) ? '1' : '0' }}" data-tooltip="{{ (pic.tooltip is defined ? pic.tooltip=='on' : creative.hover_tooltip ?? true) ? '1' : '0' }}"
+         style="--desktop:{{ desktop }};--tablet:{{ tablet }};--mobile:{{ mobile }};
+                --gap-x:{{ (gap ?? mp.gap_h ?? cfg.gap.horizontal ?? 16)|round }}px;--gap-y:{{ (gap ?? mp.gap_v ?? cfg.gap.vertical ?? 16)|round }}px;
+                --crop:{{ ratio in ['1:1','4:3','3:2','16:9','2:3','3:4'] ? ratio|replace({':':'/'}) : '1/1' }};
+                {% if kind == 'dense_grid' %}
+                --cell:{{ dense.minCellDesktop|default(250)|round }}px;--cell-t:{{ dense.minCellTablet|default(150)|round }}px;
+                --row:{{ dense.rowHeight|default(250)|round }}px;--row-t:{{ dense.rowHeightTablet|default(180)|round }}px;
+                --row-m:{{ dense.rowHeightMobile|default(300)|round }}px;--bound:{{ dense.maxWidth|default(1600)|round }}px;
+                {% elseif kind == 'gallery_wall' %}
+                --divider:{{ (wall.divider ?? 2)|round }}px;--wide:{{ wall.desktop.horizontal_ratio|default(1.5)|round(2) }};
+                --tall:{{ wall.desktop.vertical_ratio|default(0.67)|round(2) }};--wide-t:{{ wall.tablet.horizontal_ratio|default(1.3)|round(2) }};
+                --tall-t:{{ wall.tablet.vertical_ratio|default(0.6)|round(2) }};--wall-cols:{{ wall.mobile.columns|default(2)|round }};
+                --wall-gap:{{ (wall.mobile.gap ?? 8)|round }}px;
+                {% endif %}">
+      {% for image in images %}{% include 'frontend/_series_photo.twig' %}{% endfor %}
+    </div>
+    {% if kind == 'gallery_wall' and images|length > 1 %}
+      <div class="series-wall-controls" hidden>
+        {% if pic.counter|default('on')!='off' %}<span class="series-position">01 / {{ '%02d'|format(images|length) }}</span>{% endif %}
+        <button type="button" data-step="-1" aria-label="{{ trans('general.previous') }}">←</button>
+        <button type="button" data-step="1" aria-label="{{ trans('general.next') }}">→</button>
+      </div>
+    {% endif %}
+  {% endif %}
+</div>

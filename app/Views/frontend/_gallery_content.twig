@@ -22,7 +22,7 @@
 
 {# Creative Layout (template 6) - full markup #}
 {% if tpl_slug == 'grid-ampia' %}
-  {% include 'frontend/_gallery_creative_layout.twig' with { images: images, template_settings: template_settings, album: album, base_path: base_path, site_title: site_title } %}
+  {% include 'frontend/_gallery_creative_layout.twig' with { images: images, template_settings: template_settings, album: album, base_path: base_path, site_title: site_title, include_wrapper: false } %}
 
 {# Gallery Wall Scroll layout #}
 {% elseif tpl_slug == 'gallery-wall-scroll' %}

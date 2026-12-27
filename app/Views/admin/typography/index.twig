@@ -3,49 +3,16 @@
 {% block title %}{{ trans('admin.typography.title') }} — Cimaise{% endblock %}
 
 {% block content %}
-<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-    <div class="min-w-0">
-        <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.typography.title') }}</h1>
-        <p class="text-gray-600 mt-1 text-sm sm:text-base">{{ trans('admin.typography.description') }}</p>
-    </div>
-    <div class="flex flex-wrap items-center gap-2 sm:gap-3 flex-shrink-0">
-        <button type="submit" form="typography-form" class="btn-primary text-sm sm:text-base">
-            <i class="fas fa-save mr-2"></i>
-            {{ trans('admin.typography.save') }}
-        </button>
-        <a href="{{ base_path }}/admin" class="btn-secondary text-sm sm:text-base">
-            <i class="fas fa-arrow-left mr-2"></i>
-            <span class="hidden sm:inline">{{ trans('admin.common.dashboard') }}</span>
-            <span class="sm:hidden">{{ trans('admin.common.back') }}</span>
-        </a>
-    </div>
+<header class="preferences-header"><h1>{{ trans('admin.typography.title') }}</h1></header>
+<div class="admin-sticky-actions preferences-actions">
+  <form id="typography-reset-form" action="{{ base_path }}/admin/typography/reset" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn-secondary">{{ trans('admin.typography.reset') }}</button>
+  </form>
+  <button type="submit" form="typography-form" class="btn-primary">{{ trans('admin.common.save') }}</button>
 </div>
-
-<!-- Sticky Footer -->
-<div class="fixed bottom-0 left-0 lg:left-64 right-0 bg-white border-t border-gray-200 shadow-lg admin-sticky-actions">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-                <button type="submit" form="typography-form" class="btn-primary text-sm sm:text-base">
-                    <i class="fas fa-save mr-2"></i>
-                    {{ trans('admin.typography.save') }}
-                </button>
-                <form id="typography-reset-form" action="{{ base_path }}/admin/typography/reset" method="post" class="inline">
-                    <input type="hidden" name="csrf" value="{{ csrf }}">
-                    <button type="submit" class="btn-secondary text-sm sm:text-base">
-                        <i class="fas fa-undo mr-2"></i>
-                        {{ trans('admin.typography.reset') }}
-                    </button>
-                </form>
-            </div>
-            <div class="text-xs sm:text-sm text-gray-500 text-center sm:text-right">
-                <i class="fas fa-font mr-1"></i>
-                {{ trans('admin.typography.gdpr_note') }}
-            </div>
-        </div>
-    </div>
-</div>
-
+<details class="home-section mb-6">
+  <summary>{{ trans('admin.typography.upload_font') }}</summary>
 <form action="{{ base_path }}/admin/typography/upload" method="post" enctype="multipart/form-data" class="card p-6 mb-6" id="font-upload-form">
     <h2 class="font-semibold mb-3">{{ trans('admin.typography.upload_font', {}, 'Upload a font') }}</h2>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -58,6 +25,7 @@
     <p class="text-xs text-gray-500 my-3">{{ trans('admin.typography.upload_hint', {}, 'Upload additional weights using the same family name. Use fonts licensed for web embedding.') }}</p>
     <button class="btn-primary" type="submit">{{ trans('admin.typography.upload_font', {}, 'Upload a font') }}</button>
 </form>
+</details>
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 pb-48">
     <!-- Left Column: Settings Form -->
@@ -79,10 +47,10 @@
 
                     <div class="grid grid-cols-2 gap-4 mb-4">
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">
+                            <label for="{{ contextKey }}-font" class="block text-sm font-medium text-gray-700 mb-1">
                                 {{ trans('admin.typography.font_family') }}
                             </label>
-                            <select name="{{ contextKey }}_font"
+                            <select id="{{ contextKey }}-font" name="{{ contextKey }}_font"
                                     class="font-selector w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                                     data-context="{{ contextKey }}">
                                 <optgroup label="{{ trans('admin.typography.serif_editorial') }}">
@@ -142,10 +110,10 @@
                             </select>
                         </div>
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">
+                            <label for="{{ contextKey }}-weight" class="block text-sm font-medium text-gray-700 mb-1">
                                 {{ trans('admin.typography.font_weight') }}
                             </label>
-                            <select name="{{ contextKey }}_weight"
+                            <select id="{{ contextKey }}-weight" name="{{ contextKey }}_weight"
                                     class="weight-selector w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                                     data-context="{{ contextKey }}">
                                 <option value="400" {% if typography[contextKey].weight == 400 %}selected{% endif %}>Regular (400)</option>
@@ -201,9 +169,9 @@
                 <div id="typography-preview" class="border rounded-lg p-6 bg-gray-50 space-y-6">
                     <!-- Site Header Preview -->
                     <div class="border-b pb-4">
-                        <h1 class="preview-headings text-3xl mb-1" style="font-family: var(--preview-headings); font-weight: var(--preview-headings-weight);">
+                        <p class="preview-headings text-3xl mb-1" style="font-family: var(--preview-headings); font-weight: var(--preview-headings-weight);">
                             Portfolio Name
-                        </h1>
+                        </p>
                         <nav class="preview-navigation text-sm text-gray-600" style="font-family: var(--preview-navigation); font-weight: var(--preview-navigation-weight);">
                             Home &nbsp;|&nbsp; Galleries &nbsp;|&nbsp; About &nbsp;|&nbsp; Contact
                         </nav>

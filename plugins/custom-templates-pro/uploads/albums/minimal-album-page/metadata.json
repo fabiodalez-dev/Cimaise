@@ -3,7 +3,7 @@
   "name": "Minimal Album Page",
   "slug": "minimal-album-page",
   "description": "Complete album page with minimalist and clean design",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Cimaise Team",
   "requires": {
     "cimaise": ">=1.0.0"
@@ -16,6 +16,8 @@
     "header_style": "centered"
   },
   "assets": {
-    "css": ["styles.css"]
+    "css": [
+      "styles.css"
+    ]
   }
 }

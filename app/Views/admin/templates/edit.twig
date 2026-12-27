@@ -1,10 +1,10 @@
 {% extends 'admin/_layout.twig' %}
 {% block title %}{{ trans('admin.templates.edit_template') }} — Cimaise{% endblock %}
 {% block content %}
-  <div class="flex items-center justify-between mb-6">
+  <div class="preferences-header">
     <div>
-      <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.templates.edit_template') }}</h1>
-      <p class="text-gray-600 mt-1">{{ trans('admin.templates.editing_template') }} "{{ item.name }}"</p>
+      <h1 class="text-2xl font-bold text-gray-900">{{ item.name }}</h1>
+      <p class="text-gray-600 mt-1">{{ trans('admin.templates.edit_template') }}</p>
     </div>
     <a href="{{ base_path }}/admin/templates" class="btn-secondary">
       <i class="fas fa-arrow-left mr-2"></i>{{ trans('admin.templates.back_to_list') }}
@@ -14,24 +14,24 @@
   <form method="post" action="{{ base_path }}/admin/templates/{{ item.id }}" class="space-y-6">
     <input type="hidden" name="csrf" value="{{ csrf }}">
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="template-workbench">
       <div class="lg:col-span-2 space-y-6">
         {# General Info Card #}
         <div class="card p-6">
           <h2 class="text-lg font-medium text-gray-900 mb-4">{{ trans('admin.templates.general_info') }}</h2>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.name_required') }}</label>
-              <input class="form-input" type="text" name="name" value="{{ item.name }}" required>
+              <label for="field-name" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.name_required') }}</label>
+              <input id="field-name" class="form-input" type="text" name="name" value="{{ item.name }}" required>
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.slug') }}</label>
-              <input class="form-input" type="text" name="slug" value="{{ item.slug }}" placeholder="{{ trans('admin.templates.slug_placeholder') }}">
+              <label for="field-slug" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.slug') }}</label>
+              <input id="field-slug" class="form-input" type="text" name="slug" value="{{ item.slug }}" placeholder="{{ trans('admin.templates.slug_placeholder') }}">
             </div>
           </div>
           <div class="mt-4">
-            <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.description_label') }}</label>
-            <textarea class="form-input" name="description" rows="3" placeholder="{{ trans('admin.templates.description_placeholder') }}">{{ item.description }}</textarea>
+            <label for="field-description" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.description_label') }}</label>
+            <textarea id="field-description" class="form-input" name="description" rows="3" placeholder="{{ trans('admin.templates.description_placeholder') }}">{{ item.description }}</textarea>
           </div>
         </div>
 
@@ -80,12 +80,12 @@
               <label class="block text-sm font-medium text-gray-700 mb-3">{{ trans('admin.templates.wall_desktop_settings') }}</label>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_horizontal_ratio') }}</label>
-                  <input class="form-input" type="number" step="0.01" min="0.8" max="3" name="wall_desktop_h_ratio" value="{{ wall_desktop.horizontal_ratio|default(1.5) }}">
+                  <label for="field-wall-desktop-h-ratio" class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_horizontal_ratio') }}</label>
+                  <input id="field-wall-desktop-h-ratio" class="form-input" type="number" step="0.01" min="0.8" max="3" name="wall_desktop_h_ratio" value="{{ wall_desktop.horizontal_ratio|default(1.5) }}">
                 </div>
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_vertical_ratio') }}</label>
-                  <input class="form-input" type="number" step="0.01" min="0.4" max="1.5" name="wall_desktop_v_ratio" value="{{ wall_desktop.vertical_ratio|default(0.67) }}">
+                  <label for="field-wall-desktop-v-ratio" class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_vertical_ratio') }}</label>
+                  <input id="field-wall-desktop-v-ratio" class="form-input" type="number" step="0.01" min="0.4" max="1.5" name="wall_desktop_v_ratio" value="{{ wall_desktop.vertical_ratio|default(0.67) }}">
                 </div>
               </div>
             </div>
@@ -94,12 +94,12 @@
               <label class="block text-sm font-medium text-gray-700 mb-3">{{ trans('admin.templates.wall_tablet_settings') }}</label>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_horizontal_ratio') }}</label>
-                  <input class="form-input" type="number" step="0.01" min="0.8" max="3" name="wall_tablet_h_ratio" value="{{ wall_tablet.horizontal_ratio|default(1.3) }}">
+                  <label for="field-wall-tablet-h-ratio" class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_horizontal_ratio') }}</label>
+                  <input id="field-wall-tablet-h-ratio" class="form-input" type="number" step="0.01" min="0.8" max="3" name="wall_tablet_h_ratio" value="{{ wall_tablet.horizontal_ratio|default(1.3) }}">
                 </div>
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_vertical_ratio') }}</label>
-                  <input class="form-input" type="number" step="0.01" min="0.4" max="1.5" name="wall_tablet_v_ratio" value="{{ wall_tablet.vertical_ratio|default(0.6) }}">
+                  <label for="field-wall-tablet-v-ratio" class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_vertical_ratio') }}</label>
+                  <input id="field-wall-tablet-v-ratio" class="form-input" type="number" step="0.01" min="0.4" max="1.5" name="wall_tablet_v_ratio" value="{{ wall_tablet.vertical_ratio|default(0.6) }}">
                 </div>
               </div>
             </div>
@@ -108,23 +108,23 @@
               <label class="block text-sm font-medium text-gray-700 mb-3">{{ trans('admin.templates.wall_mobile_settings') }}</label>
               <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_mobile_columns') }}</label>
-                  <input class="form-input" type="number" min="1" max="4" name="wall_mobile_cols" value="{{ wall_mobile.columns|default(2) }}">
+                  <label for="field-wall-mobile-cols" class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_mobile_columns') }}</label>
+                  <input id="field-wall-mobile-cols" class="form-input" type="number" min="1" max="4" name="wall_mobile_cols" value="{{ wall_mobile.columns|default(2) }}">
                 </div>
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_mobile_gap') }}</label>
-                  <input class="form-input" type="number" min="0" max="40" name="wall_mobile_gap" value="{{ wall_mobile.gap|default(8) }}">
+                  <label for="field-wall-mobile-gap" class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_mobile_gap') }}</label>
+                  <input id="field-wall-mobile-gap" class="form-input" type="number" min="0" max="40" name="wall_mobile_gap" value="{{ wall_mobile.gap|default(8) }}">
                 </div>
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_mobile_wide_every') }}</label>
-                  <input class="form-input" type="number" min="0" max="10" name="wall_mobile_wide_every" value="{{ wall_mobile.wide_every|default(5) }}">
+                  <label for="field-wall-mobile-wide-every" class="block text-xs text-gray-500 mb-1">{{ trans('admin.templates.wall_mobile_wide_every') }}</label>
+                  <input id="field-wall-mobile-wide-every" class="form-input" type="number" min="0" max="10" name="wall_mobile_wide_every" value="{{ wall_mobile.wide_every|default(5) }}">
                 </div>
               </div>
             </div>
 
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-3">{{ trans('admin.templates.wall_divider_width') }}</label>
-              <input class="form-input" type="number" min="0" max="10" name="wall_divider" value="{{ wall.divider|default(2) }}">
+              <label for="field-wall-divider" class="block text-sm font-medium text-gray-700 mb-3">{{ trans('admin.templates.wall_divider_width') }}</label>
+              <input id="field-wall-divider" class="form-input" type="number" min="0" max="10" name="wall_divider" value="{{ wall.divider|default(2) }}">
               <p class="text-xs text-gray-500 mt-2">{{ trans('admin.templates.wall_divider_hint') }}</p>
             </div>
           </div>
@@ -256,30 +256,30 @@
               <label class="block text-sm font-medium text-gray-700 mb-3">{{ trans('admin.pages.home.masonry_columns') }}</label>
               <div class="grid grid-cols-3 gap-4">
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">
+                  <label for="field-masonry-col-desktop" class="block text-xs text-gray-500 mb-1">
                     <i class="fas fa-desktop mr-1"></i>{{ trans('admin.pages.home.masonry_col_desktop') }}
                   </label>
-                  <select name="masonry_col_desktop" class="form-select">
+                  <select id="field-masonry-col-desktop" name="masonry_col_desktop" class="form-select">
                     {% for i in 2..8 %}
                       <option value="{{ i }}" {{ mp_cols.desktop|default(4) == i ? 'selected' : '' }}>{{ i }} {{ trans('admin.pages.home.columns') }}</option>
                     {% endfor %}
                   </select>
                 </div>
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">
+                  <label for="field-masonry-col-tablet" class="block text-xs text-gray-500 mb-1">
                     <i class="fas fa-tablet-alt mr-1"></i>{{ trans('admin.pages.home.masonry_col_tablet') }}
                   </label>
-                  <select name="masonry_col_tablet" class="form-select">
+                  <select id="field-masonry-col-tablet" name="masonry_col_tablet" class="form-select">
                     {% for i in 1..6 %}
                       <option value="{{ i }}" {{ mp_cols.tablet|default(3) == i ? 'selected' : '' }}>{{ i }} {{ trans('admin.pages.home.columns') }}</option>
                     {% endfor %}
                   </select>
                 </div>
                 <div>
-                  <label class="block text-xs text-gray-500 mb-1">
+                  <label for="field-masonry-col-mobile" class="block text-xs text-gray-500 mb-1">
                     <i class="fas fa-mobile-alt mr-1"></i>{{ trans('admin.pages.home.masonry_col_mobile') }}
                   </label>
-                  <select name="masonry_col_mobile" class="form-select">
+                  <select id="field-masonry-col-mobile" name="masonry_col_mobile" class="form-select">
                     {% for i in 1..4 %}
                       <option value="{{ i }}" {{ mp_cols.mobile|default(1) == i ? 'selected' : '' }}>{{ i }} {{ trans('admin.pages.home.columns') }}</option>
                     {% endfor %}
@@ -434,30 +434,30 @@
               {% set mobile_cols = cols.mobile|default(1) %}
 
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">
+                <label for="field-columns-desktop" class="block text-sm font-medium text-gray-700 mb-1">
                   <i class="fas fa-desktop text-gray-500 mr-1"></i>Desktop
                 </label>
-                <select class="form-input" name="columns_desktop">
+                <select id="field-columns-desktop" class="form-input" name="columns_desktop">
                   {% for i in 1..6 %}
                     <option value="{{ i }}"{% if desktop_cols == i %} selected{% endif %}>{{ i }} {{ i == 1 ? trans('admin.templates.column') : trans('admin.templates.columns') }}</option>
                   {% endfor %}
                 </select>
               </div>
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">
+                <label for="field-columns-tablet" class="block text-sm font-medium text-gray-700 mb-1">
                   <i class="fas fa-tablet-alt text-gray-500 mr-1"></i>Tablet
                 </label>
-                <select class="form-input" name="columns_tablet">
+                <select id="field-columns-tablet" class="form-input" name="columns_tablet">
                   {% for i in 1..4 %}
                     <option value="{{ i }}"{% if tablet_cols == i %} selected{% endif %}>{{ i }} {{ i == 1 ? trans('admin.templates.column') : trans('admin.templates.columns') }}</option>
                   {% endfor %}
                 </select>
               </div>
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">
+                <label for="field-columns-mobile" class="block text-sm font-medium text-gray-700 mb-1">
                   <i class="fas fa-mobile-alt text-gray-500 mr-1"></i>Mobile
                 </label>
-                <select class="form-input" name="columns_mobile">
+                <select id="field-columns-mobile" class="form-input" name="columns_mobile">
                   {% for i in 1..2 %}
                     <option value="{{ i }}"{% if mobile_cols == i %} selected{% endif %}>{{ i }} {{ i == 1 ? trans('admin.templates.column') : trans('admin.templates.columns') }}</option>
                   {% endfor %}
@@ -559,20 +559,20 @@
           {% set durs = mag.durations|default([60,72,84]) %}
           <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.column_1_duration') }}</label>
-              <input class="form-input" type="number" name="mag_duration_1" min="10" max="300" step="1" value="{{ durs[0]|default(60) }}">
+              <label for="field-mag-duration-1" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.column_1_duration') }}</label>
+              <input id="field-mag-duration-1" class="form-input" type="number" name="mag_duration_1" min="10" max="300" step="1" value="{{ durs[0]|default(60) }}">
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.column_2_duration') }}</label>
-              <input class="form-input" type="number" name="mag_duration_2" min="10" max="300" step="1" value="{{ durs[1]|default(72) }}">
+              <label for="field-mag-duration-2" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.column_2_duration') }}</label>
+              <input id="field-mag-duration-2" class="form-input" type="number" name="mag_duration_2" min="10" max="300" step="1" value="{{ durs[1]|default(72) }}">
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.column_3_duration') }}</label>
-              <input class="form-input" type="number" name="mag_duration_3" min="10" max="300" step="1" value="{{ durs[2]|default(84) }}">
+              <label for="field-mag-duration-3" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.column_3_duration') }}</label>
+              <input id="field-mag-duration-3" class="form-input" type="number" name="mag_duration_3" min="10" max="300" step="1" value="{{ durs[2]|default(84) }}">
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.gap') }}</label>
-              <input class="form-input" type="number" name="mag_gap" min="0" max="80" step="1" value="{{ mag.gap|default(20) }}">
+              <label for="field-mag-gap" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.gap') }}</label>
+              <input id="field-mag-gap" class="form-input" type="number" name="mag_gap" min="0" max="80" step="1" value="{{ mag.gap|default(20) }}">
             </div>
           </div>
         </div>
@@ -617,89 +617,69 @@
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.bg_opacity') }}</label>
-              <input class="form-input" type="number" name="photoswipe_bg_opacity" min="0" max="1" step="0.1" value="{{ item.settings.photoswipe.bgOpacity|default(0.8) }}">
+              <label for="field-photoswipe-bg-opacity" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.bg_opacity') }}</label>
+              <input id="field-photoswipe-bg-opacity" class="form-input" type="number" name="photoswipe_bg_opacity" min="0" max="1" step="0.1" value="{{ item.settings.photoswipe.bgOpacity|default(0.8) }}">
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.image_spacing') }}</label>
-              <input class="form-input" type="number" name="photoswipe_spacing" min="0" max="1" step="0.01" value="{{ item.settings.photoswipe.spacing|default(0.12) }}">
+              <label for="field-photoswipe-spacing" class="block text-sm font-medium text-gray-700 mb-1">{{ trans('admin.templates.image_spacing') }}</label>
+              <input id="field-photoswipe-spacing" class="form-input" type="number" name="photoswipe_spacing" min="0" max="1" step="0.01" value="{{ item.settings.photoswipe.spacing|default(0.12) }}">
             </div>
           </div>
         </div>
       </div>
 
       {# Sidebar #}
-      <div class="space-y-6">
-        {# Preview Card #}
-        <div class="card p-6">
-          <h2 class="text-lg font-medium text-gray-900 mb-4">{{ trans('admin.templates.preview') }}</h2>
-          <div class="text-sm text-gray-600 space-y-2">
-            {% if item.slug == 'gallery-wall-scroll' %}
-              {% set wall = item.settings.gallery_wall|default({}) %}
-              {% set wall_desktop = wall.desktop|default({}) %}
-              {% set wall_tablet = wall.tablet|default({}) %}
-              {% set wall_mobile = wall.mobile|default({}) %}
-              <p><strong>{{ trans('admin.templates.layout') }}:</strong> {{ trans('admin.templates.wall_layout_label') }}</p>
-              <div class="mt-3">
-                <p class="font-medium">{{ trans('admin.templates.wall_desktop_settings') }}</p>
-                <ul class="ml-4 space-y-1">
-                  <li>{{ trans('admin.templates.wall_horizontal_ratio') }}: {{ wall_desktop.horizontal_ratio|default(1.5) }}</li>
-                  <li>{{ trans('admin.templates.wall_vertical_ratio') }}: {{ wall_desktop.vertical_ratio|default(0.67) }}</li>
-                </ul>
-              </div>
-              <div class="mt-3">
-                <p class="font-medium">{{ trans('admin.templates.wall_tablet_settings') }}</p>
-                <ul class="ml-4 space-y-1">
-                  <li>{{ trans('admin.templates.wall_horizontal_ratio') }}: {{ wall_tablet.horizontal_ratio|default(1.3) }}</li>
-                  <li>{{ trans('admin.templates.wall_vertical_ratio') }}: {{ wall_tablet.vertical_ratio|default(0.6) }}</li>
-                </ul>
-              </div>
-              <div class="mt-3">
-                <p class="font-medium">{{ trans('admin.templates.wall_mobile_settings') }}</p>
-                <ul class="ml-4 space-y-1">
-                  <li>{{ trans('admin.templates.wall_mobile_columns') }}: {{ wall_mobile.columns|default(2) }}</li>
-                  <li>{{ trans('admin.templates.wall_mobile_gap') }}: {{ wall_mobile.gap|default(8) }}px</li>
-                  <li>{{ trans('admin.templates.wall_mobile_wide_every') }}: {{ wall_mobile.wide_every|default(5) }}</li>
-                </ul>
-              </div>
-              <p class="mt-3"><strong>{{ trans('admin.templates.wall_divider_width') }}:</strong> {{ wall.divider|default(2) }}px</p>
-            {% else %}
-              {% set cols = item.settings.columns|default({desktop: 3, tablet: 2, mobile: 1}) %}
-              <p><strong>{{ trans('admin.templates.layout') }}:</strong> <span id="preview-layout">{{ item.settings.layout|default('grid') == 'masonry' ? trans('admin.templates.masonry') : trans('admin.templates.grid') }}</span></p>
-              <div class="mt-3">
-                <p class="font-medium">{{ trans('admin.templates.columns_label') }}</p>
-                <ul class="ml-4 space-y-1">
-                  <li><i class="fas fa-desktop text-gray-400 mr-1"></i>Desktop: <span id="preview-desktop">{{ cols.desktop|default(3) }}</span></li>
-                  <li><i class="fas fa-tablet-alt text-gray-400 mr-1"></i>Tablet: <span id="preview-tablet">{{ cols.tablet|default(2) }}</span></li>
-                  <li><i class="fas fa-mobile-alt text-gray-400 mr-1"></i>Mobile: <span id="preview-mobile">{{ cols.mobile|default(1) }}</span></li>
-                </ul>
-              </div>
-              <div class="mt-3">
-                <p class="font-medium">{{ trans('admin.templates.gap_settings') }}</p>
-                <ul class="ml-4 space-y-1">
-                  <li>{{ trans('admin.templates.gap_horizontal') }}: <span id="preview-gap-h">{{ item.settings.gap.horizontal|default(16) }}px</span></li>
-                  <li>{{ trans('admin.templates.gap_vertical') }}: <span id="preview-gap-v">{{ item.settings.gap.vertical|default(16) }}px</span></li>
-                </ul>
-              </div>
-              <p id="preview-aspect" class="mt-3"><strong>{{ trans('admin.templates.aspect_ratio') }}:</strong> {{ item.settings.aspect_ratio|default('1:1') }}</p>
-              <p><strong>PhotoSwipe:</strong> {{ trans('admin.templates.photoswipe_enabled') }}</p>
-            {% endif %}
+      <aside class="template-inspector">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h2 class="font-semibold">{{ trans('admin.workspace.preview') }}</h2>
+          <div class="order-switch">
+            {% for device, glyph in {desktop:'desktop', tablet:'tablet-alt', mobile:'mobile-alt'} %}
+              <button type="button" aria-pressed="{{ loop.first ? 'true' : 'false' }}" data-device="{{ device }}" aria-label="{{ trans('admin.templates.device_' ~ device) }}"><i class="fas fa-{{ glyph }}"></i></button>
+            {% endfor %}
           </div>
         </div>
-
-        {# Actions Card #}
-        <div class="card p-6">
-          <div class="flex gap-2">
-            <button type="submit" class="btn-primary">{{ trans('admin.templates.save_changes') }}</button>
-            <a href="{{ base_path }}/admin/templates" class="btn-secondary">{{ trans('admin.templates.cancel') }}</a>
-          </div>
+        <div class="home-stage">
+          {% include 'admin/templates/_sample.twig' with {template: item} %}
         </div>
-      </div>
+        {% if preview_slug %}
+          <a target="_blank" rel="noopener" href="{{ base_path }}/album/{{ preview_slug|url_encode }}?template={{ item.id }}">{{ trans('admin.templates.saved_preview') }} ↗</a>
+        {% endif %}
+        <button type="submit" class="btn-primary">{{ trans('admin.templates.save_changes') }}</button>
+        <a href="{{ base_path }}/admin/templates" class="btn-secondary">{{ trans('admin.templates.cancel') }}</a>
+      </aside>
     </div>
   </form>
 
   <script nonce="{{ csp_nonce() }}">
     (function() {
+      const inspector = document.querySelector('.template-inspector');
+      const print = inspector.querySelector('.layout-print');
+      const form = inspector.closest('form');
+      const pattern = print.dataset.pattern;
+      const field = name => form.elements.namedItem(name)?.value;
+      function updateSample() {
+        const device = inspector.querySelector('[aria-pressed=true]').dataset.device;
+        const layout = pattern === 'creative_layout' || pattern === 'magazine' ? pattern : field('layout') || pattern;
+        const cols = field('masonry_col_' + device) || field('columns_' + device) ||
+          (device === 'mobile' ? field('wall_mobile_cols') || 2 : 3);
+        const gap = field('dense_gap') ?? field('creative_gap') ?? field('mag_gap') ??
+          (device === 'mobile' ? field('wall_mobile_gap') : field('wall_divider'));
+        print.dataset.pattern = layout;
+        print.dataset.view = device;
+        print.style.setProperty('--tracks', Math.max(1, Math.min(8, Number(cols))));
+        print.style.setProperty('--space-x', (gap ?? field('masonry_gap_h') ?? field('gap_horizontal') ?? 12) / 4 + 'px');
+        print.style.setProperty('--space-y', (gap ?? field('masonry_gap_v') ?? field('gap_vertical') ?? 12) / 4 + 'px');
+        print.style.setProperty('--photo-ratio', (field('aspect_ratio') || '4:3').replace(':','/'));
+        print.classList.toggle('is-boxed', field('masonry_layout_mode') === 'boxed');
+        print.classList.toggle('is-rounded', !!form.elements.namedItem('style_rounded')?.checked);
+      }
+      inspector.querySelectorAll('[data-device]').forEach(button => button.addEventListener('click', () => {
+        inspector.querySelectorAll('[data-device]').forEach(btn => btn.setAttribute('aria-pressed', String(btn === button)));
+        updateSample();
+      }));
+      form.addEventListener('input', updateSample);
+      updateSample();
+
       // Layout radio buttons
       const layoutRadios = document.querySelectorAll('input[name="layout"]');
       const layoutGridLabel = document.getElementById('layout-grid-label');
@@ -711,11 +691,6 @@
       const masonryTypeRadios = document.querySelectorAll('input[name="masonry_type"]');
       const masonryBalancedLabel = document.getElementById('masonry-balanced-label');
       const masonryRegularLabel = document.getElementById('masonry-regular-label');
-
-      // Column selects
-      const desktopSelect = document.querySelector('select[name="columns_desktop"]');
-      const tabletSelect = document.querySelector('select[name="columns_tablet"]');
-      const mobileSelect = document.querySelector('select[name="columns_mobile"]');
 
       // Gap sliders
       const gapHSlider = document.getElementById('gap-h-slider');
@@ -731,19 +706,6 @@
 
       // Aspect ratio radios
       const aspectRadios = document.querySelectorAll('input[name="aspect_ratio"]');
-
-      // Preview elements
-      const previewLayout = document.getElementById('preview-layout');
-      const previewDesktop = document.getElementById('preview-desktop');
-      const previewTablet = document.getElementById('preview-tablet');
-      const previewMobile = document.getElementById('preview-mobile');
-      const previewGapH = document.getElementById('preview-gap-h');
-      const previewGapV = document.getElementById('preview-gap-v');
-      const previewAspect = document.getElementById('preview-aspect');
-
-      // Translation strings
-      const gridLabel = '{{ trans('admin.templates.grid')|e('js') }}';
-      const masonryLabel = '{{ trans('admin.templates.masonry')|e('js') }}';
 
       function updateLayoutUI() {
         const selectedLayout = document.querySelector('input[name="layout"]:checked');
@@ -777,13 +739,6 @@
           masonryTypeSection.style.display = isMasonry ? 'block' : 'none';
         }
 
-        // Update preview
-        if (previewLayout) {
-          previewLayout.textContent = isGrid ? gridLabel : masonryLabel;
-        }
-        if (previewAspect) {
-          previewAspect.style.display = isGrid ? 'block' : 'none';
-        }
       }
 
       function updateMasonryTypeUI() {
@@ -811,17 +766,6 @@
           }
         });
 
-        // Update preview
-        const selectedAspect = document.querySelector('input[name="aspect_ratio"]:checked');
-        if (selectedAspect && previewAspect) {
-          previewAspect.innerHTML = '<strong>{{ trans('admin.templates.aspect_ratio')|e('js') }}:</strong> ' + selectedAspect.value;
-        }
-      }
-
-      function updatePreview() {
-        if (previewDesktop && desktopSelect) previewDesktop.textContent = desktopSelect.value;
-        if (previewTablet && tabletSelect) previewTablet.textContent = tabletSelect.value;
-        if (previewMobile && mobileSelect) previewMobile.textContent = mobileSelect.value;
       }
 
       // Event listeners
@@ -837,21 +781,15 @@
         radio.addEventListener('change', updateMasonryTypeUI);
       });
 
-      if (desktopSelect) desktopSelect.addEventListener('change', updatePreview);
-      if (tabletSelect) tabletSelect.addEventListener('change', updatePreview);
-      if (mobileSelect) mobileSelect.addEventListener('change', updatePreview);
-
       // Gap slider handlers
       if (gapHSlider && gapHValue) {
         gapHSlider.addEventListener('input', function() {
           gapHValue.textContent = this.value + 'px';
-          if (previewGapH) previewGapH.textContent = this.value + 'px';
         });
       }
       if (gapVSlider && gapVValue) {
         gapVSlider.addEventListener('input', function() {
           gapVValue.textContent = this.value + 'px';
-          if (previewGapV) previewGapV.textContent = this.value + 'px';
         });
       }
       if (masonryGapHSlider && masonryGapHValue) {

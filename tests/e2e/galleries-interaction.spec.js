@@ -41,8 +41,8 @@ for (const name of ['categories', 'tags']) {
         test.skip(!(await toggle.count()) || !(await toggle.isVisible()), `needs the ${name} menu`);
         await toggle.hover();
         await toggle.click({ button: 'right' });
-        await page.mouse.click(700, 850);
-        await page.mouse.move(700, 860);
+        await page.locator('main h1').click();
+        await expect(page).toHaveURL(`${BASE}/galleries`);
         await expect(toggle).toHaveAttribute('aria-expanded', 'false');
         const before = await toggle.evaluate((el) => { el.focus(); return el.getAttribute('aria-expanded'); });
         await page.keyboard.press('Enter');
@@ -130,3 +130,24 @@ for (const width of [375, 820, 1440]) {
         }
     });
 }
+
+test('archive search resolves once and clearing restores the first page', async ({ page }) => {
+    await page.goto(BASE + '/galleries');
+    const cards = page.locator('#galleries-grid .archive-entry');
+    const size = await cards.count();
+    if (!(await page.locator('#toggle-filters').count())) {
+        await expect(page.locator('#filter-search')).toHaveCount(0);
+        return;
+    }
+    await page.locator('#toggle-filters').click();
+    const search = page.locator('#filter-search');
+    await search.fill('zz-empty-archive-' + Date.now());
+    await expect(page.locator('#empty-state')).toBeVisible();
+    await expect(page.locator('#active-filters button')).toHaveCount(1);
+    await expect(page.locator('#gallery-pages')).toBeHidden();
+    await page.locator('#clear-filters').click();
+    await expect(search).toHaveValue('');
+    await expect(cards).toHaveCount(size);
+    await expect(page.locator('#active-filters button')).toHaveCount(0);
+    await expect(page).toHaveURL(BASE + '/galleries');
+});

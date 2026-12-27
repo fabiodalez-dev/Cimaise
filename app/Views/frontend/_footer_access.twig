@@ -1,0 +1,7 @@
+{% if not (layout_preview ?? false) %}
+  {% set signed_in = admin_logged_in|default(false) %}
+  <a class="footer-access" href="{{ base_path }}{{ signed_in ? '/admin' : '/admin/login' }}">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+    {{ signed_in ? trans('nav.admin_dashboard') : trans('nav.login', {}, 'Log in') }}
+  </a>
+{% endif %}

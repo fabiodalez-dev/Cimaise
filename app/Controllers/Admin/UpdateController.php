@@ -46,7 +46,7 @@ class UpdateController extends BaseController
         // GitHub token state (the value itself is never sent to the view).
         $settings = new \App\Services\SettingsService($this->db);
         $storedToken = (string) ($settings->get('updater.github_token', '') ?? '');
-        $tokenViaEnv = (string) (getenv('UPDATER_GITHUB_TOKEN') ?: '') !== '';
+        $tokenViaEnv = $updater->hasEnvironmentToken();
 
         return $this->view->render($response, 'admin/updates.twig', [
             'updateInfo' => $updateInfo,
@@ -362,11 +362,16 @@ class UpdateController extends BaseController
 
         $data = (array) $request->getParsedBody();
         $csrfToken = $data['csrf'] ?? $data['csrf_token'] ?? '';
-        if (empty($csrfToken) || !hash_equals($_SESSION['csrf'] ?? '', $csrfToken)) {
+        if (!is_string($csrfToken) || $csrfToken === '' || !hash_equals($_SESSION['csrf'] ?? '', $csrfToken)) {
             return $this->jsonResponse($response, ['error' => 'Invalid CSRF token'], 403);
         }
-
-        $token = trim((string) ($data['github_token'] ?? ''));
+        if ((new Updater($this->db))->hasEnvironmentToken()) {
+            return $this->jsonResponse($response, ['error' => 'UPDATER_GITHUB_TOKEN is configured'], 409);
+        }
+        $token = $data['github_token'] ?? null;
+        if (!is_string($token) || strlen($token) > 1024 || preg_match('/[^a-zA-Z0-9_.-]/', $token)) {
+            return $this->jsonResponse($response, ['error' => trans('admin.updates.github_token_invalid')], 422);
+        }
         $settings = new \App\Services\SettingsService($this->db);
 
         // Empty submission clears the stored token.

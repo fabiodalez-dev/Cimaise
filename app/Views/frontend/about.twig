@@ -1,8 +1,10 @@
 {% extends 'frontend/_layout.twig' %}
+{% set ap_section="about" %}
 {% set needs_vendor_scripts = false %}
 
 {% block scripts %}
 {# ProfilePage JSON-LD for SEO #}
+{% if schema.schema_enabled ?? true %}
 <script type="application/ld+json" nonce="{{ csp_nonce() }}">
 {
   "@context": "https://schema.org",
@@ -28,6 +30,7 @@
   }
 }
 </script>
+{% endif %}
 
 {% if recaptcha_enabled and recaptcha_site_key %}
 {# Google reCAPTCHA v3 #}
@@ -95,7 +98,7 @@ if (document.readyState === 'loading') {
       <div class="mb-6 rounded-md border border-red-200 bg-red-50 text-red-800 px-4 py-3">{{ trans('contact.error') }}</div>
     {% endif %}
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-10 md:gap-16 items-start">
+    <div class="{{ about_photo_url ? 'grid grid-cols-1 lg:grid-cols-3 gap-10 md:gap-16 items-start' : 'max-w-3xl mx-auto' }}">
       <div class="lg:col-span-2 order-2 lg:order-1">
         <h1 class="text-4xl md:text-5xl font-semibold tracking-tight">{{ about_title|default(trans('nav.about'))|e }}</h1>
         {% if about_subtitle %}
@@ -152,15 +155,13 @@ if (document.readyState === 'loading') {
           </form>
         </div>
       </div>
+      {% if about_photo_url %}
       <div class="lg:col-span-1 order-1 lg:order-2">
         <div class="max-w-md ml-auto bg-neutral-100 overflow-hidden border border-neutral-200 dark:bg-neutral-800 dark:border-neutral-700">
-          {% if about_photo_url %}
             <img src="{% if about_photo_url starts with '/' %}{{ base_path }}{{ about_photo_url }}{% else %}{{ about_photo_url }}{% endif %}" alt="{{ trans('about.portrait_alt')|e('html_attr') }}" class="w-full h-auto object-cover" loading="lazy" data-about-photo="1"/>
-          {% else %}
-            <div class="aspect-[3/4] w-full h-full flex items-center justify-center text-neutral-400">{{ trans('about.portrait_alt') }}</div>
-          {% endif %}
         </div>
       </div>
+      {% endif %}
     </div>
   </section>
 {% endblock %}

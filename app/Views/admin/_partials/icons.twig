@@ -1,0 +1,44 @@
+{% macro icon(name, size = 20) %}
+  <svg class="ui-icon" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    {% if name == 'mark' %}
+      <g fill="currentColor" stroke="var(--rail)" stroke-width=".95">
+        {% for angle in [0,60,120,180,240,300] %}
+          <path transform="rotate({{ angle }} 12 12)" d="M14.178 0.606A11.6 11.6 0 0 1 22.956 8.189L14.200 8.189 9.800 8.189Z"/>
+        {% endfor %}
+      </g>
+    {% elseif name == 'dashboard' %}
+      <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+    {% elseif name == 'gallery' %}
+      <rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 5"/>
+    {% elseif name == 'albums' %}
+      <rect x="3" y="9" width="18" height="12" rx="2"/><path d="M5 6h14M8 3h8"/>
+    {% elseif name == 'collections' %}
+      <path d="M21 7a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7ZM3 9h18"/>
+    {% elseif name == 'website' %}
+      <circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/>
+    {% elseif name == 'appearance' %}
+      <path d="m14 7 3 3M5 14c-3 1-1 4-3 6 6 1 9-2 7-5-1-1-2-2-4-1Zm3 0L18 3a2 2 0 0 1 3 3L10 16"/>
+    {% elseif name == 'metadata' %}
+      <path d="M3 5a2 2 0 0 1 2-2h7l9 9a1.8 1.8 0 0 1 0 2.5L14.5 21a1.8 1.8 0 0 1-2.5 0l-9-9Z"/><circle cx="8" cy="8" r="1.25"/>
+    {% elseif name == 'analytics' %}
+      <path d="M4 20V10m5 10V4m6 16v-7m5 7V7"/>
+    {% elseif name == 'system' %}
+      <path d="M9.6 3.8 10.3 2h3.4l.7 1.8 2.2.9 1.8-.8 2.4 2.5-.8 1.8.9 2.2 1.1.5v3l-1.6.7-.9 2.2.8 1.7-2.4 2.2-1.9-.8-1.9.7-.7 1.4h-3l-.8-1.7-2.1-.9-1.7.7-2.4-2.4.8-1.8-.9-2.2L2 13v-3l1.7-.7.9-2.1-.7-1.8 2.4-2.2 1.8.9Z"/><circle cx="12" cy="12" r="3.5"/>
+    {% elseif name == 'storage' %}
+      <path d="m2 14 3-9h14l3 9M6 17h.1m3 0h.1"/><rect x="2" y="14" width="20" height="6" rx="2"/>
+    {% elseif name == 'search' %}
+      <circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>
+    {% elseif name == 'panel' %}
+      <rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M9 4v16"/>
+    {% elseif name == 'plus' %}<path d="M5 12h14M12 5v14"/>
+    {% elseif name == 'external' %}<path d="M6 18 18 6M6 6h12v12"/>
+    {% elseif name == 'next' %}<path d="m9 6 6 6-6 6"/>
+    {% elseif name == 'pages' %}
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 13h8M8 17h5"/>
+    {% elseif name == 'cache' %}
+      <path d="M3 4v6h6M21 20v-6h-6M3 10a9 9 0 0 1 16-4M21 14a9 9 0 0 1-16 4"/>
+    {% elseif name == 'moon' %}<path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>
+    {% elseif name == 'sun' %}<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>
+    {% endif %}
+  </svg>
+{% endmacro %}

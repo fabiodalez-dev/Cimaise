@@ -107,16 +107,15 @@ class FaviconService
 
             // Save as PNG or ICO
             if (str_ends_with($filename, '.ico')) {
-                // Save as PNG first, then rename (GD doesn't support ICO directly)
-                // For production, consider using a proper ICO library or keep as PNG
-                $pngPath = str_replace('.ico', '.png', $destPath);
-                if (imagepng($resized, $pngPath, 9)) {
-                    // For now, keep as PNG with .ico extension for compatibility
-                    // Most browsers support PNG favicons even with .ico extension
-                    if (file_exists($pngPath)) {
-                        rename($pngPath, $destPath);
-                        $generated[] = $filename;
-                    }
+                // ICO directory with a single PNG-compressed 32-bit image.
+                ob_start();
+                $encoded = imagepng($resized, null, 9);
+                $png = (string)ob_get_clean();
+                $directory = pack('vvv', 0, 1, 1)
+                    . pack('CCCCvvVV', $size, $size, 0, 0, 1, 32, strlen($png), 22);
+                $ico = $directory . $png;
+                if ($encoded && file_put_contents($destPath, $ico, LOCK_EX) === strlen($ico)) {
+                    $generated[] = $filename;
                 } else {
                     $errors[] = "Failed to save {$filename}";
                 }

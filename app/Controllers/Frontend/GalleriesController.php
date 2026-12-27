@@ -6,6 +6,8 @@ namespace App\Controllers\Frontend;
 
 use App\Controllers\BaseController;
 use App\Services\BaseUrlService;
+use App\Services\AlbumEnrichmentService;
+use App\Services\Appearance;
 use App\Support\Database;
 use App\Support\PagePermalinks;
 use App\Support\QueryParam;
@@ -24,8 +26,6 @@ class GalleriesController extends BaseController
      * Admin-selectable listing templates (setting `galleries.template`).
      * Slug => twig file. 'classic' keeps the historical galleries.twig.
      */
-    private const SORTS = ['published_desc', 'published_asc', 'title_asc', 'title_desc', 'shoot_date_desc', 'shoot_date_asc'];
-
     public const PAGE_TEMPLATES = [
         'classic'         => 'frontend/galleries.twig',
         'editorial-index' => 'frontend/galleries_editorial_index.twig',
@@ -68,7 +68,14 @@ class GalleriesController extends BaseController
 
         // Build filter parameters first to check if any are active
         $filterSettings = $this->getFilterSettings();
-        $filters = $this->buildFilters($params, $filterSettings);
+        // Admin-selected listing template; the cache key embeds the slug so a
+        // template switch can never serve a page cached for another template.
+        [$pageTemplateSlug, $pageTemplateFile] = $this->resolvePageTemplate();
+        $preview = $this->pageTemplatePreview($request, $isAdmin);
+        $defaultSort = Appearance::archiveSort(
+            new SettingsService($this->db), isset(self::PAGE_TEMPLATES[$preview]) ? $preview : $pageTemplateSlug
+        );
+        $filters = $this->buildFilters($params, $filterSettings, $defaultSort);
 
         // Check if any filter is active (excluding default sort)
         $hasActiveFilters = !empty($filters['category']) || !empty($filters['tags']) ||
@@ -76,17 +83,26 @@ class GalleriesController extends BaseController
             !empty($filters['films']) || !empty($filters['developers']) ||
             !empty($filters['labs']) || !empty($filters['locations']) ||
             !empty($filters['year']) || !empty($filters['search']) ||
-            ($filters['sort'] ?? 'published_desc') !== 'published_desc';
+            $filters['sort'] !== $defaultSort;
 
+        $page = QueryParam::page($params['page'] ?? 1);
         // SEO context (request-accurate, never cached across hosts). A filtered
         // listing is a duplicate slice of the canonical /galleries, so it is
         // noindex,follow while the clean page stays indexable; the canonical
-        // always points at the clean /galleries (no query string).
+        // retains the page number on unfiltered archive pages.
         $seoCtx = $this->buildGalleriesSeo($request, $hasActiveFilters);
+        $seoCtx['default_sort'] = $defaultSort;
+        if (!$hasActiveFilters && $page > 1) {
+            $seoCtx['canonical_url'] .= '?page=' . $page;
+        }
 
-        // Admin-selected listing template; the cache key embeds the slug so a
-        // template switch can never serve a page cached for another template.
-        [$pageTemplateSlug, $pageTemplateFile] = $this->resolvePageTemplate();
+        if (isset(self::PAGE_TEMPLATES[$preview])) {
+            $pageTemplateFile = self::PAGE_TEMPLATES[$preview];
+            $seoCtx['preview_page_template'] = $preview;
+            $seoCtx['robots'] = 'noindex,nofollow';
+            $response = $response->withHeader('Cache-Control', 'private, no-store')
+                ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
         $cacheKey = PageCacheService::galleriesPageKey($pageTemplateSlug);
 
         // Cache is only used for unfiltered public view.
@@ -95,7 +111,7 @@ class GalleriesController extends BaseController
         // unlocked (is_locked=false, sharp/unsanitized cover, sharp variant URL
         // in the card). Writing that into the SHARED page cache would serve the
         // unlocked state to everyone until the TTL. Never cache for such a session.
-        $canUseCache = !$isAdmin && !$nsfwConsent && !$hasActiveFilters
+        $canUseCache = $preview === '' && $page === 1 && !$isAdmin && !$nsfwConsent && !$hasActiveFilters
             && empty($_SESSION['album_access']);
 
         // Try cache first for public unfiltered view
@@ -103,7 +119,7 @@ class GalleriesController extends BaseController
             $cacheService = $this->getPageCacheService();
             $cached = $cacheService->get($cacheKey);
 
-            if ($cached !== null && isset($cached['data']) && is_array($cached['data'])) {
+            if ($cached !== null && isset($cached['data']['gallery_total']) && is_array($cached['data'])) {
                 // Fresh cache hit - render with cached data + session-specific vars
                 return $this->view->render($response, $pageTemplateFile, array_merge($cached['data'], $seoCtx, [
                     'nsfw_consent' => $nsfwConsent,
@@ -117,7 +133,7 @@ class GalleriesController extends BaseController
             // warmer cannot do it for us: it skips this page when gated albums
             // exist and never builds the non-classic template keys.
             $staleCached = $cacheService->get($cacheKey, allowStale: true);
-            if ($staleCached !== null && isset($staleCached['data']) && is_array($staleCached['data'])
+            if ($staleCached !== null && isset($staleCached['data']['gallery_total']) && is_array($staleCached['data'])
                 && !$cacheService->claimRegeneration($cacheKey)) {
                 $response = $response->withHeader('Cache-Control', 'no-store');
                 return $this->view->render($response, $pageTemplateFile, array_merge($staleCached['data'], $seoCtx, [
@@ -132,7 +148,13 @@ class GalleriesController extends BaseController
         $pageTexts = $this->getPageTexts();
 
         // Get albums with filters applied
-        $albums = $this->getFilteredAlbums($filters, $isAdmin, $nsfwConsent);
+        $total = 0;
+        $albums = $this->getFilteredAlbums($filters, $isAdmin, $nsfwConsent, PageCacheService::GALLERIES_PER_PAGE, $page, $total);
+        if ($page > 1 && $albums === []) {
+            throw new \Slim\Exception\HttpNotFoundException($request);
+        }
+
+        $albums = (new AlbumEnrichmentService($this->db->pdo()))->withListingSources($albums);
 
         // Get filter options for dropdowns
         $filterOptions = $this->getFilterOptions();
@@ -143,13 +165,13 @@ class GalleriesController extends BaseController
         // Prepare data for rendering and caching
         $renderData = [
             'albums' => $albums,
+            'gallery_page' => $page,
+            'gallery_total' => $total,
             'filter_settings' => $filterSettings,
             'page_texts' => $pageTexts,
             'filter_options' => $filterOptions,
             'active_filters' => $filters,
             'parent_categories' => $parentCategories,
-            'page_title' => $pageTexts['title'],
-            'meta_description' => $pageTexts['description'],
         ];
 
         // Save to cache for future public requests (unfiltered only)
@@ -172,7 +194,7 @@ class GalleriesController extends BaseController
     /**
      * Request-accurate SEO context for the galleries listing.
      *
-     * @return array{canonical_url:string,current_url:string,canonical_base:string,meta_image:string,robots:string}
+     * @return array{galleries_listing:bool,page_title:string,meta_description:string,canonical_url:string,current_url:string,canonical_base:string,meta_image:string,robots:string}
      */
     private function buildGalleriesSeo(Request $request, bool $hasActiveFilters): array
     {
@@ -193,7 +215,15 @@ class GalleriesController extends BaseController
                 : ($canonicalBase . '/' . ltrim($logo, '/'));
         }
 
+        $texts = $this->getPageTexts();
+        $description = trim(strip_tags($texts['description']));
+        if ($description === '') {
+            $description = trim(strip_tags($texts['subtitle'])) ?: (string)$svc->get('seo.site_description', '');
+        }
         return [
+            'galleries_listing' => true,
+            'page_title' => $texts['title'],
+            'meta_description' => $description,
             // Canonical always the clean listing (no query string).
             'canonical_url' => $canonicalBase . '/' . $slug,
             'current_url' => (string) $uri,
@@ -231,7 +261,10 @@ class GalleriesController extends BaseController
         $filterSettings = $this->getFilterSettings();
 
         // Build filters from request
-        $filters = $this->buildFilters($params, $filterSettings);
+        $archive = QueryParam::text($params['archive'] ?? '');
+        $filters = $this->buildFilters($params, $filterSettings, Appearance::archiveSort(
+            new SettingsService($this->db), isset(self::PAGE_TEMPLATES[$archive]) ? $archive : $this->resolvePageTemplate()[0]
+        ));
 
         // Optional result cap (validated int, 1..100). Used by callers that only
         // need a handful of results — e.g. the live-search suggestion box should
@@ -247,7 +280,12 @@ class GalleriesController extends BaseController
         }
 
         // Get filtered albums
-        $albums = $this->getFilteredAlbums($filters, $isAdmin, $nsfwConsent, $limit);
+        // Explicit opt-in keeps the existing search and plugin APIs unchanged.
+        $paged = ($params['paginate'] ?? null) === '1' && $limit === null;
+        $total = $paged ? 0 : null;
+        $albums = $this->getFilteredAlbums(
+            $filters, $isAdmin, $nsfwConsent, $paged ? PageCacheService::GALLERIES_PER_PAGE : $limit, 1, $total
+        );
 
         // Sanitize album data - remove sensitive fields
         // SECURITY: For NSFW albums without consent, expose only blur_path (no real previews)
@@ -298,13 +336,28 @@ class GalleriesController extends BaseController
             ];
         }, $albums);
 
-        // Return JSON response for AJAX
-        $response->getBody()->write(json_encode([
+        // The archive and its filtered view share the same Twig renderer.
+        // Leave the lightweight JSON contract intact for search and plugins.
+        $payload = [
             'success' => true,
             'albums' => $safeAlbums,
-            'total' => count($safeAlbums),
+            'total' => $total ?? count($safeAlbums),
             'filters' => $filters
-        ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
+        ];
+        if ($paged && isset(self::PAGE_TEMPLATES[$archive])) {
+            $payload['html'] = $this->view->fetch('frontend/_archive_results.twig', [
+                'archive' => $archive,
+                'albums' => (new AlbumEnrichmentService($this->db->pdo()))->withListingSources($albums),
+                'gallery_page' => 1,
+                'gallery_total' => $payload['total'],
+                'page_texts' => $this->getPageTexts(),
+                'filter_settings' => $filterSettings,
+                'nsfw_consent' => $nsfwConsent,
+                'is_admin' => $isAdmin,
+                'base_path' => $this->basePath,
+            ]);
+        }
+        $response->getBody()->write(json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
 
         // Locks and covers depend on this visitor's session and consent.
         return $response
@@ -362,7 +415,7 @@ class GalleriesController extends BaseController
         ];
     }
 
-    private function buildFilters(array $params, array $settings): array
+    private function buildFilters(array $params, array $settings, string $defaultSort): array
     {
         $filters = [];
         // Category filter
@@ -417,7 +470,7 @@ class GalleriesController extends BaseController
 
         // Sort filter
         $sort = QueryParam::text($params['sort'] ?? '');
-        $filters['sort'] = in_array($sort, self::SORTS, true) ? $sort : 'published_desc';
+        $filters['sort'] = isset(PageCacheService::GALLERY_ORDERS[$sort]) ? $sort : $defaultSort;
 
         return $filters;
     }
@@ -426,7 +479,7 @@ class GalleriesController extends BaseController
      * @param int|null $limit Optional row cap (already validated to 1..100 by
      *                        the caller); null = no LIMIT (full listing).
      */
-    private function getFilteredAlbums(array $filters, ?bool $isAdmin = null, ?bool $nsfwConsent = null, ?int $limit = null): array
+    private function getFilteredAlbums(array $filters, ?bool $isAdmin = null, ?bool $nsfwConsent = null, ?int $limit = null, int $page = 1, ?int &$total = null): array
     {
         $pdo = $this->db->pdo();
 
@@ -436,7 +489,6 @@ class GalleriesController extends BaseController
         // which avoids the cartesian product + DISTINCT pattern from before
         // (18 LEFT JOINs always active). Significantly faster as the dataset grows.
         $sql = '
-            SELECT a.*, c.name as category_name, c.slug as category_slug
             FROM albums a
             LEFT JOIN categories c ON c.id = a.category_id
             WHERE a.is_published = 1
@@ -517,31 +569,20 @@ class GalleriesController extends BaseController
             $sql .= ' AND ' . implode(' AND ', $conditions);
         }
 
-        // Add sorting
-        switch ($filters['sort'] ?? 'published_desc') {
-            case 'published_asc':
-                $sql .= ' ORDER BY a.published_at ASC';
-                break;
-            case 'title_asc':
-                $sql .= ' ORDER BY a.title ASC';
-                break;
-            case 'title_desc':
-                $sql .= ' ORDER BY a.title DESC';
-                break;
-            case 'shoot_date_desc':
-                $sql .= ' ORDER BY a.shoot_date DESC';
-                break;
-            case 'shoot_date_asc':
-                $sql .= ' ORDER BY a.shoot_date ASC';
-                break;
-            default:
-                $sql .= ' ORDER BY a.published_at DESC';
+        if ($total !== null) {
+            $count = $pdo->prepare('SELECT COUNT(*) ' . $sql);
+            $count->execute($params);
+            $total = (int) $count->fetchColumn();
         }
+        $sql = 'SELECT a.*, c.name AS category_name, c.slug AS category_slug ' . $sql;
+
+        // Add sorting
+        $sql .= ' ORDER BY ' . PageCacheService::GALLERY_ORDERS[$filters['sort'] ?? 'published_desc'];
 
         // Apply optional cap in SQL so enrichment (covers/tags/counts) only
         // runs for the rows actually returned. $limit is a validated int.
         if ($limit !== null) {
-            $sql .= ' LIMIT ' . $limit;
+            $sql .= ', a.id DESC LIMIT ' . $limit . ' OFFSET ' . (($page - 1) * $limit);
         }
 
         $stmt = $pdo->prepare($sql);

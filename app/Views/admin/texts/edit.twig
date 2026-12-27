@@ -1,6 +1,7 @@
 {% extends 'admin/_layout.twig' %}
 {% block title %}{{ trans('admin.texts.edit') }} — Cimaise{% endblock %}
 {% block content %}
+<div class="record-editor">
   <div class="flex items-center justify-between mb-8">
     <div>
       <h1 class="text-2xl font-bold text-gray-900">{{ trans('admin.texts.edit') }}</h1>
@@ -8,14 +9,13 @@
         <code class="bg-gray-100 px-2 py-1 rounded">{{ text.text_key }}</code>
       </p>
     </div>
-    <a href="{{ base_path }}/admin/texts" class="btn-secondary">
+    <a href="{{ base_path }}/admin/texts?{{ filters|url_encode }}" class="btn-secondary">
       <i class="fas fa-arrow-left mr-2"></i>{{ trans('admin.texts.back_to_texts') }}
     </a>
   </div>
 
-  <form action="{{ base_path }}/admin/texts/{{ text.id }}" method="post">
+  <form action="{{ base_path }}/admin/texts/{{ text.id }}?{{ filters|url_encode }}" method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="_method" value="PUT">
 
     <div class="card">
       <div class="p-6 space-y-6">
@@ -50,11 +50,12 @@
       </div>
 
       <div class="px-6 py-4 bg-gray-50 border-t border-gray-200 flex justify-end gap-3">
-        <a href="{{ base_path }}/admin/texts" class="btn-secondary">{{ trans('admin.texts.cancel') }}</a>
+        <a href="{{ base_path }}/admin/texts?{{ filters|url_encode }}" class="btn-secondary">{{ trans('admin.texts.cancel') }}</a>
         <button type="submit" class="btn-primary">
           <i class="fas fa-save mr-2"></i>{{ trans('admin.texts.save_changes') }}
         </button>
       </div>
     </div>
   </form>
+</div>
 {% endblock %}

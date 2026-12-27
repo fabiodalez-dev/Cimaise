@@ -162,6 +162,7 @@ class CacheWarmService
         }
         $homeSettings = [
             'template' => $homeTemplate,
+            'content_mode' => \App\Services\Appearance::homeMode($this->settings, $homeTemplate),
             'hero_enabled' => SettingsService::boolean($this->settings->get('home.hero_enabled', true), true),
             'hero_show_title' => SettingsService::boolean($this->settings->get('home.hero_show_title', true), true),
             'hero_show_text' => SettingsService::boolean($this->settings->get('home.hero_show_text', true), true),
@@ -206,7 +207,7 @@ class CacheWarmService
             FROM albums a
             JOIN categories c ON c.id = a.category_id
             WHERE a.is_published = 1' . $accessSql . '
-            ORDER BY a.published_at DESC
+            ORDER BY ' . \App\Services\HomeImageService::albumOrderSql($homeTemplate) . '
             LIMIT :limit
         ');
         $stmt->bindValue(':limit', $perPage, \PDO::PARAM_INT);
@@ -240,28 +241,11 @@ class CacheWarmService
         $homeImageService = new HomeImageService($this->db);
         $includeNsfw = false; // Public cache = no NSFW
 
-        // Mirror PageController::home() exactly so the warmed cache matches the live
-        // render: every full-grid template loads ALL unique images at once (no
-        // progressive loading), with masonry_max_images applied only to masonry.
-        $gridTemplates = ['masonry', 'editorial', 'justified', 'slideshow', 'split', 'bento', 'filmstrip'];
-        if (in_array($homeTemplate, $gridTemplates, true)) {
-            $masonryMaxImages = $homeTemplate === 'masonry' ? ($homeSettings['masonry_max_images'] ?? 0) : 0;
-            $imageResult = $homeImageService->getAllImages($masonryMaxImages, $includeNsfw);
-            $shownImageIds = array_column($imageResult['images'], 'id');
-            $shownAlbumIds = array_values(array_unique(array_column($imageResult['images'], 'album_id')));
-            $totalImagesCount = $imageResult['totalImages'];
-            $hasMoreImages = false;
-        } else {
-            // Keep in sync with PageController::home() ($initialLimit = 12): the warmed
-            // entry must contain the same image count as a request-built one, or the
-            // data_hash/ETag of warmed vs request-generated caches would diverge.
-            $initialLimit = 12;
-            $imageResult = $homeImageService->getInitialImages($initialLimit, $includeNsfw);
-            $shownImageIds = $imageResult['shownImageIds'];
-            $shownAlbumIds = $imageResult['shownAlbumIds'];
-            $totalImagesCount = $imageResult['totalImages'];
-            $hasMoreImages = $totalImagesCount > count($imageResult['images']);
-        }
+        $imageResult = $homeImageService->homeBatch($homeSettings, $includeNsfw);
+        $shownImageIds = array_map(intval(...), array_column($imageResult['images'], 'id'));
+        $shownAlbumIds = array_values(array_unique(array_map(intval(...), array_column($imageResult['images'], 'album_id'))));
+        $totalImagesCount = $imageResult['totalImages'];
+        $hasMoreImages = $imageResult['hasMore'];
 
         // Process images with responsive sources
         $allImages = $this->processImageSourcesBatch($imageResult['images']);
@@ -381,6 +365,7 @@ class CacheWarmService
         }
 
         // Get albums (public view = exclude NSFW and password-protected)
+        $defaultSort = Appearance::archiveSort($this->settings, 'classic');
         $stmt = $pdo->prepare('
             SELECT
                 a.*,
@@ -390,8 +375,8 @@ class CacheWarmService
             FROM albums a
             JOIN categories c ON c.id = a.category_id
             WHERE a.is_published = 1 AND a.is_nsfw = 0 AND (a.password_hash IS NULL OR a.password_hash = \'\')
-            ORDER BY a.published_at DESC
-        ');
+            ORDER BY ' . PageCacheService::GALLERY_ORDERS[$defaultSort] . ', a.id DESC
+            LIMIT ' . PageCacheService::GALLERIES_PER_PAGE);
         $stmt->execute();
         $albums = $stmt->fetchAll();
 
@@ -407,6 +392,8 @@ class CacheWarmService
         // Build cacheable data
         $cacheableData = [
             'albums' => $albums,
+            'gallery_page' => 1,
+            'gallery_total' => (int) $pdo->query('SELECT COUNT(*) FROM albums WHERE is_published = 1')->fetchColumn(),
             'filter_settings' => $filterSettings,
             'page_texts' => $pageTexts,
             'filter_options' => $filterOptions,
@@ -454,7 +441,7 @@ class CacheWarmService
         }
         unset($album);
 
-        return $albums;
+        return $enrich->withListingSources($albums);
     }
 
     /**
